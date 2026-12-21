@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Fixed: with items selected on a slow drive (above all a phone being copied from), every
+  redraw asked the drive about each of them, and the keys lagged. Their sizes are now read
+  in the background (`≥` until they're known).
 - `N` (new folder) with a selection makes the folder here and moves the selected items
   into it, one undo for all of it. The name starts as the selected names begin
   (`2016-11-13 Berlin`), selected, so typing replaces it. An existing folder's name moves

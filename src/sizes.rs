@@ -140,7 +140,12 @@ struct Saved {
 }
 
 fn dir_mtime(m: &std::fs::Metadata) -> i64 {
-    m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64).unwrap_or(0)
+    millis(m.modified().ok())
+}
+
+/// A date as the totals keep it (0: none).
+pub fn millis(t: Option<std::time::SystemTime>) -> i64 {
+    t.and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_millis() as i64).unwrap_or(0)
 }
 
 /// A folder's mtime, as `fs::metadata` gives it. On Windows the metadata of a folder
@@ -185,15 +190,26 @@ impl Sizes {
     /// Scan these folders next (replaces what was queued, cancels the running scan
     /// unless it is one of them).
     pub fn want(&self, dirs: Vec<PathBuf>) {
+        let dirs = dirs
+            .into_iter()
+            .map(|p| {
+                let mtime = std::fs::metadata(&p).ok().map(|m| dir_mtime(&m));
+                (p, mtime)
+            })
+            .collect();
+        self.want_listed(dirs);
+    }
+
+    /// [`want`](Self::want) for folders just listed, with their dates from the listing: a
+    /// slow disk isn't asked again.
+    pub fn want_listed(&self, dirs: Vec<(PathBuf, Option<i64>)>) {
         if !self.enabled {
             return;
         }
         let (m, cv) = &*self.state;
         let mut st = m.lock().unwrap();
-        let fresh = |p: &PathBuf, st: &State| {
-            st.nodes.get(p).is_some_and(|n| n.confirmed.is_some_and(|c| c.elapsed() < REUSE) && std::fs::metadata(p).map(|m| dir_mtime(&m) == n.mtime).unwrap_or(false))
-        };
-        let queue: Vec<PathBuf> = dirs.into_iter().filter(|p| !fresh(p, &st)).collect();
+        let fresh = |p: &PathBuf, mtime: Option<i64>, st: &State| st.nodes.get(p).is_some_and(|n| n.confirmed.is_some_and(|c| c.elapsed() < REUSE) && mtime == Some(n.mtime));
+        let queue: Vec<PathBuf> = dirs.into_iter().filter(|(p, t)| !fresh(p, *t, &st)).map(|(p, _)| p).collect();
         for p in &queue {
             st.asked.insert(p.clone());
         }

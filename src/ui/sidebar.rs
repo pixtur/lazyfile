@@ -1,36 +1,44 @@
 //! The selection: the box below the active list (while something selected is out of
 //! sight), and its list in the sidebar while searching.
 use super::*;
+use crate::facts::Fact;
 use std::path::PathBuf;
 
 /// The total size of the selection, and whether it is known in full (folders count only
 /// when the size scanner knows them; past 2000 items it isn't added up). Rows of the
-/// folder shown come from its listing (no disk read, drawn every frame); what's inside
+/// folder shown come from its listing, the others from [`crate::facts`] (drawn every
+/// frame: no disk read here); what's inside
 /// another selected folder is in that one's size already.
 fn selection_size(app: &App) -> (u64, bool) {
     let mut bytes = 0u64;
     let mut known = app.selection.len() <= 2000;
     let here: std::collections::HashMap<&std::path::Path, &crate::listing::Entry> =
         if app.selection.iter().any(|p| p.parent() == Some(app.cwd.as_path())) { app.entries.iter().map(|e| (e.path.as_path(), e)).collect() } else { Default::default() };
+    let mut add_folder = |bytes: &mut u64, p: &Path| match app.sizes.get(p) {
+        crate::sizes::Size::Exact(b) | crate::sizes::Size::Estimate(b) => *bytes += b,
+        _ => known = false,
+    };
+    let mut ask: Vec<&Path> = Vec::new();
     for p in app.selection.iter().take(2000) {
         if app.selected_through(p).is_some() {
             continue;
         }
-        if let Some(e) = here.get(p.as_path())
-            && !e.is_dir
-        {
-            bytes += e.size;
-            continue;
-        }
-        match std::fs::symlink_metadata(p) {
-            Ok(m) if m.is_dir() => match app.sizes.get(p) {
-                crate::sizes::Size::Exact(b) | crate::sizes::Size::Estimate(b) => bytes += b,
-                _ => known = false,
-            },
-            Ok(m) => bytes += m.len(),
-            Err(_) => {}
+        match here.get(p.as_path()) {
+            Some(e) if !e.is_dir => bytes += e.size,
+            Some(e) if !e.is_symlink => add_folder(&mut bytes, p),
+            _ => ask.push(p),
         }
     }
+    let mut waiting = false;
+    for (p, fact) in ask.iter().zip(app.facts.of(&ask)) {
+        match fact {
+            Some(Fact::Dir) => add_folder(&mut bytes, p),
+            Some(Fact::File(b)) => bytes += b,
+            Some(Fact::Gone) => {}
+            None => waiting = true,
+        }
+    }
+    let known = known && !waiting;
     (bytes, known)
 }
 
@@ -89,9 +97,10 @@ pub(super) fn draw_selection_box(f: &mut Frame, area: Rect, app: &mut App) {
     if n <= room {
         let mut items: Vec<&PathBuf> = app.selection.iter().collect();
         items.sort();
-        for p in items {
+        let facts = app.facts.of(&items.iter().map(|p| p.as_path()).collect::<Vec<_>>());
+        for (p, fact) in items.into_iter().zip(facts) {
             let name = p.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| tilde(p));
-            let dir = p.is_dir() && std::fs::symlink_metadata(p).is_ok_and(|m| !m.file_type().is_symlink());
+            let dir = fact == Some(Fact::Dir);
             let parent = p.parent().map(tilde).unwrap_or_default();
             rows.push((p.clone(), if dir { format!("{name}/") } else { name }, parent, None));
         }
