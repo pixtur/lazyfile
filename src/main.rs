@@ -16,6 +16,7 @@ mod folders;
 mod markdown;
 mod rank;
 mod modes;
+mod facts;
 mod filter;
 mod git;
 mod index;

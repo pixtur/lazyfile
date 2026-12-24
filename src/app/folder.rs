@@ -305,9 +305,10 @@ impl App {
             }
         });
         self.view = (0..self.entries.len()).filter(|&i| self.show_hidden || !self.entries[i].hidden).collect();
-        let dirs: Vec<PathBuf> = self.view.iter().map(|&i| &self.entries[i]).filter(|e| e.is_dir && !e.is_symlink).map(|e| e.path.clone()).collect();
+        let dirs: Vec<(PathBuf, Option<i64>)> =
+            self.view.iter().map(|&i| &self.entries[i]).filter(|e| e.is_dir && !e.is_symlink).map(|e| (e.path.clone(), Some(crate::sizes::millis(e.modified)))).collect();
         if self.archive.is_none() {
-            self.sizes.want(dirs);
+            self.sizes.want_listed(dirs);
         }
         self.refilter();
         // the focused item gone (trashed, moved away): the next one in the direction you

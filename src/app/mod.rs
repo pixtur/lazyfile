@@ -886,6 +886,8 @@ pub struct App {
     pub offset: usize,
     pub filter: String,
     pub selection: BTreeSet<PathBuf>,
+    /// What the selected items are and how big, for drawing (read in a worker).
+    pub facts: crate::facts::Facts,
     /// Anchor of a Shift+arrow range selection.
     /// Shift+moves: the row they started on, and whether they select (it wasn't
     /// selected) or unselect (it was).
@@ -1284,6 +1286,7 @@ impl App {
             offset: 0,
             filter: String::new(),
             selection: BTreeSet::new(),
+            facts: Default::default(),
             anchor: None,
             sort: Sort::default(),
             remembered: HashMap::new(),
