@@ -24,8 +24,8 @@ pub enum Body {
 
 pub struct Preview {
     pub path: PathBuf,
-    /// The image as PNG, for terminals where lazyfile places images itself.
-    pub png: Option<Vec<u8>>,
+    /// The image as a file ([`encode`]), for terminals where lazyfile places images itself.
+    pub encoded: Option<Vec<u8>>,
     pub modified: Option<SystemTime>,
     /// Key/value facts: dimensions, EXIF, duration, item counts, …
     pub facts: Vec<(String, String)>,
@@ -74,8 +74,8 @@ pub struct Request {
     pub max_bytes: u64,
     /// Images are scaled to fit this many pixels (the preview area).
     pub max_px: (u32, u32),
-    /// Also encode images as PNG.
-    pub png: bool,
+    /// Also encode images for the terminal, and how.
+    pub encode: Encode,
     /// Small images are enlarged to fill `max_px`, at most this many times
     /// (`preview_enlarge`: 1 never, 0 without a limit).
     pub enlarge: u32,
@@ -110,7 +110,7 @@ struct Cache {
 
 impl Cache {
     fn get(&self, r: &Request) -> Option<Arc<Preview>> {
-        self.map.get(&(r.path.clone(), r.page)).filter(|(p, px)| p.modified == r.modified && *px == r.max_px && (p.png.is_some() || !r.png || !matches!(p.body, Body::Image(_)))).map(|(p, _)| p.clone())
+        self.map.get(&(r.path.clone(), r.page)).filter(|(p, px)| p.modified == r.modified && *px == r.max_px && (p.encoded.is_some() || r.encode == Encode::No || !matches!(p.body, Body::Image(_)))).map(|(p, _)| p.clone())
     }
     fn put(&mut self, r: &Request, p: Arc<Preview>) {
         self.map.insert((r.path.clone(), r.page), (p, r.max_px));
@@ -168,7 +168,7 @@ fn make_safe(req: &Request) -> Preview {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| make(req))).unwrap_or_else(|e| {
         let why = e.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| e.downcast_ref::<String>().cloned()).unwrap_or_default();
         let facts = vec![("Preview".into(), format!("failed, a bug in lazyfile: {why}"))];
-        Preview { path: req.path.clone(), png: None, modified: req.modified, facts, body: Body::None, stats: None, page: req.page, pages: None, line_map: None, hex: None }
+        Preview { path: req.path.clone(), encoded: None, modified: req.modified, facts, body: Body::None, stats: None, page: req.page, pages: None, line_map: None, hex: None }
     })
 }
 
@@ -176,7 +176,7 @@ fn make_safe(req: &Request) -> Preview {
 const ARCHIVE_PEEK_MAX: u64 = 512 * 1024 * 1024;
 
 fn make(req: &Request) -> Preview {
-    let mut p = Preview { path: req.path.clone(), png: None, modified: req.modified, facts: Vec::new(), body: Body::None, stats: None, page: req.page, pages: None, line_map: None, hex: None };
+    let mut p = Preview { path: req.path.clone(), encoded: None, modified: req.modified, facts: Vec::new(), body: Body::None, stats: None, page: req.page, pages: None, line_map: None, hex: None };
     // a file inside an archive: unpacked to a temporary file, previewed as any file
     if !req.is_dir
         && !req.path.exists()
@@ -263,7 +263,7 @@ fn make(req: &Request) -> Preview {
 
 /// The last touches: a picture fitted to the preview area (a big one smaller, less to
 /// encode for the terminal; a small one bigger, up to `preview_enlarge` times), and
-/// encoded as PNG where the terminal takes it so.
+/// encoded where the terminal takes it so.
 fn finish(req: &Request, mut p: Preview) -> Preview {
     if let Body::Image(img) = &p.body {
         let (w, h) = req.max_px;
@@ -280,15 +280,45 @@ fn finish(req: &Request, mut p: Preview) -> Preview {
             }
         }
     }
-    if req.png
-        && let Body::Image(img) = &p.body
-    {
-        let mut buf = std::io::Cursor::new(Vec::new());
-        if img.write_to(&mut buf, image::ImageFormat::Png).is_ok() {
-            p.png = Some(buf.into_inner());
-        }
+    if let Body::Image(img) = &p.body {
+        p.encoded = encode(img, req.encode);
     }
     p
+}
+
+/// How a picture is encoded for a terminal where lazyfile places it itself.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Encode {
+    /// Not at all: the terminal gets its pictures another way.
+    #[default]
+    No,
+    /// As PNG, what the kitty graphics protocol asks for.
+    Png,
+    /// PNG, or JPEG where that is much less to send (Konsole takes both).
+    PngOrJpeg,
+}
+
+/// A PNG up to this size is sent as it is: quick enough, and exact (screenshots, text).
+const PNG_MAX: usize = 256 * 1024;
+
+/// The picture as a file. A photo as PNG is around ten times the size of its JPEG, and the
+/// terminal takes that much longer to show it; what is transparent stays PNG.
+fn encode(img: &DynamicImage, how: Encode) -> Option<Vec<u8>> {
+    if how == Encode::No {
+        return None;
+    }
+    let mut png = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut png, image::ImageFormat::Png).ok()?;
+    let png = png.into_inner();
+    let clear = || img.color().has_alpha() && img.to_rgba8().pixels().any(|p| p.0[3] < 255);
+    if how == Encode::PngOrJpeg && png.len() > PNG_MAX && !clear() {
+        let mut jpeg = Vec::new();
+        let enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 90);
+        if img.to_rgb8().write_with_encoder(enc).is_ok() && jpeg.len() < png.len() {
+            return Some(jpeg);
+        }
+    }
+    Some(png)
 }
 
 // ----- folders -----
@@ -767,7 +797,7 @@ fn pdf(path: &Path, page: u32, p: &mut Preview) {
                 }
             }
         }
-        // which page is shown, of how many (the wheel or ↑↓ while reading turn pages)
+        // which page is shown, of how many (the wheel, or ⇧↑↓ while reading, turn pages)
         if let Some(n) = p.pages {
             let at = if n > 1 { format!("{} / {n}", page.min(n - 1) + 1) } else { "1".into() };
             p.facts.insert(0, ("Page".into(), at));
@@ -956,7 +986,7 @@ mod tests {
 
     fn req(path: &Path, is_dir: bool) -> Request {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        Request { path: path.to_path_buf(), modified: None, is_dir, kind: theme::kind_of(&name, is_dir), max_bytes: 4096, max_px: (0, 0), png: true, enlarge: 1, page: 0, previewers: Default::default() }
+        Request { path: path.to_path_buf(), modified: None, is_dir, kind: theme::kind_of(&name, is_dir), max_bytes: 4096, max_px: (0, 0), encode: Encode::Png, enlarge: 1, page: 0, previewers: Default::default() }
     }
 
     #[test]
@@ -987,8 +1017,8 @@ mod tests {
     #[test]
     fn small_pictures_fill_the_preview() {
         let shown = |w: u32, h: u32, max_px: (u32, u32), enlarge: u32| {
-            let req = Request { max_px, enlarge, png: false, ..req(Path::new("/x.png"), false) };
-            let p = Preview { path: req.path.clone(), png: None, modified: None, facts: Vec::new(), body: Body::Image(DynamicImage::new_rgb8(w, h)), stats: None, page: 0, pages: None, line_map: None, hex: None };
+            let req = Request { max_px, enlarge, encode: Encode::No, ..req(Path::new("/x.png"), false) };
+            let p = Preview { path: req.path.clone(), encoded: None, modified: None, facts: Vec::new(), body: Body::Image(DynamicImage::new_rgb8(w, h)), stats: None, page: 0, pages: None, line_map: None, hex: None };
             match finish(&req, p).body {
                 Body::Image(img) => (img.width(), img.height()),
                 _ => panic!("a picture"),
@@ -1168,7 +1198,29 @@ mod tests {
         image::RgbImage::new(4, 3).save(&f).unwrap();
         let p = make(&req(&f, false));
         assert!(matches!(p.body, Body::Image(_)));
-        assert!(p.png.as_ref().is_some_and(|b| b.starts_with(b"\x89PNG")));
+        assert!(p.encoded.as_ref().is_some_and(|b| b.starts_with(b"\x89PNG")));
         assert!(p.facts.iter().any(|(_, v)| v == "4 × 3 px"));
+    }
+
+    #[test]
+    fn photos_go_as_jpeg_where_the_terminal_takes_it() {
+        // noise: as PNG far bigger than as JPEG, like a photo
+        let mut n = 1u32;
+        let mut noise = || {
+            n = n.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (n >> 24) as u8
+        };
+        let photo = image::RgbaImage::from_fn(400, 300, |_, _| image::Rgba([noise(), noise(), noise(), 255]));
+        let mut clear = photo.clone();
+        clear.get_pixel_mut(7, 7).0[3] = 100;
+        let (photo, clear) = (DynamicImage::from(photo), DynamicImage::from(clear));
+        let is_png = |b: Option<Vec<u8>>| b.unwrap().starts_with(b"\x89PNG");
+        let jpeg = encode(&photo, Encode::PngOrJpeg).unwrap();
+        assert!(jpeg.starts_with(&[0xff, 0xd8]));
+        assert_eq!(image::load_from_memory(&jpeg).unwrap().width(), 400);
+        assert!(is_png(encode(&photo, Encode::Png)), "only where the terminal takes it");
+        assert!(is_png(encode(&clear, Encode::PngOrJpeg)), "transparency stays");
+        assert!(is_png(encode(&DynamicImage::new_rgb8(1200, 800), Encode::PngOrJpeg)), "flat pictures stay exact");
+        assert!(encode(&photo, Encode::No).is_none());
     }
 }

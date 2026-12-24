@@ -74,7 +74,7 @@ than a minute, it points to `b` (by size and date: nothing read).
 | Key | |
 |---|---|
 | `↑` `↓`, wheel | move through the pairs |
-| `→` | read the differences (`Shift+↑↓` the next pair, `←` back) |
+| `→` | read the differences (`↑↓` the next pair, `Shift+↑↓` scroll, `←` back) |
 | `f` | list: changed and new, all, only changed, moved (kept; an empty list says what the others hold: `No changed files. f switches the view: 2 new · 15 moved`) |
 | `b` | by content, or by size and date |
 | `]` `[` | only the rows going to the right, or to the left (again: both); said in the bottom rule (`only ▶`) |

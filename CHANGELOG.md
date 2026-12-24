@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- **Changed keys: reading a file wide**, `↑` `↓` (vim: `k` `j`) always go to the previous /
+  next file, and `Shift+↑↓` (vim: `K` `J`) move within it: scroll text, turn a PDF's
+  pages, seek in a video. Before, it depended on the kind of file. `PgUp`, `PgDn`, `Space`
+  and the wheel still scroll. The same in `:compare`: `↑↓` the next pair, `Shift+↑↓`
+  scroll its differences.
+- Konsole: photos show faster (at preview size around 20 ms from picture to screen instead
+  of 50). They are sent as JPEG; transparent pictures, screenshots and text stay PNG.
 - Small pictures fill the preview: enlarged smoothly, at most 4× (a 512 px CT slice
   on a big screen no longer sits in a corner of it). `preview_enlarge` sets the most:
   `8`, `0` for as far as the preview goes, `1` keeps them at their own size.

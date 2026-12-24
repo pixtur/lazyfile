@@ -1797,14 +1797,13 @@ fn right_on_a_file_reads_it() {
         std::thread::sleep(Duration::from_millis(5));
     }
     let path = root(&d).join("long.txt");
-    app.on_key(key(KeyCode::Down));
-    app.on_key(key(KeyCode::Down));
+    let down = KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT);
+    app.on_key(down);
+    app.on_key(down);
     assert_eq!(app.preview_offset(&path), 2);
-    assert_eq!(app.cursor, cursor, "↑↓ scroll, the list stays");
-    let mut up = key(KeyCode::Up);
-    up.modifiers = KeyModifiers::SHIFT;
-    app.on_key(up);
-    assert_eq!(app.cursor, cursor - 1, "Shift+↑ goes to the previous file");
+    assert_eq!(app.cursor, cursor, "Shift+↑↓ scroll, the list stays");
+    app.on_key(key(KeyCode::Up));
+    assert_eq!(app.cursor, cursor - 1, "↑ goes to the previous file");
     assert!(app.reading && app.selection.is_empty());
     app.on_key(key(KeyCode::Left));
     assert!(!app.reading);
@@ -2169,7 +2168,7 @@ fn the_picture_before_stays_while_the_next_is_made() {
     let img = image::DynamicImage::new_rgb8(4, 4);
     app.preview = Some(std::sync::Arc::new(crate::preview::Preview {
         path: path.clone(),
-        png: None,
+        encoded: None,
         modified: None,
         facts: vec![("Size".into(), "4 × 4 px".into()), ("Preview".into(), "via test".into())],
         body: crate::preview::Body::Image(img.clone()),
@@ -2208,7 +2207,7 @@ fn scrolling_a_pdf_turns_pages() {
     // as if the worker had answered: a PDF of 3 pages
     app.preview = Some(std::sync::Arc::new(crate::preview::Preview {
         path: path.clone(),
-        png: None,
+        encoded: None,
         modified: None,
         facts: Vec::new(),
         body: crate::preview::Body::None,
@@ -2222,8 +2221,9 @@ fn scrolling_a_pdf_turns_pages() {
     assert!(app.reading);
     app.on_key(key(KeyCode::PageDown));
     assert_eq!(app.preview_offset(&path), 1, "one page per step");
-    app.on_key(key(KeyCode::Down));
-    app.on_key(key(KeyCode::Down));
+    let down = KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT);
+    app.on_key(down);
+    app.on_key(down);
     assert_eq!(app.preview_offset(&path), 2, "stops at the last page");
     app.ask_preview();
     assert_eq!(app.preview_asked.as_ref().map(|k| k.3), Some(2), "asks for page 3");
@@ -3462,11 +3462,9 @@ fn right_reads_in_the_search_too() {
     assert!(first.as_ref().is_some_and(|p| p.is_file()));
     app.on_key(key(KeyCode::Right));
     assert!(app.reading);
-    let mut down = key(KeyCode::Down);
-    down.modifiers = KeyModifiers::SHIFT;
-    app.on_key(down);
+    app.on_key(key(KeyCode::Down));
     let Mode::Search(s) = &app.mode else { panic!("still searching") };
-    assert_eq!(s.cursor, 1, "Shift+↓: the next hit");
+    assert_eq!(s.cursor, 1, "↓: the next hit");
     assert!(app.reading);
     app.on_key(key(KeyCode::Left));
     assert!(!app.reading);
@@ -4056,8 +4054,14 @@ fn the_compare_list_grows_while_comparing() {
     let Mode::Compare(c) = &app.mode else { panic!() };
     assert_eq!((c.view.len(), c.found.is_none()), (3, true));
     assert_eq!(c.focused().map(|r| r.rel.as_str()), Some("only-left-1.txt"));
-    // reading the differences: Backspace steps back; again: back to the two panels
+    // reading the differences: Shift+↑↓ scroll them, ↑↓ go through the pairs
+    app.on_key(key(KeyCode::Home));
     app.on_key(key(KeyCode::Right));
+    app.on_key(key(KeyCode::Down));
+    assert!(matches!(&app.mode, Mode::Compare(c) if c.reading && c.cursor == 1));
+    app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT));
+    assert!(matches!(&app.mode, Mode::Compare(c) if c.cursor == 1), "the pair stays");
+    // Backspace steps back; again: back to the two panels
     app.on_key(key(KeyCode::Backspace));
     assert!(matches!(&app.mode, Mode::Compare(c) if !c.reading));
     app.on_key(key(KeyCode::Backspace));

@@ -495,14 +495,10 @@ impl App {
     pub(super) fn on_reading_key(&mut self, k: KeyEvent) -> bool {
         let shift = k.modifiers.contains(KeyModifiers::SHIFT);
         let page = (self.hits.preview.height as isize - 1).max(1);
-        // an image: nothing to scroll, so ↑↓ go through the files as Shift+↑↓ do (a PDF
-        // turns pages, a video scrubs, a DICOM file with frames turns them; a picture found
-        // by content, like a DICOM file without an extension, counts as one)
-        let shows_image = |e: &Entry| self.preview.as_ref().is_some_and(|p| p.path == e.path && matches!(p.body, crate::preview::Body::Image(_)));
-        let image = self.preview_entry().is_some_and(|e| (e.kind == crate::theme::Kind::Image || shows_image(&e)) && !self.paged(&e));
         match k.code {
-            // Shift+↑↓: the next / previous file, still reading
-            KeyCode::Up | KeyCode::Down if shift || image => {
+            // ↑↓: the previous / next file, still reading, whatever kind it is; Shift+↑↓ move
+            // within it (scroll text, turn pages, seek in a video)
+            KeyCode::Up | KeyCode::Down if !shift => {
                 let d = if k.code == KeyCode::Up { -1 } else { 1 };
                 match &mut self.mode {
                     Mode::Search(s) => s.cursor = s.cursor.saturating_add_signed(d).min(s.hits.len().saturating_sub(1)),
@@ -670,7 +666,11 @@ impl App {
             kind: e.kind,
             max_bytes: self.cfg.preview_max_bytes,
             max_px: self.preview_px,
-            png: self.image_mode == ImageMode::Direct,
+            encode: match self.image_mode {
+                ImageMode::Direct if self.takes_jpeg => crate::preview::Encode::PngOrJpeg,
+                ImageMode::Direct => crate::preview::Encode::Png,
+                _ => crate::preview::Encode::No,
+            },
             enlarge: self.cfg.preview_enlarge,
             page: if self.paged(e) { self.preview_offset(&e.path) as u32 } else { 0 },
             previewers: self.previewers.clone(),

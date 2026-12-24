@@ -60,10 +60,10 @@ are built in (not JPEG-LS), so going through a series is as quick as through pho
 
 | Key | |
 |---|---|
-| `↑` `↓` `PgUp` `PgDn` `Home` `End` | scroll (PDF: pages; video: positions; image: `↑` `↓` the previous / next file) |
+| `↑` `↓` (vim: `k` `j`) | the previous / next file, still reading, whatever kind it is |
+| `Shift+↑` `Shift+↓` (vim: `K` `J`) `PgUp` `PgDn` `Space` `Home` `End` | move within the file: scroll (PDF: pages; video: positions) |
 | `ctrl-d` `ctrl-u` | half a page (vim) |
 | `Alt+Z` (vim: `w`) | wrap long lines or not |
-| `Shift+↑` `Shift+↓` | the previous / next file, still reading |
 | `/` | find in the text as you type, from the top line shown; `↓` `↑` next / previous, `Enter` done, then `n` `N` (`F3` `Shift+F3`) step, `Esc` closes; each match is a tick in the scrollbar |
 | `→` | edit it (quick edit) |
 | `Ctrl+G` `Ctrl+C` `P` `O` `E` | drag it, onto the clipboard, its path, its app, the editor: still reading |

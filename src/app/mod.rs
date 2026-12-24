@@ -1116,6 +1116,8 @@ pub struct App {
     pub preview_px: (u32, u32),
     /// The terminal's image protocol (None: no images, e.g. in tests).
     pub picker: Option<ratatui_image::picker::Picker>,
+    /// The terminal takes JPEG where the kitty protocol says PNG (Konsole).
+    pub takes_jpeg: bool,
     pub image_mode: ImageMode,
     /// Encoded images for ratatui-image, most recent last.
     pub images: Vec<(PathBuf, ratatui_image::protocol::StatefulProtocol)>,
@@ -1266,6 +1268,7 @@ impl App {
             stats_asked: None,
             preview_px: (0, 0),
             picker: None,
+            takes_jpeg: false,
             image_mode: ImageMode::None,
             images: Vec::new(),
             image_slot: None,

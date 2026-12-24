@@ -284,6 +284,8 @@ fn setup_images(app: &mut App) {
     use ratatui_image::picker::{Picker, ProtocolType};
     let mut picker = Picker::from_query_stdio().unwrap_or_else(|_| Picker::halfblocks());
     let konsole = std::env::var("KONSOLE_VERSION").is_ok_and(|v| !v.is_empty());
+    // (another terminal started from Konsole inherits the variable, but answers the query)
+    app.takes_jpeg = konsole && picker.protocol_type() == ProtocolType::Halfblocks;
     app.image_mode = match app.cfg.image_protocol.as_str() {
         "none" => app::ImageMode::None,
         "kitty-direct" => app::ImageMode::Direct,
@@ -316,8 +318,8 @@ fn draw_frame(terminal: &mut DefaultTerminal, app: &mut App, direct: &mut kitty:
     if app.image_mode == app::ImageMode::Direct {
         let font = app.picker.as_ref().map(|p| (p.font_size().width, p.font_size().height)).unwrap_or((8, 16));
         let want = match (&app.image_slot, &app.preview) {
-            (Some((path, rect)), Some(p)) if p.path == *path => match (&p.png, &p.body) {
-                (Some(png), preview::Body::Image(img)) => Some((path, *rect, png.as_slice(), (img.width(), img.height()))),
+            (Some((path, rect)), Some(p)) if p.path == *path => match (&p.encoded, &p.body) {
+                (Some(data), preview::Body::Image(img)) => Some((path, *rect, data.as_slice(), (img.width(), img.height()))),
                 _ => None,
             },
             _ => None,
