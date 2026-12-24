@@ -65,6 +65,7 @@ pub fn test_env(tmp: &Path) -> Env {
         session: Some(side.join("session.json")),
         folders: None,
         hashes: None,
+        thumbs: None,
         collections: Some(side.join("collections")),
     }
 }
@@ -6616,4 +6617,58 @@ fn a_group_folder_is_named_as_the_names_begin() {
     assert_eq!(s(&["Berlin.jpg", "Bern.jpg"]), "", "a word cut in half goes");
     assert_eq!(s(&["notes.txt", "notes.md"]), "notes");
     assert_eq!(s(&["a.txt", "zebra.txt"]), "");
+}
+
+#[test]
+fn the_strip_shows_the_pictures_around_the_one_being_read() {
+    let (d, mut app) = fixture();
+    let r = root(&d).join("pics");
+    std::fs::create_dir_all(&r).unwrap();
+    for i in 1..=5 {
+        image::RgbImage::new(90, 60).save(r.join(format!("photo-00{i}.png"))).unwrap();
+    }
+    std::fs::write(r.join("notes.txt"), "text").unwrap();
+    app.image_mode = ImageMode::Direct;
+    app.picker = Some(ratatui_image::picker::Picker::halfblocks());
+    app.go_to(&r);
+    settle(&mut app);
+    app.go_to_item(&r.join("photo-002.png"));
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(200, 60)).unwrap();
+    let mut draw = |app: &mut App| {
+        app.ask_preview();
+        while let Ok(m) = app.rx.try_recv() {
+            app.on_msg(m);
+        }
+        term.draw(|f| crate::ui::draw(f, app)).unwrap();
+        term.backend().buffer().content().iter().map(|c| c.symbol()).collect::<String>()
+    };
+    draw(&mut app);
+    assert!(!app.strip.active, "only in the wide preview");
+    app.on_key(key(KeyCode::Right));
+    let before = draw(&mut app);
+    assert!(app.strip.active && before.matches("photo-003.png").count() == 2, "in the list, and a card until it's read");
+    let t = Instant::now();
+    while app.strip.places.len() < 5 && t.elapsed() < Duration::from_secs(10) {
+        draw(&mut app);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(app.strip.places.len(), 5);
+    // the focused one is the widest, beside the large picture
+    let widest = app.strip.places.iter().max_by_key(|p| p.cols).unwrap().clone();
+    let crate::strip::Pic::Thumb(t) = &widest.pic else { panic!("a thumbnail") };
+    let me = app.focused().map(|e| (e.path.clone(), e.modified)).unwrap();
+    assert_eq!(app.thumbs.get(&me).and_then(|x| x.0.as_ref()).map(|x| x.n), Some(t.n));
+    let (_, large) = app.image_slot.clone().expect("the large picture");
+    assert!(large.right() as u32 * app.picker.as_ref().unwrap().font_size().width as u32 <= widest.x);
+    // a text: the whole width is the file's
+    app.go_to_item(&r.join("notes.txt"));
+    app.reading = true;
+    draw(&mut app);
+    assert!(!app.strip.active && app.strip.places.is_empty());
+    // switched off
+    app.go_to_item(&r.join("photo-002.png"));
+    app.reading = true;
+    app.cfg.picture_strip = false;
+    draw(&mut app);
+    assert!(!app.strip.active);
 }

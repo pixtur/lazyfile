@@ -23,6 +23,8 @@ mod panels;
 
 /// Messages from background workers to the UI thread.
 pub enum Msg {
+    /// A thumbnail for the strip (None: no picture in that file).
+    Thumb(crate::thumbs::Key, Option<crate::thumbs::Thumb>),
     /// Something changed in a watched folder.
     FsChanged(PathBuf),
     /// The duplicate index's answer: a previewed file and its copies elsewhere.
@@ -99,13 +101,15 @@ pub struct Env {
     pub folders: Option<PathBuf>,
     /// The duplicate index (None: kept in memory only, as in the tests).
     pub hashes: Option<PathBuf>,
+    /// Where the strip's thumbnails are kept (None: in memory only).
+    pub thumbs: Option<PathBuf>,
     /// Where collections are kept.
     pub collections: Option<PathBuf>,
 }
 
 impl Env {
     pub fn system() -> Env {
-        Env { trash: Arc::new(ops::SystemTrash), journal: ops::Journal::default_path(), undo: ops::undo_path(), bookmarks: crate::bookmarks::Bookmarks::default_path(), sizes: crate::sizes::Sizes::default_cache(), index_dir: dirs::cache_dir().map(|d| d.join("lazyfile").join("index")), watch: true, config: Some(crate::config::path()), session: crate::session::Session::default_path(), folders: crate::folders::FolderIndex::default_path(), hashes: crate::dupes::HashIndex::default_path(), collections: dirs::state_dir().or_else(dirs::data_local_dir).map(|d| d.join("lazyfile").join("collections")) }
+        Env { trash: Arc::new(ops::SystemTrash), journal: ops::Journal::default_path(), undo: ops::undo_path(), bookmarks: crate::bookmarks::Bookmarks::default_path(), sizes: crate::sizes::Sizes::default_cache(), index_dir: dirs::cache_dir().map(|d| d.join("lazyfile").join("index")), watch: true, config: Some(crate::config::path()), session: crate::session::Session::default_path(), folders: crate::folders::FolderIndex::default_path(), hashes: crate::dupes::HashIndex::default_path(), thumbs: dirs::cache_dir().map(|d| d.join("lazyfile").join("thumbs")), collections: dirs::state_dir().or_else(dirs::data_local_dir).map(|d| d.join("lazyfile").join("collections")) }
     }
 }
 
@@ -1125,6 +1129,11 @@ pub struct App {
     pub images: Vec<(PathBuf, ratatui_image::protocol::StatefulProtocol)>,
     /// Where this frame wants a directly placed image (kitty without placeholders).
     pub image_slot: Option<(PathBuf, Rect)>,
+    /// The strip of pictures beside the wide preview, and its thumbnails.
+    pub strip: crate::strip::Strip,
+    pub thumbs: crate::thumbs::Thumbs,
+    /// Whether the folder shown answers slowly (a phone, a network drive): asked once each.
+    strip_slow: Option<(PathBuf, bool)>,
     pub sizes: crate::sizes::Sizes,
     /// Kept alive: on Linux the clipboard content belongs to this process.
     clipboard: Option<arboard::Clipboard>,
@@ -1274,6 +1283,9 @@ impl App {
             image_mode: ImageMode::None,
             images: Vec::new(),
             image_slot: None,
+            strip: Default::default(),
+            thumbs: crate::thumbs::Thumbs::new(env.thumbs.clone()),
+            strip_slow: None,
             show_hidden: cfg.show_hidden,
             shift_digits: cfg.shift_digits(),
             cfg,

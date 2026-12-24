@@ -25,6 +25,8 @@ pub struct Config {
     /// Small pictures are enlarged to fill the preview, at most this many times;
     /// 1: never, 0: as far as the preview goes.
     pub preview_enlarge: u32,
+    /// Reading pictures: the files around the focused one as a strip of thumbnails.
+    pub picture_strip: bool,
     /// "auto", "kitty-direct" (Konsole), "kitty", "sixel", "iterm2", "halfblocks" or "none".
     pub image_protocol: String,
     /// Underline the first digit of each group of three in sizes (format "bytes").
@@ -112,6 +114,7 @@ impl Default for Config {
             spaces_recent: 6,
             preview_max_bytes: 256 * 1024,
             preview_enlarge: 4,
+            picture_strip: true,
             image_protocol: "auto".into(),
             size_underline: true,
             size_bars: true,

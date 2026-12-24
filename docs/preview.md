@@ -71,6 +71,23 @@ are built in (not JPEG-LS), so going through a series is as quick as through pho
 
 Any other key leaves reading and does what it does in the list.
 
+### The picture strip
+
+While you read a picture, a video or a PDF, the files around it show as thumbnails in a
+column on the right, in the list's order, the current one bigger in its center. Files
+without a picture are a card with their name; a yellow bar marks what is selected. `↑` `↓`
+slide the strip, and the new picture grows out of it into the preview. Hold the key and
+only the strip runs along; the large picture follows when you stop.
+
+- It needs a terminal where lazyfile places pictures itself: Konsole, or another with kitty
+  graphics and `image_protocol = "kitty-direct"` (not tried yet). It shows from about 115
+  columns on, in a folder's list, not in a search or an archive.
+- Thumbnails are read in the background, the nearest first: 10 files back and 20 ahead (on
+  a phone or a network drive only the next few). They are kept in
+  `~/.cache/lazyfile/thumbs`, 200 MB at most, the oldest go first. Nothing is kept of files
+  on sticks, phones and network drives. The folder can be deleted at any time.
+- `picture_strip = false` turns it off. With `transitions = false` it shows without moving.
+
 ## Quick edit
 
 `→` while reading edits small text files in place (up to 1 MB, UTF-8). `E` opens your

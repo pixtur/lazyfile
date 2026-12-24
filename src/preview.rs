@@ -281,7 +281,7 @@ fn finish(req: &Request, mut p: Preview) -> Preview {
         }
     }
     if let Body::Image(img) = &p.body {
-        p.encoded = encode(img, req.encode);
+        p.encoded = encode(img, req.encode, PNG_MAX);
     }
     p
 }
@@ -302,8 +302,9 @@ pub enum Encode {
 const PNG_MAX: usize = 256 * 1024;
 
 /// The picture as a file. A photo as PNG is around ten times the size of its JPEG, and the
-/// terminal takes that much longer to show it; what is transparent stays PNG.
-fn encode(img: &DynamicImage, how: Encode) -> Option<Vec<u8>> {
+/// terminal takes that much longer to show it; what is transparent stays PNG, and what is
+/// up to `png_max` bytes.
+pub fn encode(img: &DynamicImage, how: Encode, png_max: usize) -> Option<Vec<u8>> {
     if how == Encode::No {
         return None;
     }
@@ -311,7 +312,7 @@ fn encode(img: &DynamicImage, how: Encode) -> Option<Vec<u8>> {
     img.write_to(&mut png, image::ImageFormat::Png).ok()?;
     let png = png.into_inner();
     let clear = || img.color().has_alpha() && img.to_rgba8().pixels().any(|p| p.0[3] < 255);
-    if how == Encode::PngOrJpeg && png.len() > PNG_MAX && !clear() {
+    if how == Encode::PngOrJpeg && png.len() > png_max && !clear() {
         let mut jpeg = Vec::new();
         let enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 90);
         if img.to_rgb8().write_with_encoder(enc).is_ok() && jpeg.len() < png.len() {
@@ -772,9 +773,33 @@ pub fn limited(cmd: &mut Command) -> std::io::Result<std::process::Output> {
     Ok(std::process::Output { status, stdout: out.join().unwrap_or_default(), stderr: err.join().unwrap_or_default() })
 }
 
+/// A file for one picture (its own name: several workers make them at once).
 fn tmp_png(tag: &str) -> PathBuf {
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let dir = crate::private::dir("frames").unwrap_or_else(|_| std::env::temp_dir());
-    dir.join(format!("{}-{tag}.png", std::process::id()))
+    dir.join(format!("{}-{}-{tag}.png", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)))
+}
+
+/// A photo, a video's first frame shown or a PDF's first page, and its full size: what the
+/// strip's thumbnails are made of.
+pub fn picture(path: &Path, kind: Kind) -> Option<(DynamicImage, (u32, u32))> {
+    let img = match kind {
+        Kind::Image => {
+            let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+            if ext == "heic" || ext == "heif" { heif(path) } else { decode_upright(path) }.ok()?
+        }
+        Kind::Video | Kind::Pdf => {
+            let mut p = Preview { path: path.to_path_buf(), encoded: None, modified: None, facts: Vec::new(), body: Body::None, stats: None, page: 0, pages: None, line_map: None, hex: None };
+            if kind == Kind::Video { video(path, 0, &mut p) } else { pdf(path, 0, &mut p) }
+            match p.body {
+                Body::Image(img) => img,
+                _ => return None,
+            }
+        }
+        _ => return None,
+    };
+    let full = (img.width(), img.height());
+    Some((img, full))
 }
 
 fn load_png(path: &Path) -> Option<DynamicImage> {
@@ -1215,12 +1240,12 @@ mod tests {
         clear.get_pixel_mut(7, 7).0[3] = 100;
         let (photo, clear) = (DynamicImage::from(photo), DynamicImage::from(clear));
         let is_png = |b: Option<Vec<u8>>| b.unwrap().starts_with(b"\x89PNG");
-        let jpeg = encode(&photo, Encode::PngOrJpeg).unwrap();
+        let jpeg = encode(&photo, Encode::PngOrJpeg, PNG_MAX).unwrap();
         assert!(jpeg.starts_with(&[0xff, 0xd8]));
         assert_eq!(image::load_from_memory(&jpeg).unwrap().width(), 400);
-        assert!(is_png(encode(&photo, Encode::Png)), "only where the terminal takes it");
-        assert!(is_png(encode(&clear, Encode::PngOrJpeg)), "transparency stays");
-        assert!(is_png(encode(&DynamicImage::new_rgb8(1200, 800), Encode::PngOrJpeg)), "flat pictures stay exact");
-        assert!(encode(&photo, Encode::No).is_none());
+        assert!(is_png(encode(&photo, Encode::Png, PNG_MAX)), "only where the terminal takes it");
+        assert!(is_png(encode(&clear, Encode::PngOrJpeg, PNG_MAX)), "transparency stays");
+        assert!(is_png(encode(&DynamicImage::new_rgb8(1200, 800), Encode::PngOrJpeg, PNG_MAX)), "flat pictures stay exact");
+        assert!(encode(&photo, Encode::No, PNG_MAX).is_none());
     }
 }

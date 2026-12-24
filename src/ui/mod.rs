@@ -246,6 +246,8 @@ pub fn unfocused(c: Color, keep: f32) -> Color {
 fn draw_all(f: &mut Frame, app: &mut App) {
     let area = f.area();
     app.image_slot = None;
+    app.strip.active = false;
+    app.strip.places.clear();
     f.render_widget(Block::default().style(Style::default().bg(BASE).fg(TEXT)), area);
     // the command line (`:`), once opened, sits above the footer
     let rows = Layout::vertical([Constraint::Min(1), Constraint::Length(u16::from(app.cmd_shown)), Constraint::Length(1)]).split(area);
@@ -328,8 +330,12 @@ fn draw_all(f: &mut Frame, app: &mut App) {
     if !matches!(app.mode, Mode::Normal | Mode::Search(_)) {
         app.image_slot = None;
     }
+    if !app.strip.active {
+        app.strip.leave();
+    }
 }
 
+mod strip_view;
 mod compare_view;
 mod command_line;
 mod panels;

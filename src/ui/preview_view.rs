@@ -7,6 +7,7 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
     let panel = area;
     // no frame: the room goes to the content; rows line up with the list's
     let inner = Rect { x: area.x + 2, y: area.y + 1, width: area.width.saturating_sub(4), height: area.height.saturating_sub(2) };
+    let inner = strip_view::draw_strip(f, inner, app);
     if let Some(p) = &app.picker {
         let fs = p.font_size();
         app.preview_px = (inner.width as u32 * fs.width as u32, inner.height as u32 * fs.height as u32);
@@ -345,7 +346,10 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
                 app.hits.preview = body;
                 false
             } => {}
-            ImageMode::Direct if p.encoded.is_some() => app.image_slot = Some((e.path.clone(), body)),
+            ImageMode::Direct if p.encoded.is_some() => {
+                app.image_slot = Some((e.path.clone(), body));
+                app.strip.body = body;
+            }
             ImageMode::Protocol if app.images.iter().any(|(q, _)| *q == e.path) => {
                 if let Some(proto) = app.image_for(&e.path) {
                     f.render_stateful_widget(ratatui_image::StatefulImage::default(), body, proto);

@@ -761,6 +761,7 @@ with what's inside, and where else the focused file's content is (its copies).
 ### Reading a file
 
 `→` on a file widens the preview to read it (`/` finds in the text); `→` again edits it.
+Pictures get a strip of thumbnails beside them; `↑↓` go through the files.
 
 ### Quick edit
 
@@ -814,6 +815,7 @@ cargo build --profile dist   # as published: fat LTO, about 8 MB, slower to buil
 | `src/preview.rs` | Preview worker |
 | `src/previewers.rs` | Previewers: outside programs from the config |
 | `src/kitty.rs` | Images placed directly with kitty graphics (Konsole) |
+| `src/strip.rs`, `src/thumbs.rs` | The picture strip: where things are; its thumbnails |
 | `src/dates.rs` | Date text and fading |
 | `src/input.rs` | One-line text field |
 | `src/config.rs` | Config file |

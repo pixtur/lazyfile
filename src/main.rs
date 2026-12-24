@@ -23,6 +23,8 @@ mod index;
 mod input;
 mod keymap;
 mod kitty;
+mod strip;
+mod thumbs;
 mod listing;
 mod ops;
 mod pack;
@@ -327,8 +329,16 @@ fn draw_frame(terminal: &mut DefaultTerminal, app: &mut App, direct: &mut kitty:
         };
         // the next preview still on its way: the picture shown stays until it's there
         // (taking it away first would leave the panel empty for a moment)
-        if want.is_some() || !app.preview_waiting {
-            direct.sync(&mut std::io::stdout(), want, font)?;
+        // (with the strip: not while it moves, nor under the thumbnail growing into its place)
+        match app.strip.large {
+            strip::Large::Keep if app.strip.active => {}
+            strip::Large::StandIn if app.strip.active => direct.sync(&mut std::io::stdout(), None, font)?,
+            _ if want.is_some() || !app.preview_waiting => direct.sync(&mut std::io::stdout(), want, font)?,
+            _ => {}
+        }
+        let size = terminal.size()?;
+        if !direct.strip.sync(&mut std::io::stdout(), &app.strip.places, font, (size.width, size.height))? {
+            app.strip.moving = true;
         }
     }
     Ok(())
@@ -340,7 +350,9 @@ fn run_loop(terminal: &mut DefaultTerminal, app: &mut App, direct: &mut kitty::D
         // wait for it briefly instead of drawing an empty panel first
         app.ask_preview();
         let t = std::time::Instant::now();
-        while app.preview_waiting && t.elapsed() < Duration::from_millis(40) {
+        // (while the strip moves, the next frame doesn't wait for it)
+        let wait = Duration::from_millis(if app.strip.moving { 6 } else { 40 });
+        while app.preview_waiting && t.elapsed() < wait {
             match app.rx.recv_timeout(Duration::from_millis(5)) {
                 Ok(m) => app.on_msg(m),
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}

@@ -752,7 +752,28 @@ impl App {
     }
 
     pub fn animating(&self) -> bool {
-        self.turn.as_ref().is_some_and(|t| t.start.elapsed() < self.turn_len()) || !self.flash.is_empty() || self.pending > 0 || self.lit.iter().any(|(_, t)| t.elapsed() < LIT_FOR) || matches!(&self.mode, Mode::Compare(c) if c.outcome.is_none()) || matches!(&self.mode, Mode::Search(s) if s.matching()) || self.anim.busy()
+        self.turn.as_ref().is_some_and(|t| t.start.elapsed() < self.turn_len()) || !self.flash.is_empty() || self.pending > 0 || self.lit.iter().any(|(_, t)| t.elapsed() < LIT_FOR) || matches!(&self.mode, Mode::Compare(c) if c.outcome.is_none()) || matches!(&self.mode, Mode::Search(s) if s.matching()) || self.anim.busy() || self.strip.moving
+    }
+
+    /// The folder shown is on a phone or a network drive.
+    pub fn strip_slow(&mut self) -> bool {
+        match &self.strip_slow {
+            Some((p, slow)) if *p == self.cwd => *slow,
+            _ => {
+                let slow = crate::sizes::is_remote(&self.cwd);
+                self.strip_slow = Some((self.cwd.clone(), slow));
+                slow
+            }
+        }
+    }
+
+    /// `p` is on a disk built into this computer: pictures of it may be kept in the cache.
+    /// What is on a stick leaves nothing behind.
+    pub fn on_own_disk(&self, p: &Path) -> bool {
+        match self.drives.iter().filter(|d| p.starts_with(&d.root)).max_by_key(|d| d.root.as_os_str().len()) {
+            Some(d) => d.internal,
+            None => dirs::home_dir().is_some_and(|h| p.starts_with(h)),
+        }
     }
 
     /// The roots of the folder index: home and the bookmarks.
@@ -1023,6 +1044,7 @@ impl App {
                 }
                 self.progress = Some(p);
             }
+            Msg::Thumb(key, t) => self.thumbs.arrived(key, t),
             Msg::Preview(p) => {
                 // the shown entry (for a PDF: the page wanted now)
                 if self.preview_entry().is_some_and(|e| e.path == p.path && (!self.paged(&e) || self.preview_offset(&e.path) as u32 == p.page)) {

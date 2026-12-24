@@ -34,15 +34,22 @@ A new 24 MP JPEG takes about 230 ms: decode 77, shrink 84, fit 16, PNG 3, send 5
 | Holding `↓` | Only the strip slides; the large picture follows when the keys rest | Transitions must not queue up |
 | Reading transition | An empty placeholder, the thumbnail fading in once read | |
 | Fading | Tiles in the background's color, half transparent in a few steps, placed over the thumbnail | Sent once; no picture is sent again for a fade |
+| When | Only while the focused file has a picture (picture, video, PDF) | A text keeps the whole width; a rule that can be seen |
+| Privacy | Thumbnails on disk only for files on the computer's own disks, folder readable by the user alone | What is on a stick leaves nothing behind |
 | Thumbnails | 10 before, 20 after, nearest first, in a pool of their own, kept on disk | The preview worker makes one thing at a time |
 
 ## Stages
 
 - [x] 1. JPEG for photos in Konsole (`preview::encode`).
 - [x] 2. The keys.
-- [ ] 3. Thumbnail workers and their cache; the strip, standing still. `kitty.rs` learns to
-      hold many pictures and place them by id.
-- [ ] 4. Transitions, with the setting that turns the others off.
+- [x] 3. Thumbnail workers and their cache (`thumbs.rs`); the strip (`strip.rs`: where
+      things are, `ui/strip_view.rs`: drawing). `kitty.rs` holds many pictures and places
+      them by id (`Pictures`).
+- [x] 4. Transitions, with the setting that turns the others off. The thumbnail grows into
+      the preview and is replaced by the sharp picture there, without a cross-fade (it would
+      mean sending the large picture several times). Off-screen: 60 fps for a step, 40 to 60
+      with the key held.
+- [ ] 4b. The strip in searches and collections shown as one.
 - [ ] 5. Selecting, trashing and moving while reading: the preview stays, the next picture
       slides in.
 - [ ] Later: the focused clip plays, silently ([video-playback.md](video-playback.md)).
