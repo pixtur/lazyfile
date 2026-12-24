@@ -314,11 +314,25 @@ impl FolderTrash {
     }
 }
 
+/// A rename, or for a file on another disk a copy with its date and the original removed.
+#[cfg_attr(not(test), allow(dead_code))]
+fn move_across(from: &Path, to: &Path) -> Result<()> {
+    match std::fs::rename(from, to) {
+        Err(e) if e.kind() == std::io::ErrorKind::CrossesDevices && from.is_file() => {
+            let date = std::fs::metadata(from)?.modified()?;
+            std::fs::copy(from, to)?;
+            std::fs::File::options().write(true).open(to)?.set_modified(date)?;
+            Ok(std::fs::remove_file(from)?)
+        }
+        r => Ok(r?),
+    }
+}
+
 impl TrashBin for FolderTrash {
     fn trash(&self, p: &Path) -> Result<()> {
         let mut items = self.items.lock().unwrap();
         let slot = self.dir.join(items.len().to_string());
-        std::fs::rename(p, &slot)?;
+        move_across(p, &slot)?;
         items.push((p.to_path_buf(), slot));
         Ok(())
     }
@@ -326,7 +340,7 @@ impl TrashBin for FolderTrash {
         let mut items = self.items.lock().unwrap();
         let i = items.iter().rposition(|(o, _)| o == original).ok_or_else(|| anyhow!("not in trash"))?;
         let (o, slot) = items.remove(i);
-        std::fs::rename(slot, o)?;
+        move_across(&slot, &o)?;
         Ok(())
     }
 }
@@ -1975,7 +1989,8 @@ mod tests {
         assert!(e.is_some_and(|e| e.contains("is there now")));
         assert!(t.p("r/photos/a.jpg").exists());
         // changed since compared: stops
-        t.write("r/docs/report.txt", "edited");
+        // (another length: within the same millisecond the date alone doesn't tell)
+        t.write("r/docs/report.txt", "edited since");
         let (_, e) = t.run(Request::Sync { copies: Vec::new(), moves: vec![moves[0].clone()] });
         assert!(e.is_some_and(|e| e.contains("changed since")));
     }
