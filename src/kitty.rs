@@ -2,7 +2,7 @@
 //!
 //! Konsole (and some others) understand kitty's graphics commands but not the
 //! placeholder variant ratatui-image uses, so lazyfile places the image itself after
-//! each frame: transmit a PNG at the preview's position, delete it when it should go.
+//! each frame: transmit a PNG (Konsole: or a JPEG) at the preview's position, delete it when it should go.
 use base64::Engine;
 use ratatui::layout::Rect;
 use std::io::Write;
@@ -12,7 +12,7 @@ use std::path::PathBuf;
 /// screen is deleted, so stepping through pictures never shows an empty panel between.
 const IDS: [u32; 2] = [7311, 7312];
 
-/// An image to show: path, cell area, PNG bytes, pixel size.
+/// An image to show: path, cell area, PNG or JPEG bytes, pixel size.
 pub type Want<'a> = Option<(&'a PathBuf, Rect, &'a [u8], (u32, u32))>;
 
 #[derive(Default)]
@@ -35,24 +35,25 @@ pub fn fit(px: (u32, u32), area: Rect, font: (u16, u16)) -> (u16, u16) {
 }
 
 impl Direct {
-    /// Show `want` (path, area, png, pixel size), or nothing. Writes only on change.
+    /// Show `want` (path, area, bytes, pixel size), or nothing. Writes only on change.
     pub fn sync(&mut self, out: &mut impl Write, want: Want, font: (u16, u16)) -> std::io::Result<()> {
-        let key = want.map(|(p, r, png, _)| (p.clone(), r, png.as_ptr() as usize, png.len()));
+        let key = want.map(|(p, r, data, _)| (p.clone(), r, data.as_ptr() as usize, data.len()));
         if key == self.placed {
             return Ok(());
         }
         let old = self.placed.take().map(|_| IDS[self.slot]);
-        if let Some((path, area, png, px)) = want {
+        if let Some((path, area, data, px)) = want {
             self.slot = 1 - self.slot;
             let id = IDS[self.slot];
             let (cols, rows) = fit(px, area, font);
-            let b64 = base64::engine::general_purpose::STANDARD.encode(png);
+            let b64 = base64::engine::general_purpose::STANDARD.encode(data);
             // save cursor, go to the area, transmit in 4096 byte chunks, restore
             write!(out, "\x1b7\x1b[{};{}H", area.y + 1, area.x + 1)?;
             let chunks: Vec<&[u8]> = b64.as_bytes().chunks(4096).collect();
             for (i, c) in chunks.iter().enumerate() {
                 let more = u8::from(i + 1 < chunks.len());
                 if i == 0 {
+                    // (f=100 is PNG; Konsole reads any picture format there)
                     write!(out, "\x1b_Ga=T,f=100,t=d,q=2,C=1,i={id},c={cols},r={rows},m={more};")?;
                 } else {
                     write!(out, "\x1b_Gm={more};")?;
@@ -61,7 +62,7 @@ impl Direct {
                 write!(out, "\x1b\\")?;
             }
             write!(out, "\x1b8")?;
-            self.placed = Some((path.clone(), area, png.as_ptr() as usize, png.len()));
+            self.placed = Some((path.clone(), area, data.as_ptr() as usize, data.len()));
         }
         // the old picture goes once the new one is there
         if let Some(id) = old {

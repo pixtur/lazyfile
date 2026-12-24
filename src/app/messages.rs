@@ -670,7 +670,11 @@ impl App {
             kind: e.kind,
             max_bytes: self.cfg.preview_max_bytes,
             max_px: self.preview_px,
-            png: self.image_mode == ImageMode::Direct,
+            encode: match self.image_mode {
+                ImageMode::Direct if self.takes_jpeg => crate::preview::Encode::PngOrJpeg,
+                ImageMode::Direct => crate::preview::Encode::Png,
+                _ => crate::preview::Encode::No,
+            },
             page: if self.paged(e) { self.preview_offset(&e.path) as u32 } else { 0 },
             previewers: self.previewers.clone(),
         }

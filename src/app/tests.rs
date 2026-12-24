@@ -2169,7 +2169,7 @@ fn the_picture_before_stays_while_the_next_is_made() {
     let img = image::DynamicImage::new_rgb8(4, 4);
     app.preview = Some(std::sync::Arc::new(crate::preview::Preview {
         path: path.clone(),
-        png: None,
+        encoded: None,
         modified: None,
         facts: vec![("Size".into(), "4 × 4 px".into()), ("Preview".into(), "via test".into())],
         body: crate::preview::Body::Image(img.clone()),
@@ -2208,7 +2208,7 @@ fn scrolling_a_pdf_turns_pages() {
     // as if the worker had answered: a PDF of 3 pages
     app.preview = Some(std::sync::Arc::new(crate::preview::Preview {
         path: path.clone(),
-        png: None,
+        encoded: None,
         modified: None,
         facts: Vec::new(),
         body: crate::preview::Body::None,

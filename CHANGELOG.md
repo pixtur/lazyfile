@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Konsole: photos show faster (at preview size around 20 ms from picture to screen instead
+  of 50). They are sent as JPEG; transparent pictures, screenshots and text stay PNG.
 - `N` (new folder) with a selection makes the folder here and moves the selected items
   into it, one undo for all of it. The name starts as the selected names begin
   (`2016-11-13 Berlin`), selected, so typing replaces it. An existing folder's name moves
