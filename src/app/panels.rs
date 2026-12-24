@@ -311,11 +311,14 @@ impl App {
             return self.request_quit();
         }
         let page = (self.hits.list.height as isize - 1).max(1);
-        // reading a file on one side only: the arrows scroll its preview
-        if matches!(&self.mode, Mode::Compare(c) if c.reading) && !k.modifiers.contains(KeyModifiers::SHIFT) && self.preview_entry().is_some() {
+        // reading a file on one side only: ⇧↑↓ and the page keys scroll its preview
+        let shift = k.modifiers.contains(KeyModifiers::SHIFT);
+        if matches!(&self.mode, Mode::Compare(c) if c.reading) && self.preview_entry().is_some() {
             let by = match k.code {
-                KeyCode::Up | KeyCode::Char('k') => Some(-1),
-                KeyCode::Down | KeyCode::Char('j') => Some(1),
+                KeyCode::Up if shift => Some(-1),
+                KeyCode::Char('K') => Some(-1),
+                KeyCode::Down if shift => Some(1),
+                KeyCode::Char('J') => Some(1),
                 KeyCode::PageUp => Some(-(self.hits.preview.height as isize - 1).max(1)),
                 KeyCode::PageDown => Some((self.hits.preview.height as isize - 1).max(1)),
                 KeyCode::Home => Some(-(1 << 30)),
@@ -332,14 +335,14 @@ impl App {
                 c.cursor = (c.cursor as isize + d).clamp(0, n as isize - 1) as usize;
             }
         };
-        // reading the differences: the arrows scroll them, ⇧↑↓ goes to the next pair
+        // reading the differences: ⇧↑↓ scroll them, ↑↓ go to the next pair (as when
+        // reading a file)
         if c.reading {
-            let shift = k.modifiers.contains(KeyModifiers::SHIFT);
             match k.code {
-                KeyCode::Up if shift => step(c, -1),
-                KeyCode::Down if shift => step(c, 1),
-                KeyCode::Up | KeyCode::Char('k') => c.diff_scroll = c.diff_scroll.saturating_sub(1),
-                KeyCode::Down | KeyCode::Char('j') => c.diff_scroll += 1,
+                KeyCode::Up | KeyCode::Char('k') if !shift => step(c, -1),
+                KeyCode::Down | KeyCode::Char('j') if !shift => step(c, 1),
+                KeyCode::Up | KeyCode::Char('K') => c.diff_scroll = c.diff_scroll.saturating_sub(1),
+                KeyCode::Down | KeyCode::Char('J') => c.diff_scroll += 1,
                 KeyCode::PageUp => c.diff_scroll = c.diff_scroll.saturating_sub(page as usize),
                 KeyCode::PageDown => c.diff_scroll += page as usize,
                 KeyCode::Home => c.diff_scroll = 0,
