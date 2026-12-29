@@ -1501,10 +1501,10 @@ pub fn look(q: &[char], fuzzy: bool, regex: bool) -> Look {
                 }
             }
         } else if hides || is_pattern(&word) {
-            for i in at..end {
-                match q[i] {
-                    '*' | '?' => l.marks[i] = Mark::Wild,
-                    '/' => l.marks[i] = Mark::Part,
+            for (c, mark) in q[at..end].iter().zip(&mut l.marks[at..end]) {
+                match c {
+                    '*' | '?' => *mark = Mark::Wild,
+                    '/' => *mark = Mark::Part,
                     _ => {}
                 }
             }

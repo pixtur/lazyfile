@@ -49,6 +49,11 @@ tempfile = "3.27.0"
 # the syntax set, built once (see build.rs)
 syntect = { version = "5", default-features = false, features = ["default-syntaxes", "yaml-load", "regex-fancy"] }
 
+# crossterm 0.29 with one fix: input after a cut-off escape sequence is no longer lost
+# (see vendor/README.md)
+[patch.crates-io]
+crossterm = { path = "vendor/crossterm" }
+
 [profile.release]
 # smaller, faster release binaries
 strip = true

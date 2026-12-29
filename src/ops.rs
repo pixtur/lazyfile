@@ -1776,6 +1776,8 @@ pub struct Worker {
     pub cancel: Arc<AtomicBool>,
 }
 
+// (one `Done` per operation: its size doesn't matter)
+#[allow(clippy::large_enum_variant)]
 pub enum Event {
     Progress(Progress),
     /// `names`: a copy or move refused for names the target can't hold: the request, to

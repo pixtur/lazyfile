@@ -1,3 +1,6 @@
 # LF everywhere, on Windows too: tests compare the README with src/default_config.toml,
 # and the config written on first start is the one built in.
 * text=auto eol=lf
+
+# a patched copy of a library, not our code
+vendor/** linguist-vendored

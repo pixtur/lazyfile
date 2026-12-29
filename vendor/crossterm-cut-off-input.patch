@@ -1,0 +1,190 @@
+diff '--color=auto' -ru --strip-trailing-cr a/src/event/source/unix/mio.rs b/src/event/source/unix/mio.rs
+--- a/src/event/source/unix/mio.rs	2026-12-30 00:49:27.884141544 +0100
++++ b/src/event/source/unix/mio.rs	2026-12-30 00:52:48.640782699 +0100
+@@ -1,4 +1,8 @@
+-use std::{collections::VecDeque, io, time::Duration};
++use std::{
++    collections::VecDeque,
++    io,
++    time::{Duration, Instant},
++};
+ 
+ use mio::{unix::SourceFd, Events, Interest, Poll, Token};
+ use signal_hook_mio::v1_0::Signals;
+@@ -6,7 +10,10 @@
+ #[cfg(feature = "event-stream")]
+ use crate::event::sys::Waker;
+ use crate::event::{
+-    source::EventSource, sys::unix::parse::parse_event, timeout::PollTimeout, Event, InternalEvent,
++    source::EventSource,
++    sys::unix::parse::{is_cut_off, parse_event, PASTE_START},
++    timeout::PollTimeout,
++    Event, InternalEvent,
+ };
+ use crate::terminal::sys::file_descriptor::{tty_fd, FileDesc};
+ 
+@@ -21,6 +28,9 @@
+ // is enough.
+ const TTY_BUFFER_SIZE: usize = 1_024;
+ 
++/// A paste whose end hasn't come after this long without another byte is over.
++const PASTE_TIMEOUT: Duration = Duration::from_secs(1);
++
+ pub(crate) struct UnixInternalEventSource {
+     poll: Poll,
+     events: Events,
+@@ -73,7 +83,12 @@
+         let timeout = PollTimeout::new(timeout);
+ 
+         loop {
+-            if let Err(e) = self.poll.poll(&mut self.events, timeout.leftover()) {
++            // an unfinished paste: look again when it's due to end
++            let wait = match (timeout.leftover(), self.parser.paste_left()) {
++                (Some(a), Some(b)) => Some(a.min(b)),
++                (a, b) => a.or(b),
++            };
++            if let Err(e) = self.poll.poll(&mut self.events, wait) {
+                 // Mio will throw an interrupted error in case of cursor position retrieval. We need to retry until it succeeds.
+                 // Previous versions of Mio (< 0.7) would automatically retry the poll call if it was interrupted (if EINTR was returned).
+                 // https://docs.rs/mio/0.7.0/mio/struct.Poll.html#notes
+@@ -85,16 +100,28 @@
+             };
+ 
+             if self.events.is_empty() {
++                // Nothing more came (what waits to be read would have been an event)
++                if self.parser.paste_left() == Some(Duration::ZERO) {
++                    self.parser.end_paste();
++                    if let Some(event) = self.parser.next() {
++                        return Ok(Some(event));
++                    }
++                }
+                 // No readiness events = timeout
+-                return Ok(None);
++                if timeout.leftover() == Some(Duration::ZERO) {
++                    return Ok(None);
++                }
++                continue;
+             }
+ 
+             for token in self.events.iter().map(|x| x.token()) {
+                 match token {
+                     TTY_TOKEN => {
+                         loop {
++                            let mut drained = false;
+                             match self.tty_fd.read(&mut self.tty_buffer) {
+                                 Ok(read_count) => {
++                                    drained = read_count < TTY_BUFFER_SIZE;
+                                     if read_count > 0 {
+                                         self.parser.advance(
+                                             &self.tty_buffer[..read_count],
+@@ -117,6 +144,12 @@
+                             if let Some(event) = self.parser.next() {
+                                 return Ok(Some(event));
+                             }
++                            // An unfinished sequence, and all there was is read: wait for
++                            // the rest in `poll`, with its timeout. The tty is usually
++                            // blocking: reading on would hang until the next key.
++                            if drained {
++                                break;
++                            }
+                         }
+                     }
+                     SIGNAL_TOKEN => {
+@@ -168,6 +201,8 @@
+ struct Parser {
+     buffer: Vec<u8>,
+     internal_events: VecDeque<InternalEvent>,
++    /// When the last bytes came.
++    last_read: Instant,
+ }
+ 
+ impl Default for Parser {
+@@ -190,15 +225,38 @@
+             // method implementation, all events are consumed before the next TTY_BUFFER
+             // is processed -> events pushed.
+             internal_events: VecDeque::with_capacity(128),
++            last_read: Instant::now(),
+         }
+     }
+ }
+ 
+ impl Parser {
++    /// How long an unfinished paste still waits for more (None: no paste under way).
++    fn paste_left(&self) -> Option<Duration> {
++        self.buffer
++            .starts_with(PASTE_START)
++            .then(|| PASTE_TIMEOUT.saturating_sub(self.last_read.elapsed()))
++    }
++
++    /// The end of the paste got lost: what came of it is the paste (nothing: none).
++    fn end_paste(&mut self) {
++        let text = &self.buffer[PASTE_START.len()..];
++        if !text.is_empty() {
++            let text = String::from_utf8_lossy(text).into_owned();
++            self.internal_events
++                .push_back(InternalEvent::Event(Event::Paste(text)));
++        }
++        self.buffer.clear();
++    }
++
+     fn advance(&mut self, buffer: &[u8], more: bool) {
++        self.last_read = Instant::now();
+         for (idx, byte) in buffer.iter().enumerate() {
+             let more = idx + 1 < buffer.len() || more;
+ 
++            if is_cut_off(&self.buffer, *byte) {
++                self.buffer.clear();
++            }
+             self.buffer.push(*byte);
+ 
+             match parse_event(&self.buffer, more) {
+diff '--color=auto' -ru --strip-trailing-cr a/src/event/source/unix/tty.rs b/src/event/source/unix/tty.rs
+--- a/src/event/source/unix/tty.rs	2026-12-30 00:49:27.884152084 +0100
++++ b/src/event/source/unix/tty.rs	2026-12-30 00:52:48.640794421 +0100
+@@ -13,7 +13,7 @@
+ 
+ #[cfg(feature = "event-stream")]
+ use crate::event::sys::Waker;
+-use crate::event::{source::EventSource, sys::unix::parse::parse_event, InternalEvent};
++use crate::event::{source::EventSource, sys::unix::parse::{is_cut_off, parse_event}, InternalEvent};
+ use crate::terminal::sys::file_descriptor::{tty_fd, FileDesc};
+ 
+ /// Holds a prototypical Waker and a receiver we can wait on when doing select().
+@@ -248,6 +248,9 @@
+         for (idx, byte) in buffer.iter().enumerate() {
+             let more = idx + 1 < buffer.len() || more;
+ 
++            if is_cut_off(&self.buffer, *byte) {
++                self.buffer.clear();
++            }
+             self.buffer.push(*byte);
+ 
+             match parse_event(&self.buffer, more) {
+diff '--color=auto' -ru --strip-trailing-cr a/src/event/sys/unix/parse.rs b/src/event/sys/unix/parse.rs
+--- a/src/event/sys/unix/parse.rs	2026-12-30 00:49:27.884321140 +0100
++++ b/src/event/sys/unix/parse.rs	2026-12-30 00:52:48.640863490 +0100
+@@ -23,6 +23,24 @@
+     io::Error::new(io::ErrorKind::Other, "Could not parse an event.")
+ }
+ 
++/// The start of a bracketed paste: its text may hold anything up to the end mark.
++pub(crate) const PASTE_START: &[u8] = b"\x1B[200~";
++
++/// Whether the sequence in `buffer` was cut off: `next` can't be part of it, so it starts
++/// something new. Without this, a mouse report that lost its end takes in every key (and
++/// focus event) that follows, up to the next `m`.
++pub(crate) fn is_cut_off(buffer: &[u8], next: u8) -> bool {
++    if buffer.starts_with(PASTE_START) {
++        return false;
++    }
++    // no sequence has an ESC inside
++    if next == b'\x1B' {
++        return buffer.starts_with(b"\x1B[") || buffer.starts_with(b"\x1BO");
++    }
++    // ESC [ < Cb ; Cx ; Cy (M or m)
++    buffer.starts_with(b"\x1B[<") && !matches!(next, b'0'..=b'9' | b';' | b'M' | b'm')
++}
++
+ pub(crate) fn parse_event(
+     buffer: &[u8],
+     input_available: bool,
