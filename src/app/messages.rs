@@ -357,6 +357,35 @@ impl App {
         }
     }
 
+    /// What to prepare after `e`'s preview (`main`): the files below and above it in the
+    /// list or among the search's hits, and the pages (or positions in a video) around the
+    /// one shown.
+    pub(super) fn preview_ahead(&self, e: &Entry, main: &crate::preview::Request) -> Vec<crate::preview::Request> {
+        let mut files: Vec<crate::preview::Request> = match &self.mode {
+            Mode::Normal => [self.cursor + 1, self.cursor.wrapping_sub(1)].into_iter().filter_map(|r| self.row(r)).map(|n| self.preview_request(n)).collect(),
+            Mode::Search(s) => {
+                let near = [s.cursor + 1, s.cursor.wrapping_sub(1)].into_iter().filter_map(|r| s.path_at(r));
+                near.filter_map(|p| Entry::from_path(&p)).map(|n| self.preview_request(&n)).collect()
+            }
+            _ => Vec::new(),
+        };
+        if !self.paged(e) {
+            return files;
+        }
+        let page = |page: u32| crate::preview::Request { page, ..main.clone() };
+        let mut pages = vec![page(main.page + 1)];
+        pages.extend(main.page.checked_sub(1).map(page));
+        // a document being read: its pages are next; else on to the next file (positions in a
+        // video are only gone through in the wide view, and there less often than files)
+        if self.reading && e.kind != crate::theme::Kind::Video {
+            pages.extend(files);
+            pages
+        } else {
+            files.extend(pages);
+            files
+        }
+    }
+
     /// Ask the preview worker for the focused entry, if not asked yet.
     /// The entry the preview shows: the search hit while searching, else the focused row.
     /// First shown line of the preview text (0 when another file was scrolled).
@@ -844,24 +873,7 @@ impl App {
             self.copies = None;
             let _ = d.send(crate::dupes::Job::Look(e.path.clone()));
         }
-        let mut prefetch: Vec<crate::preview::Request> = if matches!(self.mode, Mode::Normal) {
-            [self.cursor + 1, self.cursor.wrapping_sub(1)].into_iter().filter_map(|r| self.row(r)).map(|n| self.preview_request(n)).collect()
-        } else {
-            Vec::new()
-        };
-        // a PDF, video or frames: the next page / position too, and the one before, so turning
-        // and scrubbing are quick both ways
-        if self.paged(&e) {
-            let mut next = main.clone();
-            next.page += 1;
-            let at = main.page;
-            prefetch.insert(0, next);
-            if at > 0 {
-                let mut prev = main.clone();
-                prev.page = at - 1;
-                prefetch.insert(1, prev);
-            }
-        }
+        let prefetch = self.preview_ahead(&e, &main);
         self.preview_asked = Some(key);
         self.preview_waiting = true;
         self.preview_waiting_since = Instant::now();

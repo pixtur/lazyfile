@@ -1,7 +1,7 @@
 # Preview
 
-The right side shows the focused item. Moving through a folder of pictures doesn't
-flash: the neighbours are prepared ahead.
+The right side shows the focused item. Moving through a folder of pictures, or
+the hits of a search, doesn't flash: the neighbours are prepared ahead.
 
 ## What it shows
 

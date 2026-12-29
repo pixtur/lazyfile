@@ -17,6 +17,9 @@
 - Reading a picture wide, `PgUp` `PgDn` go a page of files back or on, `Home` `End` to the
   first and last file (they did nothing). In a PDF or video, `Home` `End` go to its start and
   end, not just one step.
+- Previews in the search show as fast as in the list: the files around are prepared ahead
+  there too. Going through videos is quicker everywhere: the next file is prepared before the
+  next position in the same video, and a finished preview shows up to 0.1 s sooner.
 - **When the files below a folder were modified**: its preview shows them as a calendar bar
   above the extensions and sizes, over years, months or the days of one month, whichever
   fits. Click a year or month to search the folder for those files.

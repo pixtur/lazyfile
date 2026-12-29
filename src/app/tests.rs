@@ -7097,3 +7097,33 @@ fn only_what_the_other_filters_leave_is_read() {
     read(&mut app, 2);
     assert!(!app.search().unwrap().summary.at_most(&mp4) && !screen_text(&mut app).contains('≤'));
 }
+
+#[test]
+fn the_files_around_are_prepared_in_the_list_and_in_the_search() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    for n in 1..=4 {
+        std::fs::write(r.join(format!("clip-00{n}.mov")), "x").unwrap();
+    }
+    let ahead = |app: &App| -> Vec<(String, u32)> {
+        let e = app.preview_entry().unwrap();
+        let v = app.preview_ahead(&e, &app.preview_request(&e));
+        v.iter().map(|q| (q.path.file_name().unwrap().to_string_lossy().into_owned(), q.page)).collect()
+    };
+    let want = [("clip-003.mov".to_string(), 0), ("clip-001.mov".to_string(), 0), ("clip-002.mov".to_string(), 1)];
+    app.reload();
+    app.go_to_item(&r.join("clip-002.mov"));
+    assert_eq!(ahead(&app), want, "the files first, then on in this one");
+    // among the filtered hits
+    app.on_key(ch('/'));
+    wait_search(&mut app);
+    let s = app.search_mut().unwrap();
+    s.tick(&Facet::Ext("mov".into()));
+    let at = |s: &crate::search::Search, name: &str| (0..s.hits.len()).position(|k| s.path_at(k).unwrap().ends_with(name)).unwrap();
+    s.cursor = at(s, "clip-002.mov");
+    let (up, down) = (s.path_at(s.cursor.wrapping_sub(1)), s.path_at(s.cursor + 1));
+    let files: Vec<String> = [down, up].into_iter().flatten().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+    assert!(!files.is_empty());
+    let got: Vec<String> = ahead(&app).into_iter().filter(|a| a.0 != "clip-002.mov").map(|a| a.0).collect();
+    assert_eq!(got, files);
+}

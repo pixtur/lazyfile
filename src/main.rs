@@ -364,7 +364,8 @@ fn run_loop(terminal: &mut DefaultTerminal, app: &mut App, direct: &mut kitty::D
         let drawn = draw_frame(terminal, app, direct);
         execute!(std::io::stdout(), EndSynchronizedUpdate)?;
         drawn?;
-        let frame = if app.animating() { 16 } else { 100 };
+        // (a preview on its way doesn't wake this up: looked for often, so it shows at once)
+        let frame = if app.animating() || app.preview_waiting { 16 } else { 100 };
         if event::poll(Duration::from_millis(frame))? {
             // everything waiting, read at once: a paste the terminal typed in comes as keys
             let mut burst = vec![event::read()?];

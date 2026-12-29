@@ -1220,7 +1220,12 @@ impl Search {
     }
 
     pub fn focused(&self) -> Option<PathBuf> {
-        self.hits.get(self.cursor).map(|i| self.root.join(&self.paths[*i].0))
+        self.path_at(self.cursor)
+    }
+
+    /// The path of the hit in row `row`.
+    pub fn path_at(&self, row: usize) -> Option<PathBuf> {
+        self.hits.get(row).map(|i| self.root.join(&self.paths[*i].0))
     }
 
     /// The matched character positions in path `i` (for underlining).
