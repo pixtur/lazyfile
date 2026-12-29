@@ -4,7 +4,7 @@
 //! the paths in batches; the UI matches the query against what has arrived so far.
 use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::time::{Duration, Instant};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -17,8 +17,9 @@ pub fn slashed(rel: &Path) -> String {
     parts.join("/")
 }
 
-/// A path below the root, whether it is a folder, and its size (files only).
-pub type Item = (String, bool, u64);
+/// A path below the root, whether it is a folder, its size and when it was modified
+/// (milliseconds; 0: not known). Size and date for files only.
+pub type Item = (String, bool, u64, i64);
 
 /// What the matches are made of (for the sidebar).
 #[derive(Default, Debug, Clone)]
@@ -32,6 +33,8 @@ pub struct Summary {
     pub sizes: [usize; SIZE_BUCKETS],
     /// The same, each bucket in four (see [`size_fine`]), for a finer histogram.
     pub fine: Vec<usize>,
+    /// Files by the month they were modified in (see [`month_of`]), last those without a date.
+    months: Vec<usize>,
 }
 
 pub const SIZE_BUCKETS: usize = 9;
@@ -74,17 +77,204 @@ pub fn extension(name: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
-/// Narrow `ranked` (indices into `paths`, best first) to an extension and/or a size
-/// bucket, and count what they are made of. Like shop filters, each part of the summary
-/// counts as if its own filter weren't set: the extensions within the size bucket, the
-/// sizes within the extension. Folders drop out while a filter is set.
-pub fn facet(paths: &[Item], ranked: &[usize], ext: Option<&str>, size: Option<usize>) -> (Vec<usize>, Summary) {
-    let mut sum = Summary::default();
+/// Months told apart by the date filter, from January 1970.
+const MONTHS: usize = 230 * 12;
+
+/// The month (since January 1970, local time) of a modification date in milliseconds;
+/// None when it isn't known.
+pub fn month_of(ms: i64) -> Option<usize> {
+    use chrono::TimeZone;
+    static STARTS: std::sync::OnceLock<Vec<i64>> = std::sync::OnceLock::new();
+    if ms <= 0 {
+        return None;
+    }
+    // when each month starts here: looked up, a list of millions stays quick
+    let starts = STARTS.get_or_init(|| {
+        let start = |m: usize| {
+            let (y, m) = (1970 + (m / 12) as i32, m as u32 % 12 + 1);
+            let local = chrono::Local.with_ymd_and_hms(y, m, 1, 0, 0, 0).earliest().map(|t| t.timestamp_millis());
+            // (a zone whose clocks skip that midnight)
+            local.unwrap_or_else(|| chrono::Utc.with_ymd_and_hms(y, m, 1, 0, 0, 0).unwrap().timestamp_millis())
+        };
+        (0..MONTHS).map(start).collect()
+    });
+    Some(starts.partition_point(|&t| t <= ms).saturating_sub(1))
+}
+
+/// A row of the date filter.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum When {
+    Year(usize),
+    /// Since January 1970.
+    Month(usize),
+    /// No date known (folders of an index not checked yet, broken dates).
+    Unknown,
+}
+
+impl When {
+    pub fn label(self) -> String {
+        match self {
+            When::Year(y) => y.to_string(),
+            When::Month(m) => format!("{}-{:02}", 1970 + m / 12, m % 12 + 1),
+            When::Unknown => "unknown".into(),
+        }
+    }
+}
+
+/// A row of the search summary: a filter to tick.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Facet {
+    Ext(String),
+    Size(usize),
+    Date(When),
+    /// Show every extension / only the most common.
+    MoreExts,
+}
+
+/// What is ticked in the summary. Within a group any of them, the groups all together.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Filters {
+    /// Extensions ("" for none).
+    pub exts: BTreeSet<String>,
+    /// Size buckets.
+    pub sizes: BTreeSet<usize>,
+    pub dates: BTreeSet<When>,
+}
+
+impl Filters {
+    pub fn is_empty(&self) -> bool {
+        self.exts.is_empty() && self.sizes.is_empty() && self.dates.is_empty()
+    }
+
+    /// Tick `f`, or untick it.
+    pub fn toggle(&mut self, f: &Facet) {
+        fn flip<T: Ord>(set: &mut BTreeSet<T>, v: T) {
+            if !set.remove(&v) {
+                set.insert(v);
+            }
+        }
+        match f {
+            Facet::Ext(e) => flip(&mut self.exts, e.clone()),
+            Facet::Size(b) => flip(&mut self.sizes, *b),
+            Facet::Date(w) => {
+                // a year or some of its months, not both: the one ticked last counts
+                match *w {
+                    When::Year(y) => self.dates.retain(|d| !matches!(d, When::Month(m) if 1970 + m / 12 == y)),
+                    When::Month(m) => {
+                        self.dates.remove(&When::Year(1970 + m / 12));
+                    }
+                    When::Unknown => {}
+                }
+                flip(&mut self.dates, *w);
+            }
+            Facet::MoreExts => {}
+        }
+    }
+
+    pub fn has(&self, f: &Facet) -> bool {
+        match f {
+            Facet::Ext(e) => self.exts.contains(e),
+            Facet::Size(b) => self.sizes.contains(b),
+            Facet::Date(w) => self.dates.contains(w),
+            Facet::MoreExts => false,
+        }
+    }
+
+    /// In words, a part per group: ".jpg .png", "1M–10M", "2024-03".
+    pub fn labels(&self) -> Vec<String> {
+        let size = |b: &usize| format!("{}–{}", SIZE_LABELS[*b], SIZE_LABELS.get(b + 1).unwrap_or(&""));
+        let groups: [Vec<String>; 3] = [
+            self.exts.iter().map(|e| if e.is_empty() { "no extension".to_string() } else { format!(".{e}") }).collect(),
+            self.sizes.iter().map(size).collect(),
+            self.dates.iter().map(|w| if *w == When::Unknown { "no date".into() } else { w.label() }).collect(),
+        ];
+        groups.into_iter().filter(|g| !g.is_empty()).map(|g| g.join(" ")).collect()
+    }
+
+    /// Which months pass (the last one: no date); None: all.
+    fn months(&self) -> Option<Vec<bool>> {
+        (!self.dates.is_empty()).then(|| {
+            let mut ok = vec![false; MONTHS + 1];
+            for d in &self.dates {
+                match *d {
+                    When::Year(y) => {
+                        let from = (y - 1970) * 12;
+                        ok[from..from + 12].fill(true);
+                    }
+                    When::Month(m) => ok[m] = true,
+                    When::Unknown => ok[MONTHS] = true,
+                }
+            }
+            ok
+        })
+    }
+}
+
+/// Extensions listed until "show more".
+pub const EXTS_SHOWN: usize = 6;
+
+impl Summary {
+    /// The extension rows (indices into `exts`): the most common and what is ticked, or all.
+    pub fn ext_rows(&self, ticked: &Filters, all: bool) -> Vec<usize> {
+        (0..self.exts.len()).filter(|&k| all || k < EXTS_SHOWN || ticked.exts.contains(&self.exts[k].0)).collect()
+    }
+
+    /// The date rows, newest first: the years; the months of one that is ticked (or has
+    /// a month ticked), and of the only one there is.
+    pub fn date_rows(&self, ticked: &Filters) -> Vec<(When, usize)> {
+        let count = |m: usize| self.months.get(m).copied().unwrap_or(0);
+        let mut years: BTreeMap<usize, (usize, bool)> = BTreeMap::new();
+        for m in (0..MONTHS).filter(|&m| count(m) > 0) {
+            years.entry(1970 + m / 12).or_default().0 += count(m);
+        }
+        for d in &ticked.dates {
+            match *d {
+                When::Year(y) => years.entry(y).or_default().1 = true,
+                When::Month(m) => years.entry(1970 + m / 12).or_default().1 = true,
+                When::Unknown => {}
+            }
+        }
+        let single = years.len() == 1;
+        let mut out = Vec::new();
+        for (&y, &(n, open)) in years.iter().rev() {
+            out.push((When::Year(y), n));
+            if open || single {
+                let from = (y - 1970) * 12;
+                out.extend((from..from + 12).rev().filter(|m| count(*m) > 0 || ticked.dates.contains(&When::Month(*m))).map(|m| (When::Month(m), count(m))));
+            }
+        }
+        let unknown = count(MONTHS);
+        if unknown > 0 || ticked.dates.contains(&When::Unknown) {
+            out.push((When::Unknown, unknown));
+        }
+        out
+    }
+
+    /// The size buckets listed: from the smallest to the biggest with files or a tick.
+    pub fn size_rows(&self, ticked: &Filters) -> std::ops::Range<usize> {
+        size_rows(&self.sizes, Some(ticked))
+    }
+}
+
+/// See [`Summary::size_rows`].
+pub fn size_rows(sizes: &[usize; SIZE_BUCKETS], ticked: Option<&Filters>) -> std::ops::Range<usize> {
+    let listed = |b: &usize| sizes[*b] > 0 || ticked.is_some_and(|t| t.sizes.contains(b));
+    let first = (0..SIZE_BUCKETS).find(listed).unwrap_or(0);
+    first..(0..SIZE_BUCKETS).rev().find(listed).map_or(0, |b| b + 1)
+}
+
+/// Narrow `ranked` (indices into `paths`, best first) to what is ticked, and count what
+/// they are made of. Like shop filters, each part of the summary counts as if its own
+/// filter weren't set: the extensions within the ticked sizes and dates, the sizes within
+/// the ticked extensions and dates, … Folders drop out while a filter is set.
+pub fn facet(paths: &[Item], ranked: &[usize], ticked: &Filters) -> (Vec<usize>, Summary) {
+    let mut sum = Summary { fine: vec![0; SIZE_FINE], months: vec![0; MONTHS + 1], ..Default::default() };
     let mut exts: HashMap<std::borrow::Cow<'_, str>, (usize, u64)> = HashMap::new();
-    let filtering = ext.is_some() || size.is_some();
+    let filtering = !ticked.is_empty();
+    let months = ticked.months();
     let mut hits = if filtering { Vec::new() } else { ranked.to_vec() };
     for &i in ranked {
-        let (p, is_dir, bytes) = &paths[i];
+        let (p, is_dir, bytes, modified) = &paths[i];
         if *is_dir {
             if !filtering {
                 sum.dirs += 1;
@@ -94,25 +284,33 @@ pub fn facet(paths: &[Item], ranked: &[usize], ext: Option<&str>, size: Option<u
         let name = p.rsplit('/').next().unwrap_or(p);
         let e = extension(name);
         let bucket = size_bucket(*bytes);
-        let ext_ok = ext.is_none_or(|x| x == e);
-        let size_ok = size.is_none_or(|b| b == bucket);
-        if size_ok {
+        let month = month_of(*modified).unwrap_or(MONTHS);
+        let ext_ok = ticked.exts.is_empty() || ticked.exts.contains(e.as_ref());
+        let size_ok = ticked.sizes.is_empty() || ticked.sizes.contains(&bucket);
+        let date_ok = months.as_ref().is_none_or(|m| m[month]);
+        if size_ok && date_ok {
             let c = exts.entry(e).or_default();
             c.0 += 1;
             c.1 += bytes;
         }
-        if ext_ok {
+        if ext_ok && date_ok {
             sum.sizes[bucket] += 1;
-            sum.fine.resize(SIZE_FINE, 0);
             sum.fine[size_fine(*bytes)] += 1;
         }
         if ext_ok && size_ok {
+            sum.months[month] += 1;
+        }
+        if ext_ok && size_ok && date_ok {
             sum.files += 1;
             sum.bytes += bytes;
             if filtering {
                 hits.push(i);
             }
         }
+    }
+    // (a ticked one stays listed, to untick it)
+    for e in &ticked.exts {
+        exts.entry(e.as_str().into()).or_default();
     }
     sum.exts = exts.into_iter().map(|(k, (n, b))| (k.into_owned(), n, b)).collect();
     sum.exts.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
@@ -122,7 +320,7 @@ pub fn facet(paths: &[Item], ranked: &[usize], ext: Option<&str>, size: Option<u
 /// Count what `hits` are made of (no filters).
 #[cfg(test)]
 pub fn summarize(paths: &[Item], hits: &[usize]) -> Summary {
-    facet(paths, hits, None, None).1
+    facet(paths, hits, &Filters::default()).1
 }
 
 /// Folders never read (noise): by the drive index always, by the search unless the
@@ -142,14 +340,19 @@ pub struct Search {
     /// The matches shown: `ranked` narrowed by the filters. Only the rows on screen are
     /// drawn, and their matched characters are found when drawn.
     pub hits: Vec<usize>,
-    /// Only files with this extension ("" for none), chosen in the sidebar.
-    pub ext_filter: Option<String>,
-    /// Only files in this size bucket, chosen in the sidebar.
-    pub size_filter: Option<usize>,
+    /// What is ticked in the sidebar.
+    pub ticked: Filters,
+    /// The keys go to the sidebar's filters (Tab), and the row they are on.
+    pub in_filters: bool,
+    pub filter_at: Option<Facet>,
+    /// Keep that row in view (until the wheel scrolls the sidebar), and its first line shown.
+    pub filter_follow: bool,
+    pub side_offset: usize,
     /// How the hits are ordered (Shift+S); None: best match first.
     pub sort: Option<crate::listing::SortKey>,
-    /// Modification times of hits, read when sorting by date (by path index).
-    mtimes: std::collections::HashMap<usize, std::time::SystemTime>,
+    /// Modification times of hits the listing has none for (folders), read when sorting
+    /// by date (by path index).
+    mtimes: HashMap<usize, i64>,
     /// The sidebar lists every extension, not only the most common.
     pub all_exts: bool,
     /// First extension row shown while all are listed (the wheel scrolls them).
@@ -263,8 +466,11 @@ impl Search {
             max,
             ranked: Vec::new(),
             hits: Vec::new(),
-            ext_filter: None,
-            size_filter: None,
+            ticked: Default::default(),
+            in_filters: false,
+            filter_at: None,
+            filter_follow: false,
+            side_offset: 0,
             sort: None,
             mtimes: Default::default(),
             all_exts: false,
@@ -541,7 +747,7 @@ impl Search {
     fn apply_filters(&mut self) {
         // with a content query: only files whose content matched
         let base: Vec<usize> = self.ranked.iter().copied().filter(|i| !self.gone.contains(i) && (!self.grepping() || self.grep_hits.contains_key(i))).collect();
-        (self.hits, self.summary) = facet(&self.paths, &base, self.ext_filter.as_deref(), self.size_filter);
+        (self.hits, self.summary) = facet(&self.paths, &base, &self.ticked);
         self.sort_hits();
         self.cursor = self.cursor.min(self.hits.len().saturating_sub(1));
     }
@@ -582,14 +788,15 @@ impl Search {
             SortKey::Modified => {
                 // read once per hit, newest first
                 for &i in &self.hits {
-                    if !self.mtimes.contains_key(&i)
+                    if paths[i].3 == 0
+                        && !self.mtimes.contains_key(&i)
                         && let Ok(t) = std::fs::symlink_metadata(self.root.join(&paths[i].0)).and_then(|m| m.modified())
                     {
-                        self.mtimes.insert(i, t);
+                        self.mtimes.insert(i, crate::sizes::millis(Some(t)));
                     }
                 }
                 let m = &self.mtimes;
-                self.hits.sort_by_key(|i| std::cmp::Reverse(m.get(i).copied()));
+                self.hits.sort_by_key(|i| std::cmp::Reverse(if paths[*i].3 != 0 { Some(paths[*i].3) } else { m.get(i).copied() }));
             }
         }
     }
@@ -601,20 +808,61 @@ impl Search {
         self.offset = 0;
     }
 
-    /// Show only files with extension `e`; again: all.
-    pub fn toggle_ext(&mut self, e: &str) {
-        self.ext_filter = if self.ext_filter.as_deref() == Some(e) { None } else { Some(e.to_string()) };
-        self.apply_filters();
-        self.cursor = 0;
-        self.offset = 0;
+    /// Tick a filter, or untick it (Facet::MoreExts: list every extension, or not).
+    pub fn tick(&mut self, f: &Facet) {
+        if *f == Facet::MoreExts {
+            self.all_exts = !self.all_exts;
+            self.ext_offset = 0;
+            return;
+        }
+        self.ticked.toggle(f);
+        self.refresh_filters();
     }
 
-    /// Show only files in size bucket `b`; again: all.
-    pub fn toggle_size(&mut self, b: usize) {
-        self.size_filter = if self.size_filter == Some(b) { None } else { Some(b) };
-        self.apply_filters();
-        self.cursor = 0;
-        self.offset = 0;
+    /// The rows of the sidebar's filters, top to bottom.
+    pub fn filter_rows(&self) -> Vec<Facet> {
+        let sum = &self.summary;
+        let exts = sum.ext_rows(&self.ticked, self.all_exts);
+        let more = self.all_exts || exts.len() < sum.exts.len();
+        let mut out: Vec<Facet> = exts.into_iter().map(|k| Facet::Ext(sum.exts[k].0.clone())).collect();
+        out.extend(more.then_some(Facet::MoreExts));
+        out.extend(sum.size_rows(&self.ticked).map(Facet::Size));
+        out.extend(sum.date_rows(&self.ticked).into_iter().map(|(w, _)| Facet::Date(w)));
+        out
+    }
+
+    /// Move `by` rows in the filters. A row that went (a month whose year closed) counts
+    /// as its year, any other as the first.
+    pub fn move_filter(&mut self, by: isize) {
+        let rows = self.filter_rows();
+        let find = |f: &Facet| rows.iter().position(|r| r == f);
+        let at = self.filter_at.as_ref().and_then(|f| {
+            find(f).or_else(|| match f {
+                Facet::Date(When::Month(m)) => find(&Facet::Date(When::Year(1970 + m / 12))),
+                _ => None,
+            })
+        });
+        let to = at.unwrap_or(0).saturating_add_signed(by).min(rows.len().saturating_sub(1));
+        self.filter_at = rows.into_iter().nth(to);
+        self.filter_follow = true;
+    }
+
+    /// Tab: the name, the text inside files, the filters, and round again.
+    pub fn next_field(&mut self, back: bool) {
+        (self.in_grep, self.in_filters) = match (self.in_grep, self.in_filters, back) {
+            (_, true, false) | (true, _, true) => (false, false),
+            (true, _, false) | (false, false, true) => (false, true),
+            (_, true, true) | (false, false, false) => (true, false),
+        };
+        if self.in_filters {
+            self.move_filter(0);
+        }
+    }
+
+    /// The keys go to the filters.
+    pub fn focus_filters(&mut self) {
+        (self.in_grep, self.in_filters) = (false, true);
+        self.move_filter(0);
     }
 
     /// The config's `search_hide` for this search (see [`standing_pattern`]).
@@ -744,7 +992,7 @@ impl Scorer {
     }
 
     pub fn score(&mut self, i: usize, item: &Item) -> Option<Score> {
-        let (p, is_dir, _) = item;
+        let (p, is_dir, ..) = item;
         match self {
             Scorer::All => Some((0, 0, 0, i as u32)),
             Scorer::Text { words, ascii, wchars } => text_score(p, words, *ascii, wchars).map(|in_name| {
@@ -1023,9 +1271,10 @@ fn walk(root: &Path, show_hidden: bool, max: usize, skip: &[String], skipped: &s
             if is_dir {
                 queue.push_back(child.clone());
             }
-            // sizes of files (symlinks: the link itself)
-            let size = if ft.is_file() { e.metadata().map(|m| m.len()).unwrap_or(0) } else { 0 };
-            batch.push((slashed(&child), is_dir, size));
+            // sizes and dates of files (symlinks: the link itself)
+            let meta = if ft.is_file() { e.metadata().ok() } else { None };
+            let (size, modified) = meta.map_or((0, 0), |m| (m.len(), crate::sizes::millis(m.modified().ok())));
+            batch.push((slashed(&child), is_dir, size, modified));
             count += 1;
             if count >= max {
                 out(generation, std::mem::take(&mut batch), true);
@@ -1109,7 +1358,7 @@ mod tests {
 
     #[test]
     fn wildcards_and_regex() {
-        let paths: Vec<super::Item> = ["Editor/ProjectXml.cs", "Editor/Project.cs", "Core/readme.md", "Editor/project/notes.txt"].iter().map(|p| (p.to_string(), false, 0)).collect();
+        let paths: Vec<super::Item> = ["Editor/ProjectXml.cs", "Editor/Project.cs", "Core/readme.md", "Editor/project/notes.txt"].iter().map(|p| (p.to_string(), false, 0, 0)).collect();
         let names = |v: Vec<usize>| v.into_iter().map(|i| paths[i].0.clone()).collect::<Vec<_>>();
         // wildcards in text mode: a whole name
         let res = super::patterns("project*.cs", false).unwrap().unwrap();
@@ -1172,7 +1421,7 @@ mod tests {
             ("docs/build.md", false),
         ]
         .iter()
-        .map(|(p, d)| (p.to_string(), *d, 0))
+        .map(|(p, d)| (p.to_string(), *d, 0, 0))
         .collect();
         let find = |q: &str| -> Vec<String> {
             let res = super::patterns(q, false).unwrap().unwrap();
@@ -1217,7 +1466,7 @@ mod tests {
 
     #[test]
     fn fuzzy_rank() {
-        let paths: Vec<Item> = ["src/main.rs", "src/app.rs", "docs/manual.md", "Cargo.toml"].iter().map(|p| (p.to_string(), false, 0)).collect();
+        let paths: Vec<Item> = ["src/main.rs", "src/app.rs", "docs/manual.md", "Cargo.toml"].iter().map(|p| (p.to_string(), false, 0, 0)).collect();
         let hits = rank(&paths, "main");
         assert_eq!(paths[hits[0]].0, "src/main.rs");
         assert!(!fuzzy_positions(&paths[hits[0]].0, "main").is_empty());
@@ -1228,7 +1477,7 @@ mod tests {
     #[test]
     fn text_rank() {
         let paths: Vec<Item> =
-            ["build/x1mp3y.o", "music/song.mp3", "mp3/readme.txt", "deep/er/other.MP3", "m/p/3.txt"].iter().map(|p| (p.to_string(), false, 0)).collect();
+            ["build/x1mp3y.o", "music/song.mp3", "mp3/readme.txt", "deep/er/other.MP3", "m/p/3.txt"].iter().map(|p| (p.to_string(), false, 0, 0)).collect();
         let hits = rank_text(&paths, "mp3");
         let names: Vec<&str> = hits.iter().map(|&i| paths[i].0.as_str()).collect();
         // contiguous only; names before folders; shallow first
@@ -1237,7 +1486,7 @@ mod tests {
         assert_eq!(text_positions("music/song.mp3", "mp3"), vec![11, 12, 13]);
         assert_eq!(rank_text(&paths, "song mp3").len(), 1);
         // non-ASCII queries take the slow path, with the same result
-        let umlaut: Vec<Item> = ["Bilder/Übersicht.png", "x/ueber.txt"].iter().map(|p| (p.to_string(), false, 0)).collect();
+        let umlaut: Vec<Item> = ["Bilder/Übersicht.png", "x/ueber.txt"].iter().map(|p| (p.to_string(), false, 0, 0)).collect();
         assert_eq!(rank_text(&umlaut, "über"), vec![0]);
         assert_eq!(text_positions("Bilder/Übersicht.png", "über"), vec![7, 8, 9, 10]);
     }
@@ -1257,7 +1506,7 @@ mod tests {
             let (_, b, done) = rx.recv().unwrap();
             s.add(b, done);
         }
-        let names: Vec<&str> = s.paths.iter().map(|(p, _, _)| p.as_str()).collect();
+        let names: Vec<&str> = s.paths.iter().map(|(p, ..)| p.as_str()).collect();
         assert!(names.contains(&"a/b/deep.txt"));
         assert!(!names.iter().any(|n| n.starts_with(".git")));
         let top = names.iter().position(|n| *n == "top.txt").unwrap();
@@ -1274,7 +1523,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
         // a list from the index alone: 20 000 paths, no listing needed for the test
-        let seed: Vec<Item> = (0..20_000).map(|i| (format!("dir{}/photo-{i:05}.jpg", i % 50), false, i as u64)).collect();
+        let seed: Vec<Item> = (0..20_000).map(|i| (format!("dir{}/photo-{i:05}.jpg", i % 50), false, i as u64, 0)).collect();
         let mut s = Search::start(d.path().to_path_buf(), true, 100_000, &skip_default(), seed.clone(), move |g, b, done| {
             let _ = tx.send((g, b, done));
         });
@@ -1303,7 +1552,7 @@ mod tests {
         std::fs::write(d.path().join("a/kept.jpg"), "1234").unwrap();
         std::fs::write(d.path().join("new.jpg"), "").unwrap();
         // the index knows a/kept.jpg (with an old size) and a file deleted since
-        let seed: Vec<Item> = vec![("a".into(), true, 0), ("a/kept.jpg".into(), false, 1), ("gone.jpg".into(), false, 9)];
+        let seed: Vec<Item> = vec![("a".into(), true, 0, 0), ("a/kept.jpg".into(), false, 1, 0), ("gone.jpg".into(), false, 9, 0)];
         let (tx, rx) = std::sync::mpsc::channel();
         let mut s = Search::start(d.path().to_path_buf(), true, 1000, &skip_default(), seed, move |g, b, done| {
             tx.send((g, b, done)).unwrap();
@@ -1318,7 +1567,7 @@ mod tests {
             s.add(b, done);
         }
         assert!(!s.checking());
-        let mut names: Vec<(&str, u64)> = s.paths.iter().map(|(p, _, b)| (p.as_str(), *b)).collect();
+        let mut names: Vec<(&str, u64)> = s.paths.iter().map(|(p, _, b, _)| (p.as_str(), *b)).collect();
         names.sort();
         assert_eq!(names, vec![("a", 0), ("a/kept.jpg", 4), ("new.jpg", 0)], "gone left, new came, kept once with its size");
         assert!(s.focused().is_none(), "the gone file no longer matches");
@@ -1336,11 +1585,11 @@ mod tests {
         assert_eq!([size_fine(1000), size_fine(1780), size_fine(3160), size_fine(5620), size_fine(9999)], [8, 9, 10, 11, 11]);
         assert_eq!(size_fine(u64::MAX), SIZE_FINE - 1);
         let paths: Vec<Item> = vec![
-            ("a/one.PNG".into(), false, 2000),
-            ("a/two.png".into(), false, 50),
-            ("b/notes.txt".into(), false, 300),
-            ("b/.bashrc".into(), false, 10),
-            ("b".into(), true, 0),
+            ("a/one.PNG".into(), false, 2000, 0),
+            ("a/two.png".into(), false, 50, 0),
+            ("b/notes.txt".into(), false, 300, 0),
+            ("b/.bashrc".into(), false, 10, 0),
+            ("b".into(), true, 0, 0),
         ];
         let s = summarize(&paths, &[0, 1, 2, 3, 4]);
         assert_eq!((s.files, s.dirs, s.bytes), (4, 1, 2360));
@@ -1353,15 +1602,15 @@ mod tests {
         assert_eq!(summarize(&paths, &[2]).files, 1);
         // filters: each part counts without its own filter
         let all = [0, 1, 2, 3, 4];
-        let (hits, s) = facet(&paths, &all, Some("png"), None);
+        let (hits, s) = facet(&paths, &all, &ticks(&[Facet::Ext("png".into())]));
         assert_eq!(hits, vec![0, 1]);
         assert_eq!((s.files, s.dirs), (2, 0));
         assert_eq!(s.exts.len(), 3, "every extension stays listed");
         assert_eq!(s.sizes.iter().sum::<usize>(), 2, "sizes of the pngs");
-        let (hits, s) = facet(&paths, &all, Some("png"), Some(2));
+        let (hits, s) = facet(&paths, &all, &ticks(&[Facet::Ext("png".into()), Facet::Size(2)]));
         assert_eq!(hits, vec![0]);
         assert_eq!(s.exts.iter().map(|e| e.1).sum::<usize>(), 1, "extensions within 1k–10k");
-        let (hits, _) = facet(&paths, &all, Some(""), None);
+        let (hits, _) = facet(&paths, &all, &ticks(&[Facet::Ext("".into())]));
         assert_eq!(hits, vec![3]);
     }
 
@@ -1382,6 +1631,51 @@ mod tests {
         assert_eq!(s.paths.len(), 5);
         assert!(s.capped());
     }
+
+    fn ticks(f: &[Facet]) -> Filters {
+        let mut t = Filters::default();
+        f.iter().for_each(|f| t.toggle(f));
+        t
+    }
+
+    fn day(y: i32, m: u32, d: u32) -> i64 {
+        use chrono::TimeZone;
+        chrono::Local.with_ymd_and_hms(y, m, d, 12, 0, 0).unwrap().timestamp_millis()
+    }
+
+    #[test]
+    fn ticks_add_up_in_a_group_and_narrow_across_groups() {
+        let paths: Vec<Item> = vec![
+            ("a.jpg".into(), false, 2_000_000, day(2024, 3, 31)),
+            ("b.jpg".into(), false, 20, day(2024, 4, 1)),
+            ("c.png".into(), false, 2_000_000, day(2023, 12, 31)),
+            ("d.txt".into(), false, 20, 0),
+        ];
+        let all = [0, 1, 2, 3];
+        let of = |f: &[Facet]| facet(&paths, &all, &ticks(f));
+        let (jpg, png) = (Facet::Ext("jpg".into()), Facet::Ext("png".into()));
+        assert_eq!(of(&[jpg.clone(), png.clone()]).0, [0, 1, 2], "either extension");
+        let (hits, sum) = of(&[jpg.clone(), png.clone(), Facet::Size(5)]);
+        assert_eq!(hits, [0, 2], "and that size");
+        assert_eq!((sum.sizes[5], sum.sizes[0]), (2, 1), "sizes count as if none were ticked");
+        // dates: a year, one of its months, those without
+        assert_eq!(of(&[Facet::Date(When::Year(2024))]).0, [0, 1]);
+        let march = When::Month((2024 - 1970) * 12 + 2);
+        assert_eq!(march.label(), "2024-03");
+        assert_eq!(of(&[Facet::Date(When::Year(2024)), Facet::Date(march)]).0, [0], "a month narrows its year");
+        assert_eq!(of(&[Facet::Date(march), Facet::Date(When::Year(2024))]).0, [0, 1], "the year takes all of it again");
+        assert_eq!(of(&[Facet::Date(When::Unknown), Facet::Date(march)]).0, [0, 3]);
+        // the rows: years, the open one with its months; what is ticked stays with 0 files
+        let t = ticks(&[Facet::Date(march), png]);
+        let (hits, sum) = facet(&paths, &all, &t);
+        assert!(hits.is_empty());
+        assert_eq!(sum.date_rows(&t), [(When::Year(2024), 0), (march, 0), (When::Year(2023), 1)]);
+        assert!(sum.exts.contains(&("png".into(), 0, 0)));
+        assert_eq!(t.labels(), [".png", "2024-03"]);
+        // one year only: its months at once
+        let (_, sum) = facet(&paths, &[0, 1], &Filters::default());
+        assert_eq!(sum.date_rows(&Filters::default()).len(), 3);
+    }
 }
 
 #[cfg(test)]
@@ -1392,7 +1686,7 @@ mod bench {
     #[test]
     #[ignore]
     fn bench_two_million() {
-        let paths: Vec<Item> = (0..2_000_000).map(|i| (format!("dir{}/sub{}/some-file-name-{i}.txt", i % 997, i % 31), false, i as u64)).collect();
+        let paths: Vec<Item> = (0..2_000_000).map(|i| (format!("dir{}/sub{}/some-file-name-{i}.txt", i % 997, i % 31), false, i as u64, 1_000_000_000_000 + i as i64 * 300_000)).collect();
         for q in ["", "file", "name-1999", "sub3 name"] {
             let t = Instant::now();
             let n = rank_text(&paths, q).len();

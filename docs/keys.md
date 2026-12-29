@@ -105,6 +105,7 @@ Each action is also a command: `:trash`, `:hidden`, `:new_folder`.
 | `jump` | | | The jump list: bookmarks, drives, recent folders (its key: the one above `Tab` on your layout) |
 | `filter` |  | `/` | Start typing into the quick filter |
 | `search` | `ctrl-f` | `ctrl-f` | Search below this folder |
+| `search_filters` | | | Search below this folder by type, size and date: boxes to tick ([Search](search.md#narrowing-down)) |
 | `goto` | `G` | `ctrl-l` | Go to a path |
 | `command_line` | `:` | `:` | Command line |
 | `help` | `?` | `?` | The command panel, which is the help (also `F1`) |

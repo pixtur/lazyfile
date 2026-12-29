@@ -149,6 +149,7 @@ impl App {
             crate::keymap::Target::Named("compare") => self.start_compare(),
             crate::keymap::Target::Named("snapshot") => self.write_snapshot(),
             crate::keymap::Target::Named("find_duplicates") => self.find_duplicates(),
+            crate::keymap::Target::Named("search_filters") => self.search_filters(),
             crate::keymap::Target::Named("journal") => self.show_journal(),
             crate::keymap::Target::Named("invert_selection") => self.invert_selection(),
             crate::keymap::Target::Named("collect") => self.collect(),

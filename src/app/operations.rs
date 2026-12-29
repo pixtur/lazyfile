@@ -1002,7 +1002,7 @@ impl App {
     pub(super) fn question_is_help(&self) -> bool {
         match &self.mode {
             Mode::History(h) => !is_typed_path(&h.filter) || cfg!(windows),
-            Mode::Search(s) => s.input.text().is_empty() && s.grep.text().is_empty(),
+            Mode::Search(s) => s.in_filters || s.input.text().is_empty() && s.grep.text().is_empty(),
             Mode::Input { kind: InputKind::BookmarkName, .. } => false,
             Mode::Input { .. } => cfg!(windows),
             Mode::Compare(_) | Mode::Conflict { .. } | Mode::Names { .. } | Mode::KeepFolders { .. } | Mode::KeepOrTrash { .. } => true,

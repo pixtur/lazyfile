@@ -36,7 +36,7 @@ one row per word; click a row to show those hits again.
 
 ## Inside files
 
-`Tab` switches to the second field, **containing**: text to look for inside the files
+`Tab` goes to the second field, **containing**: text to look for inside the files
 the name query matches. Each hit shows its first matching line, and the preview starts
 there, the text marked wherever it shows; a tick in the preview's scrollbar marks each
 line with it in the whole file. Reading the hit (`→`), `/` finds in it. Binary files
@@ -45,18 +45,36 @@ and files over 32 MB are skipped.
 ## Narrowing down
 
 While searching, the sidebar sums up the hits: count, total size, file extensions, and
-a size histogram. Click an extension or a size row to filter the list to it; click
-again to drop the filter.
+histograms of their sizes and of when they were modified. The rows are filters with a
+box to tick: click them, or press `Tab` twice and use the keys (`:search_filters` goes
+straight there, also from the list).
+
+- Several ticks in one group add up (`.jpg` or `.png`); the groups all apply
+  (`.jpg` or `.png`, *and* 1M–10M, *and* from 2024). Folders drop out.
+- A group's counts leave out its own ticks: they say what ticking another row adds.
+- Dates are years. A ticked year opens its months; ticking one narrows to it. With only
+  one year among the hits, the months show at once. *unknown*: no date (yet).
+- The bottom border says what is ticked.
+
+| Key (in the filters) | |
+|---|---|
+| `↑` `↓` | move between the rows |
+| `Space` `Enter` | tick, untick |
+| `Backspace` | untick all; with nothing ticked, back to the name |
+| `Tab` `Esc` | back to the name, the ticks kept |
+
+Commands for files (`D`, `M`, …) do nothing while the keys are in the filters.
 
 ## Keys
 
 | Key | |
 |---|---|
+| `Tab` `Shift+Tab` | the name, inside files, the filters |
 | `↑` `↓` | move between hits |
 | `Space` | select (hits from many folders, then move them at once; copying or moving asks whether to keep their folders) |
 | `Enter` | open the file with its app, or enter the folder |
 | `Esc` | close the search at the hit's folder, the hit focused |
-| `Backspace` (nothing typed) | drop a filter, then leave the search |
+| `Backspace` (nothing typed) | untick the filters, then leave the search |
 | `A` | select all hits |
 | `S` | order: best match, name, date, size, extension |
 | `H` | show or hide hidden files |

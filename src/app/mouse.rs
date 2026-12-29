@@ -154,10 +154,18 @@ impl App {
                 {
                     self.scroll_preview(x, y, if m.kind == MouseEventKind::ScrollDown { 3 } else { -3 });
                 }
-                // over the sidebar summary with every extension listed: scroll those
+                // over the sidebar summary: every extension listed scrolls, else all of it
                 MouseEventKind::ScrollDown | MouseEventKind::ScrollUp
-                    if s.all_exts && { let r = self.hits.summary; x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height } =>
+                    if (s.all_exts || self.hits.side_more > 0) && { let r = self.hits.summary; x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height } =>
                 {
+                    let down = m.kind == MouseEventKind::ScrollDown;
+                    s.filter_follow = false;
+                    // (the extensions first; at their end the rest)
+                    let ext_most = if s.all_exts { s.summary.exts.len().saturating_sub(self.hits.ext_rows) } else { 0 };
+                    if if down { s.ext_offset >= ext_most } else { s.side_offset > 0 } {
+                        s.side_offset = if down { (s.side_offset + 3).min(self.hits.side_more) } else { s.side_offset.saturating_sub(3) };
+                        return;
+                    }
                     s.ext_offset = if m.kind == MouseEventKind::ScrollDown { (s.ext_offset + 3).min(s.summary.exts.len().saturating_sub(self.hits.ext_rows)) } else { s.ext_offset.saturating_sub(3) };
                 }
                 MouseEventKind::ScrollDown => {
@@ -172,17 +180,14 @@ impl App {
                 MouseEventKind::Down(MouseButton::Left) => {
                     let l = self.hits.list;
                     if let Some((_, facet)) = self.hits.facets.iter().find(|(r, _)| x >= r.x && x < r.x + r.width && y == r.y) {
-                        match facet {
-                            Facet::Ext(e) => s.toggle_ext(e),
-                            Facet::Size(b) => s.toggle_size(*b),
-                            Facet::MoreExts => {
-                                s.all_exts = !s.all_exts;
-                                s.ext_offset = 0;
-                            }
+                        s.tick(facet);
+                        if s.in_filters {
+                            s.filter_at = Some(facet.clone());
                         }
                         s.follow = true;
                     } else if x >= l.x && x < l.x + l.width && y >= l.y && y < l.y + l.height {
                         s.cursor = (s.offset + (y - l.y) as usize).min(s.hits.len().saturating_sub(1));
+                        s.in_filters = false;
                         s.follow = true;
                     }
                 }

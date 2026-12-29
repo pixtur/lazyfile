@@ -1,0 +1,42 @@
+# Plan: search filters to tick
+
+**Goal:** find files by what they are ("short, small, low-resolution videos"), inside `Ctrl+F`.
+
+## Decisions
+- A third part of the search, not a mode of its own: hits, selection and commands stay as they are.
+- `Tab` goes name → containing → filters. `:search_filters` opens it from the list (`:filter` is the quick filter).
+- No `Ctrl+Shift+F`: Konsole uses it for its own Find by default.
+- Ticks in one group are OR, groups are AND.
+- Each row shows its count; a group counts as if its own ticks weren't set.
+- Fixed buckets for size, duration and resolution; dates adapt (years, then months in one year).
+- Files without a value get an "unknown" row, so nothing disappears silently.
+- In the filters: `↑↓` move, `Space` ticks, `Backspace` clears all, `Esc` goes back to the name.
+- A click on a row still ticks it.
+
+## Stage 1: what is known without opening files
+- [x] Several ticks per group: extension, size, modified date
+- [x] Keyboard focus in the sidebar, checkboxes, counts
+- [x] `:search_filters`, footer hints, docs, changelog, tests
+
+## Stage 2: photos and videos
+- [ ] Background scan, only of photos and videos, only once the filters are opened
+- [ ] Duration, resolution, orientation; MP4/MOV read directly, `ffprobe` for the rest
+- [ ] Cache by path, size and date; counts fill in, progress is shown
+
+## Stage 3: the rest
+- [ ] Camera, lens, ISO, place, date taken
+- [ ] Typed ranges (`<5M`, `2024-06..2024-08`)
+- [ ] Last filters with `↑`, named presets
+
+## Open
+- Codec, frame rate, audio: left out until missed.
+
+## Notes from building stage 1
+
+- `search::Filters` holds the ticks, `search::facet` narrows and counts; a new group is a
+  set there, a `Facet`, its rows in `Search::filter_rows` and lines in `ui/stats.rs`.
+- A year or some of its months, never both: a year ticked with one of its months as OR
+  would make the month do nothing.
+- The listing reads the dates with the sizes (one stat). Paths from a drive's index have
+  none until the listing confirms them: *unknown* until then.
+- Commands for files are off in the filters: the hit they'd act on isn't where the keys are.

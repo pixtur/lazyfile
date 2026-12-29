@@ -715,6 +715,8 @@ pub struct Hits {
     pub summary: Rect,
     /// Extension rows shown in it.
     pub ext_rows: usize,
+    /// Lines of the summary that don't fit (as far as it scrolls).
+    pub side_more: usize,
 }
 
 /// A trash folder, or a folder inside one: `.Trash`, `.Trash-1000` (a drive's) or the home
@@ -865,14 +867,7 @@ pub struct Turn {
 }
 
 
-/// A click in the search summary.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Facet {
-    Ext(String),
-    Size(usize),
-    /// Show every extension / only the most common.
-    MoreExts,
-}
+pub use crate::search::Facet;
 
 pub struct App {
     pub cfg: Config,

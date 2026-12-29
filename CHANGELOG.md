@@ -8,6 +8,10 @@
   ahead) and kept in `~/.cache/lazyfile/thumbs` (200 MB at most; none for files on sticks,
   phones and network drives). `picture_strip = false` turns it off, `transitions = false`
   only the movement.
+- **Search filters to tick**: the sidebar of the search filters by several extensions and
+  sizes at once, and by date (years, and the months of a year). `Tab` `Tab` goes there with
+  the keys, `Space` ticks, `Backspace` clears; `:search_filters` opens the search there.
+  `Tab` in the search now goes name → inside files → filters → name; `Shift+Tab` back.
 - **Changed keys: reading a file wide**, `↑` `↓` (vim: `k` `j`) always go to the previous /
   next file, and `Shift+↑↓` (vim: `K` `J`) move within it: scroll text, turn a PDF's
   pages, seek in a video. Before, it depended on the kind of file. `PgUp`, `PgDn` and the

@@ -200,11 +200,11 @@ impl Index {
             let Some(d) = self.dirs.get(&rel.join(&sub)) else { continue };
             for s in d.subdirs.iter().filter(|s| !skip(s)) {
                 let child = sub.join(s);
-                out.push((crate::search::slashed(&child), true, 0));
+                out.push((crate::search::slashed(&child), true, 0, 0));
                 queue.push_back(child);
             }
             for f in d.files.iter().filter(|f| !skip(&f.name)) {
-                out.push((crate::search::slashed(&sub.join(&f.name)), false, f.size));
+                out.push((crate::search::slashed(&sub.join(&f.name)), false, f.size, 0));
             }
             if out.len() >= max {
                 out.truncate(max);

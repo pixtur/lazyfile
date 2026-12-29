@@ -39,6 +39,9 @@ pub struct LayoutInput {
     pub commands: bool,
     /// Searching: the sidebar shows.
     pub searching: bool,
+    /// The keys are in the search's filters: the sidebar gets its full width, also beside two
+    /// lists.
+    pub filters: bool,
     /// A file is being read, or command output shows: the preview takes the room.
     pub wide: bool,
     /// Command output shows (one list then, and no jump column).
@@ -64,6 +67,7 @@ impl LayoutInput {
             jump: matches!(app.mode, Mode::History(_)) && !app.reading,
             commands: app.cmd_list_shown(),
             searching,
+            filters: app.search().is_some_and(|s| s.in_filters),
             wide,
             cmd_output: app.cmd_output_shown(),
             selection_rows,
@@ -106,7 +110,7 @@ pub fn layout(s: &LayoutInput, main: Rect) -> Vec<(PanelId, Rect)> {
     // which split index holds the active list, the other list, the right column
     let (list_at, other_at, right_at);
     if two {
-        let mut side2 = if jump { side } else { side * 7 / 10 };
+        let mut side2 = if jump || s.filters { side } else { side * 7 / 10 };
         let mut preview2 = preview * 7 / 10;
         if main.width.saturating_sub(side2 + preview2) < 70 {
             preview2 = 0;
@@ -114,7 +118,7 @@ pub fn layout(s: &LayoutInput, main: Rect) -> Vec<(PanelId, Rect)> {
         }
         if main.width.saturating_sub(side2 + preview2) < 60 {
             // the sidebar gives way; the jump list only as far as the lists need
-            side2 = if jump { side2.min(main.width.saturating_sub(60)) } else { 0 };
+            side2 = if jump || s.filters { side2.min(main.width.saturating_sub(60)) } else { 0 };
         }
         if cmds {
             // the command panel where the preview was, the lists keeping at least 60 columns
@@ -316,7 +320,7 @@ mod tests {
     use PanelId::*;
 
     fn base() -> LayoutInput {
-        LayoutInput { two: false, active_left: true, jump: false, commands: false, searching: false, wide: false, cmd_output: false, selection_rows: 0, renaming: false }
+        LayoutInput { two: false, active_left: true, jump: false, commands: false, searching: false, filters: false, wide: false, cmd_output: false, selection_rows: 0, renaming: false }
     }
     const MAIN: Rect = Rect { x: 0, y: 0, width: 160, height: 40 };
 
@@ -366,6 +370,17 @@ mod tests {
         let p = layout(&LayoutInput { searching: true, ..base() }, MAIN);
         assert_eq!(ids(&p), [Sidebar, ListLeft, Preview]);
         tiles(&p, MAIN);
+    }
+
+    #[test]
+    fn the_filters_get_their_width_beside_two_lists() {
+        let narrow = Rect { width: 80, ..MAIN };
+        let s = LayoutInput { searching: true, two: true, ..base() };
+        let side = |s: &LayoutInput| rect_of(&layout(s, narrow), Sidebar).unwrap().width;
+        assert!(side(&s) < 20, "in short while typing");
+        let s = LayoutInput { filters: true, ..s };
+        assert_eq!(side(&s), 20);
+        assert_eq!(ids(&layout(&s, narrow)), [Sidebar, ListLeft, ListRight]);
     }
 
     #[test]

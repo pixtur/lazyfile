@@ -63,6 +63,16 @@ impl App {
         self.mode = Mode::Search(Box::new(s));
     }
 
+    /// `:search_filters`: the search with the keys in its filters (the one open, or a new one).
+    pub(super) fn search_filters(&mut self) {
+        if self.search().is_none() {
+            self.start_search();
+        }
+        if let Some(s) = self.search_mut() {
+            s.focus_filters();
+        }
+    }
+
     /// List again (hidden files toggled), keeping what was typed, the filters and the
     /// order.
     pub(super) fn restart_search(&mut self) {
@@ -80,8 +90,9 @@ impl App {
         s.in_grep = old.in_grep;
         s.fuzzy = old.fuzzy;
         s.regex = old.regex;
-        s.ext_filter = old.ext_filter.take();
-        s.size_filter = old.size_filter;
+        s.ticked = std::mem::take(&mut old.ticked);
+        s.in_filters = old.in_filters;
+        s.filter_at = old.filter_at.take();
         s.sort = old.sort;
         s.all_exts = old.all_exts;
         // the config's hidden entries as they were (some may have been shown again)
@@ -97,11 +108,7 @@ impl App {
         self.load_dir(&e.path, None);
         self.start_search();
         if let Mode::Search(s) = &mut self.mode {
-            match facet {
-                Facet::Ext(x) => s.ext_filter = Some(x),
-                Facet::Size(b) => s.size_filter = Some(b),
-                Facet::MoreExts => {}
-            }
+            s.ticked.toggle(&facet);
         }
     }
 
@@ -125,9 +132,10 @@ impl App {
         let Mode::Search(s) = &mut self.mode else { return };
         let page = self.hits.list.height.max(2) as usize - 1;
         match k.code {
+            // Tab: type the name query, the text to look for inside the files, or tick filters
+            KeyCode::Tab | KeyCode::BackTab => s.next_field(k.code == KeyCode::BackTab),
+            _ if s.in_filters && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => self.on_filter_key(k),
             // → at the end of the query on a file: read it in a wide preview
-            // Tab: type the name query, or text to look for inside the files
-            KeyCode::Tab | KeyCode::BackTab => s.in_grep = !s.in_grep,
             KeyCode::Right if s.typing().cursor >= s.typing().chars.len() && s.focused().is_some_and(|p| !p.is_dir()) => self.reading = true,
             // Esc: close, at the hit's folder with the hit focused (← goes back)
             KeyCode::Esc => {
@@ -197,9 +205,8 @@ impl App {
             // Backspace in an empty content field: back to the name query
             KeyCode::Backspace if s.in_grep && s.grep.text().is_empty() => s.in_grep = false,
             KeyCode::Backspace if !s.in_grep && s.input.text().is_empty() => {
-                if s.ext_filter.is_some() || s.size_filter.is_some() {
-                    s.ext_filter = None;
-                    s.size_filter = None;
+                if !s.ticked.is_empty() {
+                    s.ticked = Default::default();
                     s.refresh_filters();
                 } else {
                     s.cancel();
@@ -302,6 +309,37 @@ impl App {
                 s.typing().on_key(k);
                 s.refresh();
             }
+        }
+    }
+
+    /// A key in the search's filters. What acts on files isn't one: the hits aren't what
+    /// the keys are on.
+    fn on_filter_key(&mut self, k: KeyEvent) {
+        let page = (self.hits.summary.height as isize - 1).max(1);
+        let Mode::Search(s) = &mut self.mode else { return };
+        match k.code {
+            KeyCode::Up => s.move_filter(-1),
+            KeyCode::Down => s.move_filter(1),
+            KeyCode::PageUp => s.move_filter(-page),
+            KeyCode::PageDown => s.move_filter(page),
+            KeyCode::Home => s.move_filter(isize::MIN),
+            KeyCode::End => s.move_filter(isize::MAX),
+            KeyCode::Char(' ') | KeyCode::Enter | KeyCode::Insert => {
+                if let Some(f) = s.filter_at.clone() {
+                    s.tick(&f);
+                    s.move_filter(0);
+                }
+            }
+            // all of them off; none on: back to the name
+            KeyCode::Backspace if s.ticked.is_empty() => s.in_filters = false,
+            KeyCode::Backspace => {
+                s.ticked = Default::default();
+                s.refresh_filters();
+                s.move_filter(0);
+            }
+            KeyCode::Esc => s.in_filters = false,
+            KeyCode::Char(_) | KeyCode::Delete => self.info("In the filters: space ticks one, tab goes back to the name"),
+            _ => {}
         }
     }
 

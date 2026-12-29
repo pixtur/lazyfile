@@ -1834,7 +1834,7 @@ fn sidebar_filters_narrow_the_search() {
     wait_search(&mut app);
     let Mode::Search(s) = &mut app.mode else { panic!() };
     let all = s.hits.len();
-    s.toggle_ext("rs");
+    s.tick(&Facet::Ext("rs".into()));
     assert!(s.hits.iter().all(|&i| s.paths[i].0.ends_with(".rs")));
     assert!(s.hits.len() < all);
     // Backspace with nothing typed drops the filter
@@ -1848,7 +1848,7 @@ fn sidebar_filters_narrow_the_search() {
     app.on_mouse(MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: r.x + 1, row: r.y, modifiers: KeyModifiers::NONE });
     let Mode::Search(s) = &app.mode else { panic!() };
     let Facet::Size(b) = facet else { unreachable!() };
-    assert_eq!(s.size_filter, Some(b));
+    assert!(s.ticked.sizes.contains(&b));
 
     // Backspace: first the filter, then out of the search, staying put
     app.on_key(key(KeyCode::Backspace));
@@ -2137,7 +2137,7 @@ fn click_an_extension_in_a_folder_preview_searches_it() {
     app.on_mouse(MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: rect.x + 2, row: rect.y, modifiers: KeyModifiers::NONE });
     assert_eq!(app.cwd, r.join("src"));
     let Mode::Search(s) = &app.mode else { panic!("searching") };
-    assert_eq!(s.ext_filter.as_deref(), Some("rs"));
+    assert!(s.ticked.exts.contains("rs"));
 }
 
 #[test]
@@ -6813,4 +6813,73 @@ fn the_keyboard_guard_holds_while_reading_too() {
     assert!(matches!(app.mode, Mode::Normal) && app.reading && app.message.as_ref().is_some_and(|m| m.0.contains("keyboard_guard_ms")));
     settle(&mut app);
     assert!(!r.join("photo-002.jpg").exists());
+}
+
+#[test]
+fn the_filters_are_ticked_with_the_keys() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    std::fs::write(r.join("photo-001.jpg"), "1").unwrap();
+    app.on_key(ch('/'));
+    wait_search(&mut app);
+    fn search(app: &App) -> &crate::search::Search {
+        app.search().expect("searching")
+    }
+    let all = search(&app).hits.len();
+    // name → inside files → filters → name; back the other way
+    app.on_key(key(KeyCode::Tab));
+    assert!(search(&app).in_grep);
+    app.on_key(key(KeyCode::Tab));
+    assert!(search(&app).in_filters && !search(&app).in_grep);
+    app.on_key(key(KeyCode::Tab));
+    assert!(!search(&app).in_filters && !search(&app).in_grep);
+    app.on_key(key(KeyCode::BackTab));
+    assert!(search(&app).in_filters);
+    // down to .jpg, ticked: only that; a second one: both
+    let jpg = Facet::Ext("jpg".into());
+    while search(&app).filter_at.as_ref() != Some(&jpg) {
+        let before = search(&app).filter_at.clone();
+        app.on_key(key(KeyCode::Down));
+        assert_ne!(search(&app).filter_at, before, "no .jpg row");
+    }
+    app.on_key(ch(' '));
+    assert_eq!(search(&app).focused(), Some(r.join("photo-001.jpg")));
+    assert_eq!((search(&app).hits.len(), search(&app).filter_at.clone()), (1, Some(jpg)));
+    assert!(app.selection.is_empty(), "space ticks here, it doesn't select");
+    app.on_key(key(KeyCode::Up));
+    app.on_key(ch(' '));
+    assert!(search(&app).ticked.exts.len() == 2 && search(&app).hits.len() > 1);
+    // the commands of the hits do nothing here
+    app.on_key(ch('D'));
+    app.on_key(key(KeyCode::Delete));
+    settle(&mut app);
+    assert!(r.join("photo-001.jpg").exists() && search(&app).in_filters && search(&app).input.text().is_empty());
+    // drawn with boxes, the cursor always in view, also in a low window
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 14)).unwrap();
+    for _ in 0..40 {
+        app.on_key(key(KeyCode::Down));
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        let at = search(&app).filter_at.clone().unwrap();
+        assert!(app.hits.facets.iter().any(|(_, f)| *f == at), "{at:?} out of view");
+    }
+    assert!(matches!(search(&app).filter_at, Some(Facet::Date(_))));
+    // backspace: all off; esc: back to the name, the search stays
+    app.on_key(key(KeyCode::Backspace));
+    assert!(search(&app).ticked.is_empty() && search(&app).hits.len() == all);
+    app.on_key(key(KeyCode::Esc));
+    assert!(matches!(app.mode, Mode::Search(_)) && !search(&app).in_filters);
+    // the command goes to them, from the search and from the list
+    app.on_key(ch(':'));
+    type_text(&mut app, "search_filters");
+    app.on_key(key(KeyCode::Enter));
+    assert!(matches!(&app.mode, Mode::Search(s) if s.in_filters && s.hits.len() == all));
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(key(KeyCode::Esc));
+    assert!(matches!(app.mode, Mode::Normal));
+    app.on_key(ch(':'));
+    type_text(&mut app, "search_filters");
+    app.on_key(key(KeyCode::Enter));
+    wait_search(&mut app);
+    app.on_key(key(KeyCode::Down));
+    assert!(matches!(&app.mode, Mode::Search(s) if s.in_filters && s.filter_at.is_some()));
 }

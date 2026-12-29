@@ -41,6 +41,7 @@ pub const ACTIONS: &[Action] = &[
     a("jump", "", "", "The jump list: bookmarks, drives, recent folders"),
     a("filter", "", "/", "Start typing into the quick filter"),
     a("search", "ctrl-f", "", "Search below this folder"),
+    a("search_filters", "", "", "Search below this folder by type, size and date: boxes to tick"),
     a("goto", "G", "ctrl-l", "Go to a path"),
     a("command_line", ":", "", "Command line"),
     a("help", "?", "", "The command panel, which is the help: every command and key"),
@@ -267,7 +268,7 @@ impl Action {
 fn area_of(name: &str) -> Option<Area> {
     use Area::*;
     Some(match name {
-        "up" | "down" | "parent" | "enter" | "open" | "top" | "bottom" | "page_up" | "page_down" | "half_page_up" | "half_page_down" | "filter" | "search" => Moving,
+        "up" | "down" | "parent" | "enter" | "open" | "top" | "bottom" | "page_up" | "page_down" | "half_page_up" | "half_page_down" | "filter" | "search" | "search_filters" => Moving,
         "home_folder" | "back" | "forward" | "jump" | "goto" | "bookmark" => Places,
         n if n.starts_with("bookmark_") => Places,
         "select" | "select_all" | "invert_selection" | "collect" | "replace_collection" | "collect_copies" | "collect_missing" | "collection" | "uncollect" | "drop_collection" => Selection,

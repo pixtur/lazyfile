@@ -16,7 +16,7 @@ pub(super) fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
     };
     let ic = icons();
     let border = PEACH;
-    let filters: Vec<String> = s.ext_filter.iter().map(|e| if e.is_empty() { "no extension".to_string() } else { format!(".{e}") }).chain(s.size_filter.map(|b| format!("{}–{}", crate::search::SIZE_LABELS[b], crate::search::SIZE_LABELS.get(b + 1).unwrap_or(&"")))).collect();
+    let filters = s.ticked.labels();
     // "12345 files" before narrowing, "123/12345 files" after
     let narrowed = !s.input.text().trim().is_empty() || !filters.is_empty() || s.grepping();
     let count = if narrowed { format!("{}/{} files", s.hits.len(), s.paths.len()) } else { format!("{} files", s.paths.len()) };
@@ -34,7 +34,7 @@ pub(super) fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
     }
     bottom.insert(0, (if s.sort.is_some() { format!("by {}", s.sort_label()) } else { s.sort_label().to_string() }, sort_c));
     if !filters.is_empty() {
-        bottom.insert(0, (filters.join(" · "), PEACH));
+        bottom.insert(0, (trunc(&filters.join(" · "), (area.width as usize / 2).max(12)), PEACH));
     }
     if selecting {
         bottom.insert(0, (format!("{} selected", app.selection.len()), YELLOW));
@@ -74,8 +74,8 @@ pub(super) fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
     // one line: the name query on the left, the content query (or its hint) on the right
     let right_w = if s.in_grep || s.grepping() { (w / 2).max(20).min(w.saturating_sub(10)) } else { 28.min(w / 2) };
     let left_w = w.saturating_sub(right_w);
-    let mut q = vec![Span::styled(format!(" {} ", ic.search), fg(if s.in_grep { OVERLAY0 } else { PEACH }))];
-    q.extend(field(&s.input, !s.in_grep, left_w.saturating_sub(5)));
+    let mut q = vec![Span::styled(format!(" {} ", ic.search), fg(if s.in_grep || s.in_filters { OVERLAY0 } else { PEACH }))];
+    q.extend(field(&s.input, !s.in_grep && !s.in_filters, left_w.saturating_sub(5)));
     f.render_widget(Paragraph::new(Line::from(q)), Rect { height: 1, width: left_w as u16, ..inner });
     let content = if s.in_grep || s.grepping() {
         let mut c = vec![Span::styled("≡ ", fg(if s.in_grep { PEACH } else { OVERLAY0 })), Span::styled("containing ", fg(OVERLAY0))];
@@ -144,7 +144,7 @@ pub(super) fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
     for (row, i) in shown {
         let idx = s.positions(i).to_vec();
         let i = &i;
-        let (path, is_dir, file_size) = &s.paths[*i];
+        let (path, is_dir, file_size, _) = &s.paths[*i];
         let file_size = *file_size;
         let full = s.root.join(path);
         let selected = app.selection.contains(&full);
@@ -233,7 +233,7 @@ pub(super) fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
         lines.push(Line::from(spans).style(Style::default().bg(bg)));
     }
     if lines.is_empty() {
-        let msg = if s.done { "  nothing found" } else { "  looking…" };
+        let msg = if s.done && !s.ticked.is_empty() { "  nothing passes the filters (untick one in the sidebar: tab goes there)" } else if s.done { "  nothing found" } else { "  looking…" };
         lines.push(Line::styled(msg, fg(OVERLAY0).italic()));
     }
     f.render_widget(Paragraph::new(lines), list);
