@@ -2,6 +2,7 @@
 //!
 //! A background thread lists everything below the folder, breadth first, and sends
 //! the paths in batches; the UI matches the query against what has arrived so far.
+use crate::pause::Pause;
 use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
@@ -543,6 +544,8 @@ pub(crate) const SKIP: [&str; 2] = [".git", "node_modules"];
 
 pub struct Search {
     pub root: PathBuf,
+    /// What makes the check of the index's paths wait, and for which drive.
+    hold: Option<(Arc<Pause>, u64)>,
     pub input: crate::input::TextInput,
     /// Relative paths and whether they are folders.
     pub paths: Vec<Item>,
@@ -674,7 +677,7 @@ static GENERATION: AtomicU64 = AtomicU64::new(0);
 impl Search {
     /// List below `root` in a worker. `seed`: what the drive's index knows there, shown
     /// at once and checked by the listing (gone ones leave when it's done).
-    pub fn start(root: PathBuf, show_hidden: bool, max: usize, skip: &[String], seed: Vec<Item>, out: impl Fn(u64, Vec<Item>, bool) + Send + 'static) -> Search {
+    pub fn start(root: PathBuf, show_hidden: bool, max: usize, skip: &[String], seed: Vec<Item>, pause: Arc<Pause>, out: impl Fn(u64, Vec<Item>, bool) + Send + 'static) -> Search {
         let generation = GENERATION.fetch_add(1, Ordering::Relaxed) + 1;
         let stop = Arc::new(AtomicBool::new(false));
         let skip: Vec<String> = skip.iter().map(|w| w.trim_end_matches('/').to_string()).filter(|w| !w.is_empty()).collect();
@@ -682,9 +685,14 @@ impl Search {
         // the index never has .git and node_modules, but may have what's skipped here
         let seed: Vec<Item> = seed.into_iter().filter(|it| !it.0.split('/').any(|n| skip.iter().any(|w| w == n))).collect();
         let (r, st, sk, sd) = (root.clone(), stop.clone(), skip.clone(), skipped.clone());
-        std::thread::Builder::new().name("search".into()).spawn(move || walk(&r, show_hidden, max, &sk, &sd, generation, &st, out)).expect("spawn search");
+        // with the index's paths shown, checking them can wait while files there go to the
+        // trash; without, the listing is all there is to show and goes on
+        let hold = if seed.is_empty() { None } else { std::fs::metadata(&root).ok().map(|m| (pause, crate::pause::dev_of(&m))) };
+        let held = hold.clone();
+        std::thread::Builder::new().name("search".into()).spawn(move || walk(&r, show_hidden, max, &sk, &sd, generation, &st, held, out)).expect("spawn search");
         Search {
             root,
+            hold,
             input: Default::default(),
             seen: vec![false; seed.len()],
             seed: seed.iter().enumerate().map(|(i, it)| (it.0.clone(), i)).collect(),
@@ -822,6 +830,11 @@ impl Search {
     /// Still showing paths from the index the listing hasn't confirmed yet.
     pub fn checking(&self) -> bool {
         !self.seed.is_empty()
+    }
+
+    /// The check waits: files on the drive are going to the trash.
+    pub fn paused(&self) -> bool {
+        self.checking() && self.hold.as_ref().is_some_and(|(p, dev)| p.is_held(*dev))
     }
 
     /// The listing is done: paths from the index it didn't find are gone (unless it
@@ -1609,17 +1622,24 @@ pub fn fuzzy_positions(path: &str, query: &str) -> Vec<u32> {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn walk(root: &Path, show_hidden: bool, max: usize, skip: &[String], skipped: &std::sync::Mutex<Vec<String>>, generation: u64, stop: &AtomicBool, out: impl Fn(u64, Vec<Item>, bool)) {
+fn walk(root: &Path, show_hidden: bool, max: usize, skip: &[String], skipped: &std::sync::Mutex<Vec<String>>, generation: u64, stop: &AtomicBool, hold: Option<(Arc<Pause>, u64)>, out: impl Fn(u64, Vec<Item>, bool)) {
     let mut queue = VecDeque::from([PathBuf::new()]);
     let mut batch = Vec::new();
     let mut count = 0;
     let mut last_send = std::time::Instant::now();
+    let wait = || {
+        if let Some((p, dev)) = &hold {
+            p.wait(*dev, || stop.load(Ordering::Relaxed));
+        }
+    };
     while let Some(rel) = queue.pop_front() {
+        wait();
         if stop.load(Ordering::Relaxed) {
             return;
         }
         let Ok(rd) = std::fs::read_dir(root.join(&rel)) else { continue };
         for e in rd.flatten() {
+            wait();
             let name = e.file_name().to_string_lossy().into_owned();
             if !show_hidden && name.starts_with('.') {
                 continue;
@@ -1865,7 +1885,7 @@ mod tests {
         std::fs::write(d.path().join("top.txt"), "").unwrap();
         std::fs::create_dir_all(d.path().join(".git/objects")).unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut s = Search::start(d.path().to_path_buf(), true, 1000, &skip_default(), Vec::new(), move |g, b, done| {
+        let mut s = Search::start(d.path().to_path_buf(), true, 1000, &skip_default(), Vec::new(), Default::default(), move |g, b, done| {
             tx.send((g, b, done)).unwrap();
         });
         while !s.done {
@@ -1890,7 +1910,7 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         // a list from the index alone: 20 000 paths, no listing needed for the test
         let seed: Vec<Item> = (0..20_000).map(|i| (format!("dir{}/photo-{i:05}.jpg", i % 50), false, i as u64, 0)).collect();
-        let mut s = Search::start(d.path().to_path_buf(), true, 100_000, &skip_default(), seed.clone(), move |g, b, done| {
+        let mut s = Search::start(d.path().to_path_buf(), true, 100_000, &skip_default(), seed.clone(), Default::default(), move |g, b, done| {
             let _ = tx.send((g, b, done));
         });
         s.slice = Duration::ZERO;
@@ -1915,7 +1935,7 @@ mod tests {
     fn thousands_of_rows_go_at_once_folders_with_what_is_inside() {
         let d = tempfile::tempdir().unwrap();
         let seed: Vec<Item> = (0..300_000).map(|i| (format!("dir{}/sub/photo-{i:06}.jpg", i % 500), false, 1, 0)).collect();
-        let mut s = Search::start(d.path().to_path_buf(), true, 1_000_000, &skip_default(), seed.clone(), |_, _, _| {});
+        let mut s = Search::start(d.path().to_path_buf(), true, 1_000_000, &skip_default(), seed.clone(), Default::default(), |_, _, _| {});
         // 4000 files of other folders, and one folder with all in it
         let mut gone: Vec<PathBuf> = seed.iter().filter(|it| !it.0.starts_with("dir7/")).take(4000).map(|it| d.path().join(&it.0)).collect();
         gone.push(d.path().join("dir7"));
@@ -1932,7 +1952,7 @@ mod tests {
         // the index knows a/kept.jpg (with an old size) and a file deleted since
         let seed: Vec<Item> = vec![("a".into(), true, 0, 0), ("a/kept.jpg".into(), false, 1, 0), ("gone.jpg".into(), false, 9, 0)];
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut s = Search::start(d.path().to_path_buf(), true, 1000, &skip_default(), seed, move |g, b, done| {
+        let mut s = Search::start(d.path().to_path_buf(), true, 1000, &skip_default(), seed, Default::default(), move |g, b, done| {
             tx.send((g, b, done)).unwrap();
         });
         // before the listing reports: the index's paths, searchable
@@ -1999,7 +2019,7 @@ mod tests {
             std::fs::write(d.path().join(format!("f{i}")), "").unwrap();
         }
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut s = Search::start(d.path().to_path_buf(), true, 5, &skip_default(), Vec::new(), move |g, b, done| {
+        let mut s = Search::start(d.path().to_path_buf(), true, 5, &skip_default(), Vec::new(), Default::default(), move |g, b, done| {
             tx.send((g, b, done)).unwrap();
         });
         while !s.done {

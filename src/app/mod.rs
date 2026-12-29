@@ -1141,6 +1141,8 @@ pub struct App {
     /// Whether the folder shown answers slowly (a phone, a network drive): asked once each.
     strip_slow: Option<(PathBuf, bool)>,
     pub sizes: crate::sizes::Sizes,
+    /// Background reading waits for the trash.
+    pause: Arc<crate::pause::Pause>,
     /// Kept alive: on Linux the clipboard content belongs to this process.
     clipboard: Option<arboard::Clipboard>,
     /// What quick edit copied last (used when there's no system clipboard, and in tests).
@@ -1154,12 +1156,13 @@ pub const FLASH: Duration = Duration::from_millis(1600);
 impl App {
     pub fn new(cfg: Config, start: PathBuf, env: Env) -> App {
         let (tx, rx) = std::sync::mpsc::channel();
+        let pause: Arc<crate::pause::Pause> = Default::default();
         let wtx = tx.clone();
-        let worker = ops::Worker::spawn(env.trash.clone(), ops::Journal::at(env.journal.clone()), move |e| {
+        let worker = ops::Worker::spawn(env.trash.clone(), ops::Journal::at(env.journal.clone()), pause.clone(), move |e| {
             let _ = wtx.send(Msg::Ops(e));
         });
         let qtx = tx.clone();
-        let quick = ops::Worker::spawn(env.trash.clone(), ops::Journal::at(env.journal.clone()), move |e| {
+        let quick = ops::Worker::spawn(env.trash.clone(), ops::Journal::at(env.journal.clone()), pause.clone(), move |e| {
             let _ = qtx.send(Msg::QuickOps(e));
         });
         let mut app = App {
@@ -1272,10 +1275,11 @@ impl App {
             },
             sizes: {
                 let stx = tx.clone();
-                crate::sizes::Sizes::start(cfg.folder_sizes, cfg.scan_network, env.sizes.clone(), move || {
+                crate::sizes::Sizes::start(cfg.folder_sizes, cfg.scan_network, env.sizes.clone(), pause.clone(), move || {
                     let _ = stx.send(Msg::Sizes);
                 })
             },
+            pause,
             resort_due: None,
             clipboard: None,
             edit_clip: String::new(),

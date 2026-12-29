@@ -66,7 +66,8 @@ Before calling a change finished, it must build without warnings and all tests m
 - Undo checks that the target is unchanged (size + mtime) and refuses otherwise.
 - Cross-filesystem moves: copy, verify, then trash the source.
 - Never follow symlinks during recursive operations; never delete through a symlink.
-- Batches stop at the first error and show it.
+- Batches stop at the first error and show it. One exception: trashing skips items that
+  are no longer there and says how many.
 
 ## Plans
 

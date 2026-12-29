@@ -90,11 +90,14 @@ pub struct Batch {
     /// files, and come back on undo.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub collection: Option<PathBuf>,
+    /// To be trashed, but no longer there: skipped.
+    #[serde(skip)]
+    pub missing: Vec<PathBuf>,
 }
 
 impl Batch {
     pub fn new(label: impl Into<String>) -> Batch {
-        Batch { label: label.into(), steps: Vec::new(), time: now_secs(), note: None, collection: None }
+        Batch { label: label.into(), steps: Vec::new(), time: now_secs(), note: None, collection: None, missing: Vec::new() }
     }
     pub fn undoable(&self) -> bool {
         !self.steps.is_empty() && !self.steps.iter().any(|s| matches!(s, Step::Deleted { .. }))
@@ -213,6 +216,19 @@ impl Request {
             Request::Unzip { archives, .. } => archives.iter().flat_map(|a| [a.clone(), a.with_file_name(crate::archive::unpacked_name(a))]).collect(),
             Request::Undo(_) | Request::Redo(_) => return None,
         })
+    }
+
+    /// What only goes to the trash or comes back from it (undo and redo of that too):
+    /// background reading of those drives waits meanwhile.
+    fn trashes(&self) -> Vec<&PathBuf> {
+        match self {
+            Request::Trash { paths } => paths.iter().collect(),
+            Request::Undo(b) | Request::Redo(b) => {
+                let all: Option<Vec<&PathBuf>> = b.steps.iter().map(|s| if let Step::Trashed { path } | Step::Restored { path } = s { Some(path) } else { None }).collect();
+                all.unwrap_or_default()
+            }
+            _ => Vec::new(),
+        }
     }
 
     /// Done in an instant whatever the size: making something, renaming, moving on the
@@ -457,7 +473,7 @@ pub fn run(req: Request, ctx: &mut Ctx) -> (Batch, Option<String>) {
         Request::Duplicate { source, target } => duplicate(&source, &target, &mut batch, ctx),
         Request::Move { sources, dest, conflict, under, .. } => transfer(&sources, &dest, conflict, true, under.as_deref(), &mut batch, ctx),
         // (an item inside another of them went with it)
-        Request::Trash { paths } => outermost(&paths).try_for_each(|p| do_step(Planned::Trash(p.clone()), &mut batch, ctx)),
+        Request::Trash { paths } => trash_all(&paths, &mut batch, ctx),
         Request::Delete { paths } => outermost(&paths).try_for_each(|p| do_step(Planned::Delete(p.clone()), &mut batch, ctx)),
         Request::Rename { pairs } => rename_all(&pairs, &mut batch, ctx),
         // a folder: the missing folders on the way made too, the outermost first (one batch:
@@ -757,6 +773,32 @@ pub fn partial_copy(batch: &Batch, error: Option<&str>) -> Option<PathBuf> {
         Step::Copied { to, .. } => Some(to.clone()),
         _ => None,
     }
+}
+
+/// Each item to the trash. One that's no longer there is skipped and counted (a search can
+/// still show what has gone since); all of them gone is an error, as is anything else.
+fn trash_all(paths: &[PathBuf], batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
+    let res = outermost(paths).try_for_each(|p| {
+        if !ctx.cancel.load(Ordering::Relaxed) && is_gone(p) {
+            ctx.journal.write("skipped", &batch.label, &serde_json::json!({ "gone": p }));
+            batch.missing.push(p.clone());
+            return Ok(());
+        }
+        do_step(Planned::Trash(p.clone()), batch, ctx)
+    });
+    match batch.missing.as_slice() {
+        [] => {}
+        [one] if res.is_ok() && batch.steps.is_empty() => bail!("{} is no longer there", one.display()),
+        all if res.is_ok() && batch.steps.is_empty() => bail!("none of the {} items is there any more", all.len()),
+        some => batch.note = Some(format!("{} no longer there, skipped", some.len())),
+    }
+    res
+}
+
+/// Not there, for certain (one that can't be read isn't gone).
+fn is_gone(p: &Path) -> bool {
+    use std::io::ErrorKind::{NotADirectory, NotFound};
+    std::fs::symlink_metadata(p).is_err_and(|e| matches!(e.kind(), NotFound | NotADirectory))
 }
 
 /// `paths` without those inside another of them.
@@ -1749,7 +1791,7 @@ pub enum DoneKind {
 }
 
 impl Worker {
-    pub fn spawn(trash: Arc<dyn TrashBin>, journal: Journal, out: impl Fn(Event) + Send + 'static) -> Worker {
+    pub fn spawn(trash: Arc<dyn TrashBin>, journal: Journal, pause: Arc<crate::pause::Pause>, out: impl Fn(Event) + Send + 'static) -> Worker {
         let (tx, rx) = std::sync::mpsc::channel::<Request>();
         let cancel = Arc::new(AtomicBool::new(false));
         let c = cancel.clone();
@@ -1766,7 +1808,9 @@ impl Worker {
                     let mut progress = |p: &Progress| out(Event::Progress(p.clone()));
                     let mut ctx = Ctx { trash: trash.as_ref(), journal: &journal, cancel: &c, progress: &mut progress };
                     let again = matches!(req, Request::Copy { .. } | Request::Move { .. }).then(|| req.clone());
+                    let hold = pause.hold(req.trashes().into_iter());
                     let (batch, error) = run(req, &mut ctx);
+                    drop(hold);
                     let bad = take_bad_names();
                     let names = again.filter(|_| !bad.is_empty()).map(|r| (r, bad));
                     out(Event::Done { batch, error, kind, names });
@@ -2151,6 +2195,36 @@ mod tests {
         let p: Vec<PathBuf> = ["a/b/c.txt", "a/b", "a/bc", "d/e.txt", "a/b/x/y"].iter().map(PathBuf::from).collect();
         let left: Vec<&PathBuf> = outermost(&p).collect();
         assert_eq!(left, [Path::new("a/b"), Path::new("a/bc"), Path::new("d/e.txt")]);
+    }
+
+    #[test]
+    fn trashing_skips_what_is_gone_and_stops_at_other_errors() {
+        let t = setup();
+        t.write("a.txt", "a");
+        t.write("b.txt", "b");
+        let paths = vec![t.p("a.txt"), t.p("gone.txt"), t.p("no/such/folder.txt"), t.p("a.txt/below"), t.p("b.txt")];
+        let b = t.ok(Request::Trash { paths });
+        assert_eq!(b.steps.len(), 2);
+        assert_eq!(b.missing, [t.p("gone.txt"), t.p("no/such/folder.txt")], "(below a.txt: goes with it)");
+        assert_eq!(b.note.as_deref(), Some("2 no longer there, skipped"));
+        assert!(!t.p("a.txt").exists() && !t.p("b.txt").exists());
+        let journal = fs::read_to_string(t._d.path().join("journal.jsonl")).unwrap();
+        assert_eq!(journal.matches("\"skipped\"").count(), 2);
+        t.ok(Request::Undo(b));
+        assert_eq!((t.read("a.txt"), t.read("b.txt")), ("a".into(), "b".into()));
+        // nothing there at all: said as an error
+        let (b, e) = t.run(Request::Trash { paths: vec![t.p("x"), t.p("y")] });
+        assert!(b.steps.is_empty() && b.missing.len() == 2);
+        assert!(e.unwrap().contains("none of the 2"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn trashing_a_dangling_link_trashes_the_link() {
+        let t = setup();
+        std::os::unix::fs::symlink(t.p("nowhere"), t.p("link")).unwrap();
+        let b = t.ok(Request::Trash { paths: vec![t.p("link")] });
+        assert!(b.missing.is_empty() && !exists(&t.p("link")));
     }
 
     #[test]

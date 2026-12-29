@@ -30,6 +30,7 @@ mod thumbs;
 mod listing;
 mod ops;
 mod pack;
+mod pause;
 mod places;
 mod preview;
 mod rename;

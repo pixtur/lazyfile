@@ -65,7 +65,7 @@ impl App {
         let tx = self.tx.clone();
         let max = self.cfg.search_max_entries.max(1);
         let seed = self.sizes.index_items(&self.cwd, self.show_hidden, max);
-        let mut s = crate::search::Search::start(self.cwd.clone(), self.show_hidden, max, &self.cfg.search_skip, seed, move |g, b, done| {
+        let mut s = crate::search::Search::start(self.cwd.clone(), self.show_hidden, max, &self.cfg.search_skip, seed, self.pause.clone(), move |g, b, done| {
             let _ = tx.send(Msg::Found(g, b, done));
         });
         s.set_standing(&self.cfg.search_hide, dirs::home_dir().as_deref());
@@ -95,7 +95,7 @@ impl App {
         let max = self.cfg.search_max_entries.max(1);
         let seed = self.sizes.index_items(&old.root, self.show_hidden, max);
         let skip = old.skip().to_vec();
-        let mut s = crate::search::Search::start(old.root.clone(), self.show_hidden, max, &skip, seed, move |g, b, done| {
+        let mut s = crate::search::Search::start(old.root.clone(), self.show_hidden, max, &skip, seed, self.pause.clone(), move |g, b, done| {
             let _ = tx.send(Msg::Found(g, b, done));
         });
         s.input = std::mem::take(&mut old.input);

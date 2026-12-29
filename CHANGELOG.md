@@ -30,6 +30,12 @@
   they did the same as `Shift+↑↓`: seek). On a picture `Home` `End` go to the first and last
   file (they did nothing). In a PDF or video, `Home` `End` go to its start and
   end, not just one step.
+- Trashing skips files that are no longer there and says how many. The first one stopped
+  the rest.
+- Trashing many files on a slow drive: counting folder sizes there, and a search checking
+  what it shows from the drive's index, wait until it's done.
+- What you trash, delete or move leaves the drive's index at once: the next search no
+  longer lists it.
 - Undoing the trashing of many files is much faster: the trash is read once, not again for
   every file. Trashing thousands of files from a big search no longer freezes the list.
 - Trashing selected files in a search leaves the cursor on its file (or the next one left). It

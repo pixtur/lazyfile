@@ -609,6 +609,13 @@ impl App {
                 ops::Step::Chmoded { path, .. } => self.sizes.invalidate(path),
             }
         }
+        // what went is no longer in the drive's index (nor what was gone before)
+        let mut gone = std::mem::take(&mut batch.missing);
+        gone.extend(batch.steps.iter().filter_map(|s| match s {
+            ops::Step::Trashed { path } | ops::Step::Deleted { path } | ops::Step::Removed { path, .. } | ops::Step::Moved { from: path, .. } | ops::Step::Uncopied { to: path, .. } => Some(path.clone()),
+            _ => None,
+        }));
+        self.sizes.forget(&gone);
         let now = Instant::now();
         let results: Vec<PathBuf> = batch.steps.iter().filter_map(|s| s.result().map(|p| p.to_path_buf())).collect();
         for p in &results {

@@ -144,6 +144,25 @@ impl Index {
         self.dirty = true;
     }
 
+    /// An item went (trashed, moved away): out of its folder, with everything below it.
+    /// The folders above have changed: their dates go, so filling in the index reads them
+    /// again.
+    pub fn forget(&mut self, rel: &Path) {
+        let (Some(parent), Some(name)) = (rel.parent(), rel.file_name()) else { return };
+        let name = name.to_string_lossy();
+        if let Some(d) = self.dirs.get_mut(parent) {
+            d.files.retain(|f| f.name != name);
+            d.subdirs.retain(|s| *s != name);
+        }
+        self.remove_tree(rel);
+        for a in rel.ancestors().skip(1) {
+            if let Some(d) = self.dirs.get_mut(a) {
+                d.mtime = 0;
+            }
+        }
+        self.dirty = true;
+    }
+
     fn remove_tree(&mut self, rel: &Path) {
         let mut stack = vec![rel.to_path_buf()];
         while let Some(r) = stack.pop() {
@@ -347,6 +366,25 @@ mod tests {
         // a new folder joins its parent
         ix.update(Path::new("q/new"), Dir { mtime: 3, files: vec![f("e", 5)], subdirs: vec![] });
         assert_eq!(ix.totals()[Path::new("")], (115, 3));
+    }
+
+    #[test]
+    fn what_went_is_forgotten_with_all_below_it() {
+        let d = tempfile::tempdir().unwrap();
+        let mut ix = Index::load(Path::new("/m"), &d.path().join("x.gz"));
+        ix.update(Path::new(""), Dir { mtime: 1, files: vec![f("a.jpg", 10)], subdirs: vec!["p".into(), "q".into()] });
+        ix.update(Path::new("p"), Dir { mtime: 1, files: vec![f("b.jpg", 100), f("c.txt", 1)], subdirs: vec!["deep".into()] });
+        ix.update(Path::new("p/deep"), Dir { mtime: 1, files: vec![f("d.txt", 1000)], subdirs: vec![] });
+        ix.update(Path::new("q"), Dir { mtime: 1, files: vec![], subdirs: vec![] });
+        ix.forget(Path::new("p/b.jpg"));
+        ix.forget(Path::new("p/deep"));
+        let names: Vec<String> = ix.items(Path::new(""), true, 100).into_iter().map(|i| i.0).collect();
+        assert_eq!(names, ["p", "q", "a.jpg", "p/c.txt"]);
+        assert_eq!(ix.totals()[Path::new("")], (11, 2));
+        assert!(!ix.has(Path::new("p"), 1) && !ix.has(Path::new(""), 1), "read again");
+        assert!(ix.has(Path::new("q"), 1), "untouched");
+        ix.forget(Path::new(""));
+        assert!(ix.complete(), "the drive itself stays");
     }
 
     #[test]

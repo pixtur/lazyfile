@@ -10,6 +10,7 @@
 //!   files by extension and by size, collected on the same walk.
 //! - Never follows symlinks, stays on one file system, counts hard links once, and
 //!   skips network and pseudo file systems unless asked.
+use crate::pause::{Pause, dev_of};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -176,7 +177,7 @@ impl Sizes {
     }
 
     /// Start the scanner. `done` is called when a folder's total is known.
-    pub fn start(enabled: bool, scan_network: bool, cache_file: Option<PathBuf>, done: impl Fn() + Send + 'static) -> Sizes {
+    pub fn start(enabled: bool, scan_network: bool, cache_file: Option<PathBuf>, pause: Arc<Pause>, done: impl Fn() + Send + 'static) -> Sizes {
         let mut st = State::default();
         if let Some(saved) = cache_file.as_ref().and_then(|f| std::fs::read(f).ok()).and_then(|b| serde_json::from_slice::<Vec<Saved>>(&b).ok()) {
             for s in saved {
@@ -190,7 +191,7 @@ impl Sizes {
             let (s, g) = (state.clone(), generation.clone());
             std::thread::Builder::new()
                 .name("sizes".into())
-                .spawn(move || scanner(s, g, scan_network, done))
+                .spawn(move || scanner(s, g, scan_network, pause, done))
                 .expect("spawn size scanner");
         }
         Sizes { state, generation, cache_file, enabled }
@@ -255,6 +256,24 @@ impl Sizes {
         for a in p.ancestors() {
             if let Some(n) = st.nodes.get_mut(a) {
                 n.confirmed = None;
+            }
+        }
+    }
+
+    /// Items went (trashed, moved away, found missing): the drive's index no longer lists
+    /// them, so neither does the next search.
+    pub fn forget(&self, gone: &[PathBuf]) {
+        let (m, _) = &*self.state;
+        let mut st = m.lock().unwrap();
+        let st = &mut *st;
+        for p in gone {
+            if let Some(ix) = st.indexes.iter_mut().find(|i| p.starts_with(&i.root))
+                && let Some(rel) = ix.rel(p).map(Path::to_path_buf)
+            {
+                ix.forget(&rel);
+                for a in p.ancestors() {
+                    st.index_stats.remove(a);
+                }
             }
         }
     }
@@ -450,7 +469,7 @@ impl Sizes {
     }
 }
 
-fn scanner(state: Arc<(Mutex<State>, Condvar)>, generation: Arc<AtomicU64>, scan_network: bool, done: impl Fn()) {
+fn scanner(state: Arc<(Mutex<State>, Condvar)>, generation: Arc<AtomicU64>, scan_network: bool, pause: Arc<Pause>, done: impl Fn()) {
     loop {
         let (root, my_gen) = {
             let (m, cv) = &*state;
@@ -474,7 +493,7 @@ fn scanner(state: Arc<(Mutex<State>, Condvar)>, generation: Arc<AtomicU64>, scan
             let st = state.0.lock().unwrap();
             (st.indexes.iter().find(|i| root.starts_with(&i.root)).map(|i| i.attached), st.resuming.contains(&root))
         };
-        let mut ctx = Scan { state: &state, generation: &generation, my_gen, dev: dev_of(&meta), seen: &mut seen, index, resume };
+        let mut ctx = Scan { state: &state, generation: &generation, my_gen, pause: &pause, dev: dev_of(&meta), seen: &mut seen, index, resume };
         let mut stats = Stats::default();
         let finished = ctx.dir(&root, &meta, Some(&mut stats), true).is_some();
         let mut st = state.0.lock().unwrap();
@@ -495,6 +514,8 @@ struct Scan<'a> {
     state: &'a (Mutex<State>, Condvar),
     generation: &'a AtomicU64,
     my_gen: u64,
+    /// Files on the drive go to the trash: waits (never with the state locked).
+    pause: &'a Pause,
     dev: u64,
     seen: &'a mut HashSet<(u64, u64)>,
     /// The folders read go into a drive's index (attached then: totals confirmed before
@@ -505,10 +526,15 @@ struct Scan<'a> {
 }
 
 impl Scan<'_> {
+    fn cancelled(&self) -> bool {
+        self.generation.load(Ordering::Relaxed) != self.my_gen
+    }
+
     /// Total of one folder (bytes, files); None when cancelled. With `stats`, its files
     /// are also counted by extension and size; `root` stores them with the folder.
     fn dir(&mut self, path: &Path, meta: &std::fs::Metadata, mut stats: Option<&mut Stats>, root: bool) -> Option<(u64, u64)> {
-        if self.generation.load(Ordering::Relaxed) != self.my_gen {
+        self.pause.wait(self.dev, || self.cancelled());
+        if self.cancelled() {
             return None;
         }
         let mtime = folder_mtime(path, meta);
@@ -545,6 +571,7 @@ impl Scan<'_> {
         let mut entry = crate::index::Dir { mtime, ..Default::default() };
         if let Ok(rd) = std::fs::read_dir(path) {
             for e in rd.flatten() {
+                self.pause.wait(self.dev, || self.cancelled());
                 let Ok(m) = e.metadata() else { continue }; // lstat: links aren't followed
                 if m.file_type().is_symlink() {
                     continue;
@@ -594,17 +621,6 @@ impl Scan<'_> {
         st.nodes.insert(path.to_path_buf(), Node { bytes, files, mtime, confirmed: Some(Instant::now()), stats: own });
         Some((bytes, files))
     }
-}
-
-#[cfg(unix)]
-fn dev_of(m: &std::fs::Metadata) -> u64 {
-    use std::os::unix::fs::MetadataExt;
-    m.dev()
-}
-
-#[cfg(not(unix))]
-fn dev_of(_m: &std::fs::Metadata) -> u64 {
-    0
 }
 
 #[cfg(unix)]
@@ -699,7 +715,7 @@ mod tests {
             }
         };
         // first session: the scanner fills the index as it reads
-        let s = Sizes::start(true, false, None, || {});
+        let s = Sizes::start(true, false, None, Default::default(), || {});
         s.attach_index(drive.clone(), file.clone());
         until(&|| s.state.0.lock().unwrap().indexes.len() == 1);
         s.want(vec![drive.join("photos")]);
@@ -707,7 +723,7 @@ mod tests {
         s.detach_index(&drive);
         until(&|| file.exists());
         // next session, nothing scanned: the index's totals as estimates, its stats, its age
-        let s2 = Sizes::start(false, false, None, || {});
+        let s2 = Sizes::start(false, false, None, Default::default(), || {});
         s2.attach_index(drive.clone(), file.clone());
         until(&|| s2.state.0.lock().unwrap().indexes.len() == 1);
         assert_eq!(s2.get(&drive.join("photos")), Size::Estimate(3010));
@@ -720,7 +736,7 @@ mod tests {
         assert!(s2.index_age(&d.path().join("elsewhere")).is_none());
         // a third session, with a file gone: the scan corrects the index
         std::fs::remove_dir_all(drive.join("photos/2026")).unwrap();
-        let s3 = Sizes::start(true, false, None, || {});
+        let s3 = Sizes::start(true, false, None, Default::default(), || {});
         s3.attach_index(drive.clone(), file.clone());
         until(&|| s3.state.0.lock().unwrap().indexes.len() == 1);
         s3.want(vec![drive.join("photos")]);
@@ -738,7 +754,7 @@ mod tests {
         std::fs::create_dir_all(drive.join("b")).unwrap();
         std::fs::write(drive.join("a/deep/x"), vec![0u8; 100]).unwrap();
         std::fs::write(drive.join("b/y"), vec![0u8; 10]).unwrap();
-        let s = Sizes::start(true, false, None, || {});
+        let s = Sizes::start(true, false, None, Default::default(), || {});
         // counted before there was an index
         s.want(vec![drive.join("a")]);
         assert_eq!(wait(&s, &drive.join("a")), Size::Exact(100));
@@ -779,7 +795,7 @@ mod tests {
         ix.save().unwrap();
         // since then x grew, but its folder's date didn't change: the index's 100 stays
         std::fs::write(drive.join("a/deep/x.jpg"), vec![0u8; 200]).unwrap();
-        let s = Sizes::start(true, false, None, || {});
+        let s = Sizes::start(true, false, None, Default::default(), || {});
         s.attach_index(drive.clone(), file.clone());
         let t = Instant::now();
         while s.state.0.lock().unwrap().indexes.is_empty() && t.elapsed() < Duration::from_secs(5) {
@@ -797,11 +813,38 @@ mod tests {
     }
 
     #[test]
+    fn what_went_leaves_the_index_and_the_scan_waits_while_held() {
+        let d = tempfile::tempdir().unwrap();
+        let drive = d.path().join("drive");
+        std::fs::create_dir_all(drive.join("a")).unwrap();
+        std::fs::write(drive.join("a/x.jpg"), vec![0u8; 100]).unwrap();
+        std::fs::write(drive.join("a/y.txt"), vec![0u8; 10]).unwrap();
+        let pause = Arc::new(Pause::default());
+        let s = Sizes::start(true, false, None, pause.clone(), || {});
+        s.attach_index(drive.clone(), d.path().join("ix.gz"));
+        let t = Instant::now();
+        while s.state.0.lock().unwrap().indexes.is_empty() && t.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        // files there go to the trash: nothing is counted until that's done
+        let hold = pause.hold([&drive.join("a")].into_iter());
+        s.count_all(&drive);
+        std::thread::sleep(Duration::from_millis(150));
+        assert!(!matches!(s.get(&drive), Size::Exact(_)), "waits");
+        drop(hold);
+        assert_eq!(wait(&s, &drive), Size::Exact(110));
+        let names = || s.index_items(&drive, true, 100).into_iter().map(|i| i.0).collect::<Vec<_>>();
+        assert_eq!(names().len(), 3);
+        s.forget(&[drive.join("a/x.jpg"), d.path().join("elsewhere")]);
+        assert_eq!(names(), ["a", "a/y.txt"]);
+    }
+
+    #[test]
     fn a_waiting_parent_shows_the_sum_of_its_known_subfolders() {
         let d = tempfile::tempdir().unwrap();
         let root = d.path().join("root");
         // no scanner thread: the parent stays queued
-        let mut s = Sizes::start(false, false, None, || {});
+        let mut s = Sizes::start(false, false, None, Default::default(), || {});
         s.enabled = true;
         {
             let (m, _) = &*s.state;
@@ -826,7 +869,7 @@ mod tests {
         let root = d.path().join("root");
         std::fs::create_dir_all(root.join("a/b")).unwrap();
         std::fs::write(root.join("a/b/one"), vec![0u8; 1000]).unwrap();
-        let s = Sizes::start(true, false, None, || {});
+        let s = Sizes::start(true, false, None, Default::default(), || {});
         s.want(vec![root.join("a")]);
         assert_eq!(wait(&s, &root.join("a")), Size::Exact(1000));
         // a file deep inside: a/b's date changes, a's doesn't
@@ -843,7 +886,7 @@ mod tests {
         std::fs::write(root.join("a/one"), vec![0u8; 1000]).unwrap();
         std::fs::write(root.join("a/b/two"), vec![0u8; 500]).unwrap();
         let cache = d.path().join("sizes.json");
-        let s = Sizes::start(true, false, Some(cache.clone()), || {});
+        let s = Sizes::start(true, false, Some(cache.clone()), Default::default(), || {});
         s.want(vec![root.join("a")]);
         assert_eq!(wait(&s, &root.join("a")), Size::Exact(1500));
         // subfolders are known too
@@ -862,7 +905,7 @@ mod tests {
         assert_eq!(s.stats(&root.join("a/b")).unwrap().sizes.iter().sum::<u64>(), 1);
         s.save();
         // a new session: an estimate until rescanned
-        let s2 = Sizes::start(false, false, Some(cache), || {});
+        let s2 = Sizes::start(false, false, Some(cache), Default::default(), || {});
         assert_eq!(s2.get(&root.join("a")), Size::Estimate(1500));
         assert_eq!(label(s2.get(&root.join("a"))), "~1.5k");
     }
@@ -878,7 +921,7 @@ mod tests {
         std::fs::create_dir(d.path().join("big")).unwrap();
         std::fs::write(d.path().join("big/huge"), vec![0u8; 10_000]).unwrap();
         std::os::unix::fs::symlink(d.path().join("big"), root.join("x/link")).unwrap();
-        let s = Sizes::start(true, false, None, || {});
+        let s = Sizes::start(true, false, None, Default::default(), || {});
         s.want(vec![root.join("x")]);
         assert_eq!(wait(&s, &root.join("x")), Size::Exact(100));
     }
@@ -889,7 +932,7 @@ mod tests {
         let a = d.path().join("a");
         std::fs::create_dir(&a).unwrap();
         std::fs::write(a.join("f"), "12345").unwrap();
-        let s = Sizes::start(true, false, None, || {});
+        let s = Sizes::start(true, false, None, Default::default(), || {});
         s.want(vec![a.clone()]);
         assert_eq!(wait(&s, &a), Size::Exact(5));
         s.invalidate(&a.join("f"));

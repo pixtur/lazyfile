@@ -594,7 +594,8 @@ look at (moving around pauses it; it goes on from where it got), so the index is
 complete. A folder goes into the index once everything below it is counted, so quitting
 before the end leaves the folders being counted unfinished; the next time, lazyfile
 fills in just those gaps by itself (the folders the index has, unchanged, aren't read
-again). The preview of any folder on the drive says how far the index is: `Index
+again). Counting also waits while files on the drive go to the trash. The preview of any
+folder on the drive says how far the index is: `Index
 complete · saved 2h ago`, `unfinished, filling in the gaps…`, or `unfinished`. A drive
 indexed once keeps its index whenever it's plugged in; to stop, delete its file in
 `~/.cache/lazyfile/index/`.
