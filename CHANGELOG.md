@@ -11,6 +11,8 @@
 - **Search filters to tick**: the sidebar of the search filters by several extensions and
   sizes at once, and by date (years, and the months of a year). `Tab` `Tab` goes there with
   the keys, `Space` ticks, `Backspace` clears; `:search_filters` opens the search there.
+  Photos and videos also by length, resolution and orientation: read in the background once
+  the filters are open, and kept in `~/.cache/lazyfile/media`.
   `Tab` in the search now goes name → inside files → filters → name; `Shift+Tab` back.
 - **When the files below a folder were modified**: its preview shows them as a calendar bar
   above the extensions and sizes, over years, months or the days of one month, whichever

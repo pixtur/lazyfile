@@ -24,6 +24,8 @@ mod panels;
 /// Messages from background workers to the UI thread.
 pub enum Msg {
     /// A thumbnail for the strip (None: no picture in that file).
+    /// Photos and videos read for the search's filters: whose, and what they are like.
+    Media(u64, Vec<(usize, crate::media::Media)>),
     Thumb(crate::thumbs::Key, Option<crate::thumbs::Thumb>),
     /// Something changed in a watched folder.
     FsChanged(PathBuf),
@@ -1130,6 +1132,7 @@ pub struct App {
     /// The strip of pictures beside the wide preview, and its thumbnails.
     pub strip: crate::strip::Strip,
     pub thumbs: crate::thumbs::Thumbs,
+    media: crate::media::Reader,
     /// Whether the folder shown answers slowly (a phone, a network drive): asked once each.
     strip_slow: Option<(PathBuf, bool)>,
     pub sizes: crate::sizes::Sizes,
@@ -1284,6 +1287,7 @@ impl App {
             image_slot: None,
             strip: Default::default(),
             thumbs: crate::thumbs::Thumbs::new(env.thumbs.clone()),
+            media: crate::media::Reader::new(env.thumbs.as_ref().map(|t| t.with_file_name("media"))),
             strip_slow: None,
             show_hidden: cfg.show_hidden,
             shift_digits: cfg.shift_digits(),

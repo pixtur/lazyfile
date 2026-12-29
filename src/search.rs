@@ -37,6 +37,9 @@ pub struct Summary {
     months: Vec<usize>,
     /// The same without the last, each month in four (see [`Summary::date_steps`]).
     weeks: Vec<usize>,
+    /// Photos and videos by [`Group`] and row, and the lengths in four steps per row.
+    media: [[usize; ROWS]; 3],
+    lengths: [[usize; FINE_STEPS]; UNKNOWN],
 }
 
 pub const SIZE_BUCKETS: usize = 9;
@@ -135,9 +138,92 @@ pub enum Facet {
     Ext(String),
     Size(usize),
     Date(When),
+    /// Of photos and videos: a row of a group.
+    Media(Group, usize),
     /// Show every extension / only the most common.
     MoreExts,
+    /// Start reading the photos and videos.
+    ReadMedia,
 }
+
+/// What photos and videos are filtered by. Each has rows of its own, the last one
+/// ([`UNKNOWN`]) for files that couldn't be read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Group {
+    /// How long a video is.
+    Length,
+    Resolution,
+    Shape,
+}
+
+const ROWS: usize = 8;
+/// The row of files whose metadata couldn't be read.
+pub const UNKNOWN: usize = ROWS - 1;
+/// Where the rows of [`Group::Length`] begin, in seconds (the last: where its bar ends).
+const LENGTHS: [f32; UNKNOWN + 1] = [0.0, 10.0, 30.0, 60.0, 300.0, 1200.0, 3600.0, 10800.0];
+
+impl Group {
+    pub const ALL: [Group; 3] = [Group::Length, Group::Resolution, Group::Shape];
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Group::Length => "Length",
+            Group::Resolution => "Resolution",
+            Group::Shape => "Orientation",
+        }
+    }
+
+    /// A row's label: as with the sizes, where it begins.
+    pub fn label(self, row: usize) -> &'static str {
+        let rows: &[&str] = match self {
+            Group::Length => &["<10s", "10s", "30s", "1m", "5m", "20m", "1h"],
+            Group::Resolution => &["<480p", "480p", "720p", "1080p", "4K", "20MP", "40MP"],
+            Group::Shape => &["landscape", "portrait", "square"],
+        };
+        rows.get(row).copied().unwrap_or("unknown")
+    }
+
+    /// The row a file is in (None: this isn't said of it, as the length of a photo).
+    fn row(self, k: &Known) -> Option<usize> {
+        let m = k.info.as_ref()?;
+        match self {
+            Group::Length => k.video.then(|| m.secs.map_or(UNKNOWN, |s| LENGTHS[1..UNKNOWN].iter().take_while(|&&b| s >= b).count())),
+            Group::Resolution => Some(m.px.map_or(UNKNOWN, |(w, h)| {
+                // by either side: a 1920×800 film is 1080p, upright ones as well
+                let (long, short) = (w.max(h), w.min(h));
+                match w as u64 * h as u64 {
+                    40_000_000.. => 6,
+                    20_000_000.. => 5,
+                    _ if long >= 3840 || short >= 2160 => 4,
+                    _ if long >= 1920 || short >= 1080 => 3,
+                    _ if long >= 1280 || short >= 720 => 2,
+                    _ if long >= 640 || short >= 480 => 1,
+                    _ => 0,
+                }
+            })),
+            Group::Shape => Some(m.px.map_or(UNKNOWN, |(w, h)| {
+                // (square: within 2%)
+                if w.abs_diff(h) as u64 * 50 <= w.max(h) as u64 { 2 } else { usize::from(h > w) }
+            })),
+        }
+    }
+}
+
+/// The step of its row a length is in (see [`FINE_STEPS`]).
+fn length_step(secs: f32, row: usize) -> usize {
+    let (from, to) = (LENGTHS[row], LENGTHS[row + 1]);
+    (((secs - from) / (to - from) * FINE_STEPS as f32) as usize).min(FINE_STEPS - 1)
+}
+
+/// A photo or video among the paths, and what is known of it (None: not read yet).
+#[derive(Clone, Copy, Debug)]
+pub struct Known {
+    pub video: bool,
+    pub info: Option<crate::media::Media>,
+}
+
+/// By their index in the paths.
+pub type Medias = HashMap<usize, Known>;
 
 /// What is ticked in the summary. Within a group any of them, the groups all together.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -147,11 +233,12 @@ pub struct Filters {
     /// Size buckets.
     pub sizes: BTreeSet<usize>,
     pub dates: BTreeSet<When>,
+    pub media: BTreeSet<(Group, usize)>,
 }
 
 impl Filters {
     pub fn is_empty(&self) -> bool {
-        self.exts.is_empty() && self.sizes.is_empty() && self.dates.is_empty()
+        self.exts.is_empty() && self.sizes.is_empty() && self.dates.is_empty() && self.media.is_empty()
     }
 
     /// Tick `f`, or untick it.
@@ -175,7 +262,8 @@ impl Filters {
                 }
                 flip(&mut self.dates, *w);
             }
-            Facet::MoreExts => {}
+            Facet::Media(g, row) => flip(&mut self.media, (*g, *row)),
+            Facet::MoreExts | Facet::ReadMedia => {}
         }
     }
 
@@ -184,16 +272,30 @@ impl Filters {
             Facet::Ext(e) => self.exts.contains(e),
             Facet::Size(b) => self.sizes.contains(b),
             Facet::Date(w) => self.dates.contains(w),
-            Facet::MoreExts => false,
+            Facet::Media(g, row) => self.media.contains(&(*g, *row)),
+            Facet::MoreExts | Facet::ReadMedia => false,
         }
     }
 
     /// In words, a part per group: ".jpg .png", "1M–10M", "2024-03".
     pub fn labels(&self) -> Vec<String> {
         let size = |b: &usize| format!("{}–{}", SIZE_LABELS[*b], SIZE_LABELS.get(b + 1).unwrap_or(&""));
-        let groups: [Vec<String>; 3] = [
+        let media = |g: Group| -> Vec<String> {
+            let ticked = self.media.iter().filter(|m| m.0 == g).map(|m| m.1);
+            let text = |row: usize| match g {
+                _ if row == UNKNOWN => format!("{} unknown", g.title().to_lowercase()),
+                Group::Length if row > 0 && row + 1 < UNKNOWN => format!("{}–{}", g.label(row), g.label(row + 1)),
+                Group::Length if row > 0 => format!("{}–", g.label(row)),
+                _ => g.label(row).to_string(),
+            };
+            ticked.map(text).collect()
+        };
+        let groups: [Vec<String>; 6] = [
             self.exts.iter().map(|e| if e.is_empty() { "no extension".to_string() } else { format!(".{e}") }).collect(),
             self.sizes.iter().map(size).collect(),
+            media(Group::Length),
+            media(Group::Resolution),
+            media(Group::Shape),
             self.dates.iter().map(|w| if *w == When::Unknown { "no date".into() } else { w.label() }).collect(),
         ];
         groups.into_iter().filter(|g| !g.is_empty()).map(|g| g.join(" ")).collect()
@@ -270,6 +372,28 @@ impl Summary {
         steps
     }
 
+    /// A group's rows (which, how many files); none when it has nothing to say.
+    pub fn media_rows(&self, g: Group, ticked: &Filters) -> Vec<(usize, usize)> {
+        let counts = &self.media[g as usize];
+        let listed = |row: &usize| counts[*row] > 0 || ticked.media.contains(&(g, *row));
+        let mut rows: Vec<usize> = (0..UNKNOWN).filter(listed).collect();
+        // (a scale: without gaps)
+        if g != Group::Shape && let (Some(&a), Some(&b)) = (rows.first(), rows.last()) {
+            rows = (a..=b).collect();
+        }
+        rows.extend(Some(UNKNOWN).filter(listed));
+        rows.into_iter().map(|r| (r, counts[r])).collect()
+    }
+
+    /// The four thin bars of such a row.
+    pub fn media_steps(&self, g: Group, row: usize) -> [usize; FINE_STEPS] {
+        match g {
+            Group::Length if row < UNKNOWN => self.lengths[row],
+            Group::Length => [self.media[g as usize][row].div_ceil(FINE_STEPS); FINE_STEPS],
+            _ => [self.media[g as usize][row]; FINE_STEPS],
+        }
+    }
+
     /// The size buckets listed: from the smallest to the biggest with files or a tick.
     pub fn size_rows(&self, ticked: &Filters) -> std::ops::Range<usize> {
         size_rows(&self.sizes, Some(ticked))
@@ -287,11 +411,12 @@ pub fn size_rows(sizes: &[usize; SIZE_BUCKETS], ticked: Option<&Filters>) -> std
 /// they are made of. Like shop filters, each part of the summary counts as if its own
 /// filter weren't set: the extensions within the ticked sizes and dates, the sizes within
 /// the ticked extensions and dates, … Folders drop out while a filter is set.
-pub fn facet(paths: &[Item], ranked: &[usize], ticked: &Filters) -> (Vec<usize>, Summary) {
+pub fn facet(paths: &[Item], ranked: &[usize], ticked: &Filters, medias: &Medias) -> (Vec<usize>, Summary) {
     let mut sum = Summary { fine: vec![0; SIZE_FINE], months: vec![0; MONTHS + 1], weeks: vec![0; MONTHS * FINE_STEPS], ..Default::default() };
     let mut exts: HashMap<std::borrow::Cow<'_, str>, (usize, u64)> = HashMap::new();
     let filtering = !ticked.is_empty();
     let months = ticked.months();
+    let media_ticked = Group::ALL.map(|g| ticked.media.iter().any(|m| m.0 == g));
     let mut hits = if filtering { Vec::new() } else { ranked.to_vec() };
     for &i in ranked {
         let (p, is_dir, bytes, modified) = &paths[i];
@@ -306,25 +431,39 @@ pub fn facet(paths: &[Item], ranked: &[usize], ticked: &Filters) -> (Vec<usize>,
         let bucket = size_bucket(*bytes);
         let day = month_of(*modified);
         let month = day.map_or(MONTHS, |d| d.0);
+        let known = medias.get(&i);
+        // which row of each group it is in, and the groups it fails
+        let rows = Group::ALL.map(|g| known.and_then(|k| g.row(k)));
         let ext_ok = ticked.exts.is_empty() || ticked.exts.contains(e.as_ref());
         let size_ok = ticked.sizes.is_empty() || ticked.sizes.contains(&bucket);
         let date_ok = months.as_ref().is_none_or(|m| m[month]);
-        if size_ok && date_ok {
+        let media_ok: [bool; 3] = std::array::from_fn(|g| !media_ticked[g] || rows[g].is_some_and(|r| ticked.media.contains(&(Group::ALL[g], r))));
+        let failed = [ext_ok, size_ok, date_ok].iter().chain(&media_ok).filter(|ok| !**ok).count();
+        // counted in a group when it is the only one that leaves it out, or none does
+        let counts = |ok: bool| failed == 0 || (failed == 1 && !ok);
+        if counts(ext_ok) {
             let c = exts.entry(e).or_default();
             c.0 += 1;
             c.1 += bytes;
         }
-        if ext_ok && date_ok {
+        if counts(size_ok) {
             sum.sizes[bucket] += 1;
             sum.fine[size_fine(*bytes)] += 1;
         }
-        if ext_ok && size_ok {
+        if counts(date_ok) {
             sum.months[month] += 1;
             if let Some((m, d)) = day {
                 sum.weeks[m * FINE_STEPS + d * FINE_STEPS / DAYS] += 1;
             }
         }
-        if ext_ok && size_ok && date_ok {
+        for g in (0..3).filter(|&g| counts(media_ok[g])) {
+            let Some(row) = rows[g] else { continue };
+            sum.media[g][row] += 1;
+            if Group::ALL[g] == Group::Length && let Some(secs) = known.and_then(|k| k.info?.secs) {
+                sum.lengths[row][length_step(secs, row)] += 1;
+            }
+        }
+        if failed == 0 {
             sum.files += 1;
             sum.bytes += bytes;
             if filtering {
@@ -344,7 +483,7 @@ pub fn facet(paths: &[Item], ranked: &[usize], ticked: &Filters) -> (Vec<usize>,
 /// Count what `hits` are made of (no filters).
 #[cfg(test)]
 pub fn summarize(paths: &[Item], hits: &[usize]) -> Summary {
-    facet(paths, hits, &Filters::default()).1
+    facet(paths, hits, &Filters::default(), &Medias::new()).1
 }
 
 /// Folders never read (noise): by the drive index always, by the search unless the
@@ -372,6 +511,18 @@ pub struct Search {
     /// Keep that row in view (until the wheel scrolls the sidebar), and its first line shown.
     pub filter_follow: bool,
     pub side_offset: usize,
+    /// The photos and videos are read: since the filters were opened.
+    pub media_on: bool,
+    media: Medias,
+    /// How many of them are still to be read, and which reading the answers belong to.
+    pub media_left: usize,
+    media_id: u64,
+    /// The hits changed since they were asked for (and when that was); answers came since
+    /// the hits were last filtered (when, and how long it took).
+    media_stale: bool,
+    media_asked: Option<Instant>,
+    media_new: bool,
+    media_shown: (Instant, Duration),
     /// How the hits are ordered (Shift+S); None: best match first.
     pub sort: Option<crate::listing::SortKey>,
     /// Modification times of hits the listing has none for (folders), read when sorting
@@ -495,6 +646,14 @@ impl Search {
             filter_at: None,
             filter_follow: false,
             side_offset: 0,
+            media_on: false,
+            media: Medias::new(),
+            media_left: 0,
+            media_id: 0,
+            media_stale: true,
+            media_asked: None,
+            media_new: false,
+            media_shown: (Instant::now(), Duration::ZERO),
             sort: None,
             mtimes: Default::default(),
             all_exts: false,
@@ -625,6 +784,8 @@ impl Search {
         self.hits.clear();
         self.positions.clear();
         self.mtimes.clear();
+        self.media.clear();
+        self.media_id = 0;
         self.grep_hits.clear();
         self.grep_for = Default::default();
         self.matched_query = None;
@@ -757,6 +918,7 @@ impl Search {
         if !matches!(m.scorer, Scorer::All) {
             m.hits.sort_unstable();
         }
+        self.media_stale = true;
         self.ranked = m.hits.into_iter().map(|h| h.3 as usize).collect();
         self.matched_query = Some(m.key);
         self.positions.clear();
@@ -771,9 +933,86 @@ impl Search {
     fn apply_filters(&mut self) {
         // with a content query: only files whose content matched
         let base: Vec<usize> = self.ranked.iter().copied().filter(|i| !self.gone.contains(i) && (!self.grepping() || self.grep_hits.contains_key(i))).collect();
-        (self.hits, self.summary) = facet(&self.paths, &base, &self.ticked);
+        (self.hits, self.summary) = facet(&self.paths, &base, &self.ticked, &self.media);
         self.sort_hits();
         self.cursor = self.cursor.min(self.hits.len().saturating_sub(1));
+    }
+
+    /// Read the photos and videos among the hits from now on.
+    pub fn read_media(&mut self) {
+        self.media_stale |= !self.media_on;
+        self.media_on = true;
+    }
+
+    /// The photos and videos to read now, when that changed: all of the name query's hits
+    /// that aren't known, with the number their answers are to come with.
+    pub fn media_to_read(&mut self) -> Option<(u64, Vec<crate::media::Job>)> {
+        // (while the listing grows: not for every batch)
+        let soon = !self.done && self.media_asked.is_some_and(|t| t.elapsed() < Duration::from_secs(1));
+        if !self.media_on || !self.media_stale || self.matching.is_some() || soon {
+            return None;
+        }
+        self.media_stale = false;
+        self.media_asked = Some(Instant::now());
+        if self.media_id == 0 {
+            self.media_id = GENERATION.fetch_add(1, Ordering::Relaxed) + 1;
+        }
+        let mut jobs = Vec::new();
+        for &i in &self.ranked {
+            let (p, is_dir, size, modified) = &self.paths[i];
+            if *is_dir {
+                continue;
+            }
+            let info = match self.media.get(&i) {
+                Some(k) => k.info,
+                None => {
+                    let Some(video) = crate::media::is_video(p.rsplit('/').next().unwrap_or(p)) else { continue };
+                    self.media.insert(i, Known { video, info: None });
+                    None
+                }
+            };
+            if info.is_none() {
+                jobs.push(crate::media::Job { n: i, path: self.root.join(p), size: *size, modified: *modified });
+            }
+        }
+        self.media_left = jobs.len();
+        Some((self.media_id, jobs))
+    }
+
+    /// Answers of the reading `id`.
+    pub fn add_media(&mut self, id: u64, batch: Vec<(usize, crate::media::Media)>) {
+        if id != self.media_id {
+            return;
+        }
+        for (i, m) in batch {
+            if let Some(k) = self.media.get_mut(&i) {
+                self.media_left = self.media_left.saturating_sub(usize::from(k.info.is_none()));
+                k.info = Some(m);
+                self.media_new = true;
+            }
+        }
+    }
+
+    /// Count what came in, now and then (a long list takes a moment). The focused hit
+    /// stays focused, unless it is still the first.
+    pub fn show_media(&mut self) {
+        let (at, took) = self.media_shown;
+        if !self.media_new || (self.media_left > 0 && at.elapsed() < (took * 5).max(Duration::from_millis(250))) {
+            return;
+        }
+        self.media_new = false;
+        let t = Instant::now();
+        let on = self.hits.get(self.cursor).copied().filter(|_| self.cursor > 0);
+        self.apply_filters();
+        if let Some(k) = on.and_then(|i| self.hits.iter().position(|&h| h == i)) {
+            self.cursor = k;
+        }
+        self.media_shown = (Instant::now(), t.elapsed());
+    }
+
+    /// There are photos or videos among the hits.
+    pub fn has_media(&self) -> bool {
+        self.summary.exts.iter().any(|e| crate::media::is_video(&format!("x.{}", e.0)).is_some())
     }
 
     /// Shift+S: best match → name → date → size → extension → best match.
@@ -834,6 +1073,9 @@ impl Search {
 
     /// Tick a filter, or untick it (Facet::MoreExts: list every extension, or not).
     pub fn tick(&mut self, f: &Facet) {
+        if *f == Facet::ReadMedia {
+            return self.read_media();
+        }
         if *f == Facet::MoreExts {
             self.all_exts = !self.all_exts;
             self.ext_offset = 0;
@@ -851,6 +1093,9 @@ impl Search {
         let mut out: Vec<Facet> = exts.into_iter().map(|k| Facet::Ext(sum.exts[k].0.clone())).collect();
         out.extend(more.then_some(Facet::MoreExts));
         out.extend(sum.size_rows(&self.ticked).map(Facet::Size));
+        for g in Group::ALL {
+            out.extend(sum.media_rows(g, &self.ticked).into_iter().map(|(row, _)| Facet::Media(g, row)));
+        }
         out.extend(sum.date_rows(&self.ticked).into_iter().map(|(w, _)| Facet::Date(w)));
         out
     }
@@ -879,13 +1124,14 @@ impl Search {
             (_, true, true) | (false, false, false) => (true, false),
         };
         if self.in_filters {
-            self.move_filter(0);
+            self.focus_filters();
         }
     }
 
     /// The keys go to the filters.
     pub fn focus_filters(&mut self) {
         (self.in_grep, self.in_filters) = (false, true);
+        self.read_media();
         self.move_filter(0);
     }
 
@@ -1626,15 +1872,15 @@ mod tests {
         assert_eq!(summarize(&paths, &[2]).files, 1);
         // filters: each part counts without its own filter
         let all = [0, 1, 2, 3, 4];
-        let (hits, s) = facet(&paths, &all, &ticks(&[Facet::Ext("png".into())]));
+        let (hits, s) = facet(&paths, &all, &ticks(&[Facet::Ext("png".into())]), &Medias::new());
         assert_eq!(hits, vec![0, 1]);
         assert_eq!((s.files, s.dirs), (2, 0));
         assert_eq!(s.exts.len(), 3, "every extension stays listed");
         assert_eq!(s.sizes.iter().sum::<usize>(), 2, "sizes of the pngs");
-        let (hits, s) = facet(&paths, &all, &ticks(&[Facet::Ext("png".into()), Facet::Size(2)]));
+        let (hits, s) = facet(&paths, &all, &ticks(&[Facet::Ext("png".into()), Facet::Size(2)]), &Medias::new());
         assert_eq!(hits, vec![0]);
         assert_eq!(s.exts.iter().map(|e| e.1).sum::<usize>(), 1, "extensions within 1k–10k");
-        let (hits, _) = facet(&paths, &all, &ticks(&[Facet::Ext("".into())]));
+        let (hits, _) = facet(&paths, &all, &ticks(&[Facet::Ext("".into())]), &Medias::new());
         assert_eq!(hits, vec![3]);
     }
 
@@ -1662,6 +1908,37 @@ mod tests {
         t
     }
 
+    #[test]
+    fn photos_and_videos_by_length_resolution_and_shape() {
+        let paths: Vec<Item> = ["short.mp4", "long.mp4", "broken.mp4", "photo.jpg", "new.jpg", "notes.txt"].iter().map(|p| (p.to_string(), false, 20, 0)).collect();
+        let known = |video, secs, px| Known { video, info: Some(crate::media::Media { secs, px }) };
+        let medias = Medias::from([
+            (0, known(true, Some(9.9), Some((640, 360)))),
+            (1, known(true, Some(60.0), Some((1080, 1920)))),
+            (2, known(true, None, None)),
+            (3, known(false, None, Some((3024, 3024)))),
+            (4, Known { video: false, info: None }),
+        ]);
+        let of = |f: &[Facet]| facet(&paths, &[0, 1, 2, 3, 4, 5], &ticks(f), &medias);
+        let (len, res, shape) = (|r| Facet::Media(Group::Length, r), |r| Facet::Media(Group::Resolution, r), |r| Facet::Media(Group::Shape, r));
+        let (all, sum) = of(&[]);
+        assert_eq!(all.len(), 6);
+        let none = Filters::default();
+        assert_eq!(sum.media_rows(Group::Length, &none), [(0, 1), (1, 0), (2, 0), (3, 1), (UNKNOWN, 1)], "videos only, without gaps");
+        assert_eq!(sum.media_steps(Group::Length, 0), [0, 0, 0, 1], "9.9 s: the end of its row");
+        assert_eq!(sum.media_rows(Group::Shape, &none), [(0, 1), (1, 1), (2, 1), (UNKNOWN, 1)]);
+        // short AND small; what isn't read yet, or no video, doesn't pass
+        assert_eq!(of(&[len(0), res(1)]).0, [0]);
+        assert_eq!(of(&[len(0), len(3), len(UNKNOWN)]).0, [0, 1, 2]);
+        assert_eq!(of(&[res(3)]).0, [1], "1080p, upright");
+        assert_eq!(of(&[res(4), shape(2)]).0, [3]);
+        // the counts leave out their own group's ticks only
+        let (_, sum) = of(&[len(0)]);
+        assert_eq!((sum.media_rows(Group::Length, &none).len(), sum.media_rows(Group::Resolution, &none)), (5, vec![(1, 1)]));
+        assert_eq!(ticks(&[len(0), len(4), len(6), res(2), shape(1), res(UNKNOWN)]).labels(), ["<10s 5m–20m 1h–", "720p resolution unknown", "portrait"]);
+        assert!(facet(&paths, &[5], &none, &medias).1.media_rows(Group::Resolution, &none).is_empty());
+    }
+
     fn day(y: i32, m: u32, d: u32) -> i64 {
         use chrono::TimeZone;
         chrono::Local.with_ymd_and_hms(y, m, d, 12, 0, 0).unwrap().timestamp_millis()
@@ -1676,7 +1953,7 @@ mod tests {
             ("d.txt".into(), false, 20, 0),
         ];
         let all = [0, 1, 2, 3];
-        let of = |f: &[Facet]| facet(&paths, &all, &ticks(f));
+        let of = |f: &[Facet]| facet(&paths, &all, &ticks(f), &Medias::new());
         let (jpg, png) = (Facet::Ext("jpg".into()), Facet::Ext("png".into()));
         assert_eq!(of(&[jpg.clone(), png.clone()]).0, [0, 1, 2], "either extension");
         let (hits, sum) = of(&[jpg.clone(), png.clone(), Facet::Size(5)]);
@@ -1691,18 +1968,18 @@ mod tests {
         assert_eq!(of(&[Facet::Date(When::Unknown), Facet::Date(march)]).0, [0, 3]);
         // the rows: years, the open one with its months; what is ticked stays with 0 files
         let t = ticks(&[Facet::Date(march), png]);
-        let (hits, sum) = facet(&paths, &all, &t);
+        let (hits, sum) = facet(&paths, &all, &t, &Medias::new());
         assert!(hits.is_empty());
         assert_eq!(sum.date_rows(&t), [(When::Year(2024), 0), (march, 0), (When::Year(2023), 1)]);
         assert!(sum.exts.contains(&("png".into(), 0, 0)));
         assert_eq!(t.labels(), [".png", "2024-03"]);
         // in four: December in the newest quarter; the 31st, the 1st at their month's ends
-        let (_, sum) = facet(&paths, &all, &Filters::default());
+        let (_, sum) = facet(&paths, &all, &Filters::default(), &Medias::new());
         assert_eq!(sum.date_steps(When::Year(2023)), [1, 0, 0, 0]);
         assert_eq!(sum.date_steps(When::Year(2024)), [0, 0, 1, 1]);
         assert_eq!((sum.date_steps(march), sum.date_steps(When::Month((2024 - 1970) * 12 + 3))), ([1, 0, 0, 0], [0, 0, 0, 1]));
         // one year only: its months at once
-        let (_, sum) = facet(&paths, &[0, 1], &Filters::default());
+        let (_, sum) = facet(&paths, &[0, 1], &Filters::default(), &Medias::new());
         assert_eq!(sum.date_rows(&Filters::default()).len(), 3);
     }
 }

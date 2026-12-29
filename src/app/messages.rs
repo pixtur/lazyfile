@@ -41,6 +41,19 @@ impl App {
                 let _ = tx.send(Msg::Grep(g, b, done));
             });
         }
+        // the photos and videos of a search with its filters open
+        match self.search_mut() {
+            Some(s) => {
+                s.show_media();
+                if let Some((id, jobs)) = s.media_to_read() {
+                    let tx = self.tx.clone();
+                    self.media.ask(id, jobs, move |id, batch| {
+                        let _ = tx.send(Msg::Media(id, batch));
+                    });
+                }
+            }
+            None => self.media.stop(),
+        }
         self.ask_across();
         self.ask_preview();
     }
@@ -92,6 +105,7 @@ impl App {
         s.regex = old.regex;
         s.ticked = std::mem::take(&mut old.ticked);
         s.in_filters = old.in_filters;
+        s.media_on = old.media_on;
         s.filter_at = old.filter_at.take();
         s.sort = old.sort;
         s.all_exts = old.all_exts;
@@ -1135,6 +1149,11 @@ impl App {
                     self.progress_clock = Some((key, Instant::now()));
                 }
                 self.progress = Some(p);
+            }
+            Msg::Media(id, batch) => {
+                if let Some(s) = self.search_mut() {
+                    s.add_media(id, batch);
+                }
             }
             Msg::Thumb(key, t) => self.thumbs.arrived(key, t),
             Msg::Preview(p) => {

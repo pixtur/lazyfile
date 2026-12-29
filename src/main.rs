@@ -24,6 +24,7 @@ mod input;
 mod keymap;
 mod kitty;
 mod strip;
+mod media;
 mod thumbs;
 mod listing;
 mod ops;

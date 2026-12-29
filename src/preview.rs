@@ -730,7 +730,7 @@ fn gps_text(lat: f64, lon: f64) -> String {
 
 // ----- external tools -----
 
-fn have(tool: &str) -> bool {
+pub fn have(tool: &str) -> bool {
     static FOUND: OnceLock<std::sync::Mutex<HashMap<String, bool>>> = OnceLock::new();
     let m = FOUND.get_or_init(Default::default);
     let mut m = m.lock().unwrap();

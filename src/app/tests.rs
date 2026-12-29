@@ -5774,6 +5774,14 @@ fn the_copies_of_the_focused_file_get_a_dot_in_both_panels() {
     app.go_to(&r.join("right/practice"));
     settle(&mut app);
     app.ask_preview();
+    // (recorded: gone from before that, it wouldn't be)
+    let t = Instant::now();
+    while app.copies.as_ref().is_none_or(|(p, _)| *p != r.join("right/practice/take.mp4")) && t.elapsed() < Duration::from_secs(5) {
+        app.tick();
+        if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+            app.on_msg(m);
+        }
+    }
     app.go_to(&r.join("left"));
     settle(&mut app);
     app.open_panel(&r.join("right"));
@@ -6915,4 +6923,68 @@ fn click_a_year_in_a_folder_preview_searches_it() {
     wait_search(&mut app);
     let Mode::Search(s) = &app.mode else { panic!("searching") };
     assert_eq!((s.hits.len(), s.focused()), (1, Some(r.join("src/b.txt"))));
+}
+
+#[test]
+fn photos_and_videos_are_read_once_the_filters_are_open() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    std::fs::write(r.join("clip-001.mp4"), crate::media::tests::clip(5, 640, 360, false)).unwrap();
+    std::fs::write(r.join("clip-002.mp4"), crate::media::tests::clip(700, 3840, 2160, false)).unwrap();
+    image::RgbImage::new(30, 20).save(r.join("photo-001.png")).unwrap();
+    app.on_key(ch('/'));
+    wait_search(&mut app);
+    let s = app.search().unwrap();
+    assert!(!s.media_on && s.has_media(), "nothing read for a search by name");
+    app.on_key(key(KeyCode::BackTab));
+    let wait = |app: &mut App| {
+        let t = Instant::now();
+        loop {
+            app.tick();
+            while let Ok(m) = app.rx.try_recv() {
+                app.on_msg(m);
+            }
+            let s = app.search().unwrap();
+            // (a ticked row shows before anything is read: a hit, too)
+            if s.media_left == 0 && !s.hits.is_empty() && s.filter_rows().iter().any(|f| matches!(f, Facet::Media(..))) {
+                return;
+            }
+            assert!(t.elapsed() < Duration::from_secs(5), "not read");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    wait(&mut app);
+    // short: down to its row, ticked
+    use crate::search::Group;
+    let short = Facet::Media(Group::Length, 0);
+    for _ in 0..60 {
+        if app.search().unwrap().filter_at.as_ref() == Some(&short) {
+            break;
+        }
+        app.on_key(key(KeyCode::Down));
+    }
+    app.on_key(ch(' '));
+    let s = app.search().unwrap();
+    assert_eq!((s.hits.len(), s.focused()), (1, Some(r.join("clip-001.mp4"))));
+    // drawn: the group and its rows
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 60)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    assert!(app.hits.facets.iter().any(|(_, f)| *f == Facet::Media(Group::Resolution, 1)));
+    // hidden files shown: listed again, the ticks and the reading kept
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(ch('H'));
+    wait_search_done(&mut app);
+    wait(&mut app);
+    assert_eq!(app.search().unwrap().focused(), Some(r.join("clip-001.mp4")));
+}
+
+/// Until the search has listed everything (it may have no hits).
+fn wait_search_done(app: &mut App) {
+    let t = Instant::now();
+    while !app.search().is_some_and(|s| s.done) && t.elapsed() < Duration::from_secs(5) {
+        app.tick();
+        if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(10)) {
+            app.on_msg(m);
+        }
+    }
 }

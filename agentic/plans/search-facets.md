@@ -21,9 +21,9 @@
 - [x] A calendar bar in a folder's preview: years, months or days; a click searches those files
 
 ## Stage 2: photos and videos
-- [ ] Background scan, only of photos and videos, only once the filters are opened
-- [ ] Duration, resolution, orientation; MP4/MOV read directly, `ffprobe` for the rest
-- [ ] Cache by path, size and date; counts fill in, progress is shown
+- [x] Background scan, only of photos and videos, only once the filters are opened
+- [x] Duration, resolution, orientation; MP4/MOV read directly, `ffprobe` for the rest
+- [x] Cache by path, size and date; counts fill in, progress is shown
 
 ## Stage 3: the rest
 - [ ] Camera, lens, ISO, place, date taken
@@ -46,3 +46,15 @@
   where nothing showed dates. Its scale isn't bent for outliers: one photo dated 1980
   stretches it.
 - Commands for files are off in the filters: the hit they'd act on isn't where the keys are.
+
+## Notes from building stage 2
+
+- `media::read` takes length and size from the headers; `image` would read a whole JPEG for
+  its size, so there is a small reader of its own. HEIC: the largest `ispe` is the picture
+  (the others are tiles, a thumbnail, the depth), `irot` turns it.
+- `media::Reader`: four workers, the name query's hits only; a changed query replaces what
+  waits. Answers come in batches, the hits are counted again at most four times a second (less
+  often when that takes long).
+- What isn't read yet doesn't pass a ticked group and isn't counted; *unknown* is only what
+  couldn't be read. It isn't cached, so installing ffprobe helps at once.
+- A group's counts: a file counts where no other group leaves it out (`facet`).

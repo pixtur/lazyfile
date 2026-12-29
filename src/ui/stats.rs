@@ -1,6 +1,6 @@
 //! What files are made of: the extension bar and list, the size histogram.
 use super::*;
-use crate::search::{Filters, When};
+use crate::search::{Filters, Group, When};
 
 /// Colors for the extension bar, in order (the rest is gray).
 pub(super) const EXT_COLORS: [Color; crate::search::EXTS_SHOWN] = [BLUE, PEACH, GREEN, MAUVE, TEAL, PINK];
@@ -219,6 +219,38 @@ pub(super) fn size_lines(v: &StatsView, width: usize) -> (Vec<Line<'static>>, Ve
     (lines, clicks)
 }
 
+/// A group of the photos' and videos' filters; nothing without rows.
+fn media_lines(sum: &crate::search::Summary, g: Group, ticked: &Filters, cursor: Option<&Facet>, width: usize) -> (Vec<Line<'static>>, Vec<Click>) {
+    let rows = sum.media_rows(g, ticked);
+    if rows.is_empty() {
+        return Default::default();
+    }
+    let mut lines: Vec<Line<'static>> = vec![section_title(g.title(), width as u16, None)];
+    let mut clicks: Vec<Click> = Vec::new();
+    let most = rows.iter().flat_map(|r| sum.media_steps(g, r.0)).max().unwrap_or(1).max(1);
+    let count_w = rows.iter().map(|r| r.1.to_string().width()).max().unwrap_or(1);
+    // (as the sizes, where the labels are as short)
+    let short = rows.iter().all(|r| g.label(r.0).len() <= 5);
+    for &(row, n) in &rows {
+        let facet = Facet::Media(g, row);
+        let active = ticked.has(&facet);
+        let text = g.label(row);
+        let label = format!("{}{} ", tick_box(active), if short { format!("{text:>5}") } else { format!("{text:<9}") });
+        let bar_w = width.saturating_sub(label.width() + 1 + count_w);
+        let bar = fine_bar(&sum.media_steps(g, row), most, bar_w);
+        let pad = width.saturating_sub(label.width() + bar.width() + count_w);
+        let line = Line::from(vec![
+            Span::styled(label, if active { fg(PEACH).bold() } else { fg(blend(TEXT, BASE, 0.6)) }),
+            Span::styled(bar, fg(blend(PINK, BASE, 0.6))),
+            Span::raw(" ".repeat(pad)),
+            Span::styled(format!("{n:>count_w$}"), fg(TEXT)),
+        ]);
+        clicks.push((lines.len() as u16, None, facet.clone()));
+        lines.push(on_row(line, active, cursor == Some(&facet)));
+    }
+    (lines, clicks)
+}
+
 /// The modification dates: four thin bars per year (its quarters) and per month of a year
 /// that is open (about its weeks), the newest on top.
 fn date_lines(sum: &crate::search::Summary, rows: &[(When, usize)], ticked: &Filters, cursor: Option<&Facet>, width: usize) -> (Vec<Line<'static>>, Vec<Click>) {
@@ -264,9 +296,10 @@ pub(super) fn draw_search_summary(f: &mut Frame, area: Rect, app: &mut App) -> u
     let dim = |a: f32| fg(blend(TEXT, BASE, a));
     let dates = s.summary.date_rows(&s.ticked);
     let sizes = s.summary.size_rows(&s.ticked).len();
+    let media: usize = Group::ALL.iter().map(|&g| s.summary.media_rows(g, &s.ticked).len()).filter(|&n| n > 0).map(|n| n + 2).sum();
     // every extension listed: a window of them, so that the sizes and dates stay in view;
     // the row the keys are on stays inside it
-    let window = height.saturating_sub(3 + 1 + 2 + 1 + 2 + sizes + 2 + dates.len()).max(crate::search::EXTS_SHOWN);
+    let window = height.saturating_sub(3 + 1 + 2 + 1 + 2 + sizes + 2 + dates.len() + media).max(crate::search::EXTS_SHOWN);
     s.ext_offset = s.ext_offset.min(s.summary.exts.len().saturating_sub(window));
     if s.all_exts
         && s.in_filters
@@ -281,7 +314,9 @@ pub(super) fn draw_search_summary(f: &mut Frame, area: Rect, app: &mut App) -> u
     let mut clicks: Vec<Click> = Vec::new();
     let mut lines = vec![section_title(if s.in_filters { "Filters" } else { "Matches" }, area.width, None)];
     lines.push(Line::from(vec![Span::styled(sum.files.to_string(), fg(TEXT).bold()), Span::styled(" files · ", dim(0.6)), Span::styled(human_size(sum.bytes), fg(TEXT).bold())]));
-    if s.ticked.is_empty() {
+    if s.media_on && s.media_left > 0 {
+        lines.push(Line::styled(format!("reading media: {} left", s.media_left), fg(blend(PEACH, BASE, 0.8))));
+    } else if s.ticked.is_empty() {
         lines.push(Line::from(vec![Span::styled(sum.dirs.to_string(), fg(TEXT).bold()), Span::styled(" folders", dim(0.6))]));
     } else {
         lines.push(Line::styled("filtered: files only", fg(PEACH)));
@@ -301,7 +336,13 @@ pub(super) fn draw_search_summary(f: &mut Frame, area: Rect, app: &mut App) -> u
         let total = std::num::NonZeroUsize::new(sum.exts.iter().map(|e| e.1).sum()).unwrap_or(std::num::NonZeroUsize::MIN);
         let exts = ext_lines(&view, width, window + 3, total);
         ext_rows = exts.1.iter().filter(|c| c.1.is_none() && matches!(c.2, Facet::Ext(_))).count();
-        for (part, part_clicks) in [exts, size_lines(&view, width), date_lines(sum, &dates, &s.ticked, cursor, width)] {
+        let mut parts = vec![exts, size_lines(&view, width)];
+        if !s.media_on && s.has_media() {
+            parts.push((vec![Line::styled("read length, resolution", fg(blend(PEACH, BASE, 0.8)))], vec![(0, None, Facet::ReadMedia)]));
+        }
+        parts.extend(Group::ALL.map(|g| media_lines(sum, g, &s.ticked, cursor, width)));
+        parts.push(date_lines(sum, &dates, &s.ticked, cursor, width));
+        for (part, part_clicks) in parts.into_iter().filter(|p| !p.0.is_empty()) {
             lines.push(Line::raw(""));
             let top = lines.len() as u16;
             clicks.extend(part_clicks.into_iter().map(|(r, x, f)| (r + top, x, f)));
