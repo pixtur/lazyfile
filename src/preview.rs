@@ -782,9 +782,6 @@ fn exif_facts(path: &Path, p: &mut Preview) {
     if let Some(l) = get(Tag::LensModel) {
         p.facts.push(("Lens".into(), l));
     }
-    if let Some(d) = get(Tag::DateTimeOriginal) {
-        p.facts.push(("Taken".into(), d));
-    }
     let exposure = [get(Tag::FNumber), get(Tag::ExposureTime), get(Tag::PhotographicSensitivity).map(|i| format!("ISO {i}")), get(Tag::FocalLength)]
         .into_iter()
         .flatten()
@@ -796,27 +793,23 @@ fn exif_facts(path: &Path, p: &mut Preview) {
     if !place_facts(path, p)
         && let (Some(la), Some(lo)) = (get(Tag::GPSLatitude), get(Tag::GPSLongitude))
     {
-        p.facts.push(("GPS".into(), format!("{la}, {lo}")));
+        p.facts.push(("Location".into(), format!("{la}, {lo}")));
     }
 }
 
 /// Where a photo or video was taken: the place from the built-in list of cities (as
-/// `$P` names it when renaming), and the position in short; false without one.
+/// `$P` names it when renaming), and the position in brackets; false without one.
 fn place_facts(path: &Path, p: &mut Preview) -> bool {
     let Some((lat, lon)) = crate::taken::read(path).and_then(|t| t.pos) else { return false };
-    if let Some(place) = crate::places::at(lat, lon) {
-        let name = crate::places::format(&place, "city, region, country");
-        if !name.is_empty() {
-            p.facts.push(("Place".into(), name));
-        }
-    }
-    p.facts.push(("GPS".into(), gps_text(lat, lon)));
+    let name = crate::places::at(lat, lon).map(|place| crate::places::format(&place, "city, region, country")).filter(|n| !n.is_empty());
+    let gps = gps_text(lat, lon);
+    p.facts.push(("Location".into(), name.map_or(gps.clone(), |n| format!("{n} ({gps})"))));
     true
 }
 
-/// `52.47828° N, 13.42363° E` (five decimals: about a metre).
+/// `52.478° N, 13.424° E` (three decimals: about a hundred metres).
 fn gps_text(lat: f64, lon: f64) -> String {
-    format!("{:.5}° {}, {:.5}° {}", lat.abs(), if lat < 0.0 { 'S' } else { 'N' }, lon.abs(), if lon < 0.0 { 'W' } else { 'E' })
+    format!("{:.3}° {}, {:.3}° {}", lat.abs(), if lat < 0.0 { 'S' } else { 'N' }, lon.abs(), if lon < 0.0 { 'W' } else { 'E' })
 }
 
 // ----- external tools -----
@@ -1294,8 +1287,8 @@ pub(crate) mod tests {
 
     #[test]
     fn positions_read_short_with_their_place() {
-        assert_eq!(gps_text(52.478283, 13.423633), "52.47828° N, 13.42363° E");
-        assert_eq!(gps_text(-33.8688, -70.5), "33.86880° S, 70.50000° W");
+        assert_eq!(gps_text(52.478283, 13.423633), "52.478° N, 13.424° E");
+        assert_eq!(gps_text(-33.8688, -70.5), "33.869° S, 70.500° W");
         let berlin = crate::places::at(52.4783, 13.4236).expect("near Berlin");
         assert!(crate::places::format(&berlin, "city, region, country").starts_with("Berlin"));
     }

@@ -7487,3 +7487,34 @@ fn a_pdfs_pages_slide_through_the_film_strip() {
     assert_eq!(app.preview_offset(&p), 59);
     assert!(active(&app) > middle);
 }
+
+#[test]
+fn facts_go_in_two_columns_where_there_is_room() {
+    let (d, mut app) = fixture();
+    let p = root(&d).join("photo-001.jpg");
+    std::fs::write(&p, "x").unwrap();
+    app.reload();
+    app.go_to_item(&p);
+    app.reading = true;
+    let facts = [("Size", "4032 × 3024 px"), ("Camera", "Phone"), ("Lens", "4mm"), ("Exposure", "ISO 100"), ("Location", "Berlin, Germany (52.478° N, 13.424° E)")];
+    let facts = facts.map(|(k, v)| (k.to_string(), v.to_string())).to_vec();
+    app.preview = Some(std::sync::Arc::new(crate::preview::Preview { path: p, encoded: None, modified: None, facts, body: crate::preview::Body::None, stats: None, page: 0, pages: None, line_map: None, seconds: None, hex: None }));
+    let mut rows = |w: u16| -> Vec<String> {
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, 40)).unwrap();
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        term.backend().buffer().content.chunks(w as usize).map(|r| r.iter().map(|c| c.symbol()).collect()).collect()
+    };
+    let at = |rows: &[String], s: &str| rows.iter().position(|r| r.contains(s));
+    let wide = rows(200);
+    let first = at(&wide, "1 byte").unwrap();
+    assert!(wide[first].contains("4032 × 3024 px") && wide[first + 1].contains("Modified") && wide[first + 1].contains("Camera"), "{}", wide.join("\n"));
+    let place = at(&wide, "Berlin, Germany (52.478° N, 13.424° E)").unwrap();
+    assert_eq!(place, first + 4, "longer than the left column");
+    // narrow: below each other, the position only where it fits
+    let narrow = rows(100);
+    let first = at(&narrow, "1 byte").unwrap();
+    assert!(!narrow[first].contains("4032"), "{}", narrow.join("\n"));
+    assert!(at(&narrow, "4032").unwrap() > at(&narrow, "Modified").unwrap());
+    let l = &narrow[at(&narrow, "Berlin, Germany").unwrap()];
+    assert!(l.contains("° E)") || !l.contains('('), "whole or not at all: {l}");
+}

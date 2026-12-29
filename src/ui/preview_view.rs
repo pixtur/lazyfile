@@ -1,6 +1,10 @@
 //! The preview.
 use super::*;
 
+/// The facts' second column starts here, and has at least this width.
+const FACTS_AT: usize = 42;
+const FACTS_WIDE: usize = 40;
+
 pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
     app.hits.preview = Rect::default();
     app.hits.preview_facets.clear();
@@ -84,6 +88,7 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
             lines.push(Line::from(spans));
         }
     }
+    let facts_from = lines.len();
     if !e.is_dir {
         // small files: just the bytes ("102 bytes", not "102 (102 bytes)")
         let short = human_size(e.size);
@@ -160,6 +165,10 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
     }
     let preview = app.preview.clone().filter(|p| p.path == e.path);
     let mut film = None;
+    // with the room for it, what the preview says about a file goes right of its size and
+    // dates (not below), always at the same column unless those are longer
+    let own = lines[facts_from..].iter().map(|l| l.width()).max().unwrap_or(0);
+    let column = (!e.is_dir).then_some((own + 3).max(FACTS_AT)).filter(|c| c + FACTS_WIDE <= width);
     if let Some(p) = &preview {
         // beside the list (not reading): the length instead of the seek bar (scrubbing is
         // for the wide view); the same row several times once, counted (four audio tracks)
@@ -175,7 +184,7 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
             }
         }
         // the film strip has the time: no seek bar
-        let rows = (area.height as usize).saturating_sub(lines.len() + facts.len()) as u16;
+        let rows = (area.height as usize).saturating_sub(column.map_or(lines.len() + facts.len(), |_| lines.len().max(facts_from + facts.len()))) as u16;
         // (a PDF: more than one page)
         let reel = match (p.seconds, p.pages) {
             (Some(s), _) => Some(film_view::Reel::Video(s)),
@@ -186,15 +195,36 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
         if film.is_some() {
             facts.retain(|(k, ..)| k != "At");
         }
-        for (k, v, n) in facts {
-            lines.push(kv(&k, if n > 1 { format!("{n} × {v}") } else { v }));
+        for (i, (k, v, n)) in facts.into_iter().enumerate() {
+            let v = if n > 1 { format!("{n} × {v}") } else { v };
+            let room = (width - column.unwrap_or(0)).saturating_sub(10);
+            // where it was taken: the position shaded, left out when it doesn't fit
+            let (v, gps) = match v.rfind(" (").filter(|_| k == "Location") {
+                Some(at) => (v[..at].to_string(), Some(v[at..].to_string()).filter(|_| v.width() <= room)),
+                None => (v, None),
+            };
+            let mut spans = vec![Span::styled(format!("{k:<10}"), fg(OVERLAY0)), Span::styled(trunc(&v, room), fg(SUBTEXT))];
+            spans.extend(gps.map(|g| Span::styled(g, fg(OVERLAY0))));
+            match column {
+                Some(c) => {
+                    if lines.len() <= facts_from + i {
+                        lines.push(Line::raw(""));
+                    }
+                    let l = &mut lines[facts_from + i];
+                    let gap = c - l.width();
+                    l.spans.push(Span::raw(" ".repeat(gap)));
+                    l.spans.extend(spans);
+                }
+                None => lines.push(Line::from(spans)),
+            }
         }
     }
     // the next picture still being made: the one before stays where it was (its fact
     // rows left empty, so it doesn't jump) until the new one is there
     let before = if preview.is_none() && !e.is_dir { app.picture_before() } else { None };
     if let Some((_, rows)) = &before {
-        lines.extend(std::iter::repeat_n(Line::raw(""), *rows));
+        let rows = if column.is_some() { (facts_from + rows).saturating_sub(lines.len()) } else { *rows };
+        lines.extend(std::iter::repeat_n(Line::raw(""), rows));
     }
     // a folder: what everything below it is made of (collected by the size scanner)
     if e.is_dir
