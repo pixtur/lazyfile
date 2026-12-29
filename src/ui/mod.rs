@@ -263,7 +263,7 @@ fn draw_all(f: &mut Frame, app: &mut App) {
             draw_command_row(f, cmd_row, app);
         }
         draw_footer(f, footer, app);
-        draw_toast(f, main, app);
+        draw_toast(f, main, false, app);
         app.image_slot = None;
         leave_film(app);
         app.anim.forget();
@@ -327,7 +327,11 @@ fn draw_all(f: &mut Frame, app: &mut App) {
         let docked = list_full.width >= crate::ui::dialogs::DOCK_W;
         draw_multi_rename(f, if docked { list_full } else { main }, docked, app);
     }
-    draw_toast(f, main, app);
+    // pictures placed directly are above all text: a message beside them, over the list
+    // (dialogs at the list's bottom: the pictures are gone, or the message goes above)
+    let typing = app.reading && matches!(app.mode, Mode::Input { .. });
+    let over_list = app.image_mode == ImageMode::Direct && preview.is_some() && list_full.width >= 24 && (typing || matches!(app.mode, Mode::Normal | Mode::Search(_) | Mode::Confirm { .. }));
+    draw_toast(f, if over_list { list_full } else { main }, over_list && typing, app);
     // a directly placed image would cover popups (a yes or no is asked in the footer)
     // (a name typed while reading is over the list, beside the picture)
     let beside = app.reading && matches!(app.mode, Mode::Input { .. });

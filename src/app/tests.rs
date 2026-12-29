@@ -7462,3 +7462,33 @@ fn facts_go_in_two_columns_where_there_is_room() {
     let l = &narrow[at(&narrow, "Berlin, Germany").unwrap()];
     assert!(l.contains("° E)") || !l.contains('('), "whole or not at all: {l}");
 }
+
+#[test]
+fn messages_stay_clear_of_pictures() {
+    let (d, mut app) = fixture();
+    let p = root(&d).join("photo-001.png");
+    image::RgbImage::new(90, 60).save(&p).unwrap();
+    app.reload();
+    app.go_to_item(&p);
+    let place = |app: &mut App| -> (Rect, Rect) {
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 40)).unwrap();
+        term.draw(|f| crate::ui::draw(f, app)).unwrap();
+        let b = term.backend().buffer().clone();
+        let at = |s: &str| (0..40).flat_map(|y| (0..160).map(move |x| (x, y))).find(|&(x, y)| b[(x, y)].symbol() == s).unwrap();
+        let (x, y) = at("✗");
+        // (the box: its frame is two columns left of the mark, one row above)
+        let w = (x..160).take_while(|&x| b[(x, y)].symbol() != "│").count() as u16;
+        (Rect::new(x - 2, y - 1, w + 3, 3), app.hits.list)
+    };
+    app.fail("It didn't work");
+    for reading in [false, true] {
+        app.reading = reading;
+        // text and pictures share the grid: at the bottom right of it all
+        app.image_mode = ImageMode::Protocol;
+        assert!(place(&mut app).0.right() >= 155);
+        // pictures above the text: over the list
+        app.image_mode = ImageMode::Direct;
+        let (toast, list) = place(&mut app);
+        assert!(toast.right() <= list.right() + 1, "{toast:?} {list:?}");
+    }
+}

@@ -32,6 +32,7 @@
 - Trashing selected files in a search leaves the cursor on its file (or the next one left). It
   jumped down by as many rows as had gone above it. With a quick filter in the list, trashing
   the focused file goes on to one that matches, not to the file beside it.
+- Konsole: messages show over the list while there's a preview. Its pictures covered them.
 - After deleting, the focus always goes to the next file (at the end: the one before). It went
   to the one above after moving up.
 - `:invert_selection` in a search inverts among its hits, and the search stays. It inverted the

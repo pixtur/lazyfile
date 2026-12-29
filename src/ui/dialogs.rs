@@ -406,16 +406,19 @@ pub(super) fn draw_quit_busy(f: &mut Frame, list: Rect, main: Rect, app: &App) {
     f.render_widget(Paragraph::new(lines).block(panel_block(PEACH).style(Style::default().bg(BASE)).title(Span::styled(" Quit while working? ", fg(PEACH).bold()))), r);
 }
 
-pub(super) fn draw_toast(f: &mut Frame, area: Rect, app: &App) {
+/// A message, at the bottom right of `area` (`top`: at its top, where something is typed at
+/// the bottom).
+pub(super) fn draw_toast(f: &mut Frame, area: Rect, top: bool, app: &App) {
     let Some((msg, err, _)) = &app.message else { return };
     let (icon, color) = if *err { ("✗", RED) } else { ("✓", GREEN) };
-    // long messages wrap (up to 6 lines) instead of being cut off
+    // long messages wrap (up to 6 lines, more in a narrow place) instead of being cut off
     let max_w = area.width.saturating_sub(4).min(80) as usize;
     let text_w = max_w.saturating_sub(6).max(10);
     let lines = wrap_words(msg, text_w);
-    let lines: Vec<String> = if lines.len() > 6 {
-        let mut v = lines[..6].to_vec();
-        v[5] = trunc(&format!("{}…", v[5]), text_w);
+    let most = (444 / text_w).clamp(6, 14);
+    let lines: Vec<String> = if lines.len() > most {
+        let mut v = lines[..most].to_vec();
+        v[most - 1] = trunc(&format!("{}…", v[most - 1]), text_w);
         v
     } else {
         lines
@@ -425,7 +428,7 @@ pub(super) fn draw_toast(f: &mut Frame, area: Rect, app: &App) {
     if area.height < h + 1 || w > area.width {
         return;
     }
-    let r = Rect { x: area.x + area.width - w - 1, y: area.y + area.height - h - 1, width: w, height: h };
+    let r = Rect { x: area.x + area.width - w - 1, y: if top { area.y + 1 } else { area.y + area.height - h - 1 }, width: w, height: h };
     f.render_widget(Clear, r);
     let body: Vec<Line> = lines
         .into_iter()
