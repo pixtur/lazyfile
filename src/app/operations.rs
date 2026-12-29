@@ -13,10 +13,11 @@ impl App {
             return self.fail(format!("{} is read-only ({}): nothing can be changed there{hint}", d.label, d.fs));
         }
         // to the trash: a search's rows go at once (also one waiting behind a question)
+        let up = self.preview_up;
         if let Request::Trash { paths } | Request::Delete { paths } = &req
             && let Some(s) = self.search_mut()
         {
-            s.removed(paths);
+            s.removed(paths, up);
         }
         // moved out of the collection shown: the rows go with the files (see op_done)
         if let (Request::Move { sources, .. }, Some(c)) = (&req, &self.collection)

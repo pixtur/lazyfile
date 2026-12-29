@@ -6660,7 +6660,8 @@ fn the_strip_shows_the_pictures_around_the_one_being_read() {
     assert!(app.strip.active && app.strip.places.len() == 1 && before.contains('…'), "the highlight; cards (their names shortened) until the pictures are read");
     let t = Instant::now();
     let count = |app: &App| app.strip.places.iter().filter(|p| matches!(p.pic, crate::strip::Pic::Thumb(_))).count();
-    while count(&app) < 5 && t.elapsed() < Duration::from_secs(10) {
+    // (the large picture comes from a worker of its own)
+    while (count(&app) < 5 || app.image_slot.is_none()) && t.elapsed() < Duration::from_secs(10) {
         draw(&mut app);
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -7189,4 +7190,82 @@ fn filters_that_do_not_fit_have_a_scrollbar_beside_the_list() {
     low.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
     assert_eq!(app.search().unwrap().side_offset, b.total - b.view);
     assert!(column(&low).ends_with('┃'));
+}
+
+#[test]
+fn trashing_the_selection_leaves_the_cursor_on_its_file() {
+    for (searching, filter) in [(true, false), (false, false), (false, true)] {
+        let (d, mut app) = fixture();
+        let r = root(&d).join("clips");
+        std::fs::create_dir_all(&r).unwrap();
+        for n in 1..=9 {
+            std::fs::write(r.join(format!("clip-00{n}.mov")), "x").unwrap();
+        }
+        app.go_to(&r);
+        settle(&mut app);
+        if filter {
+            // (others between them, filtered away)
+            for n in 1..=9 {
+                std::fs::write(r.join(format!("clip-00{n}.heic")), "x").unwrap();
+            }
+            app.reload();
+            app.set_filter("mov".into());
+        }
+        if searching {
+            app.on_key(ch('/'));
+            wait_search(&mut app);
+            let t = Instant::now();
+            while app.search().unwrap().hits.len() != 9 && t.elapsed() < Duration::from_secs(5) {
+                app.tick();
+                if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(5)) {
+                    app.on_msg(m);
+                }
+            }
+        }
+        let rows = |app: &App| -> Vec<PathBuf> {
+            match app.search() {
+                Some(s) => (0..s.hits.len()).filter_map(|k| s.path_at(k)).collect(),
+                None => (0..app.view.len()).filter_map(|k| app.row(k).map(|e| e.path.clone())).filter(|p| p.extension().is_some_and(|e| e == "mov")).collect(),
+            }
+        };
+        let on = |app: &App| app.search().map_or_else(|| app.focused().map(|e| e.path.clone()), |s| s.focused()).unwrap();
+        let trash = |app: &mut App| {
+            app.on_key(ch('D'));
+            if matches!(app.mode, Mode::Confirm { .. }) {
+                app.on_key(key(KeyCode::Enter));
+            }
+            settle(app);
+        };
+        let all = rows(&app);
+        while on(&app) != all[5] {
+            app.on_key(key(KeyCode::Down));
+        }
+        // three above it, one below
+        app.selection.extend([0, 2, 3, 7].map(|k| all[k].clone()));
+        trash(&mut app);
+        assert_eq!((rows(&app).len(), on(&app)), (5, all[5].clone()), "searching: {searching}, filter: {filter}");
+        // it and the next one: on the one after those; the last ones: on the one before
+        app.selection.extend([5, 6].map(|k| all[k].clone()));
+        trash(&mut app);
+        assert_eq!(on(&app), all[8], "searching: {searching}, filter: {filter}");
+        app.selection.insert(all[8].clone());
+        trash(&mut app);
+        assert_eq!(on(&app), all[4], "searching: {searching}, filter: {filter}");
+        // back: still on the same file
+        if searching {
+            app.on_key(ch('U'));
+            settle(&mut app);
+            app.on_key(ch('U'));
+            settle(&mut app);
+            app.on_key(ch('U'));
+            settle(&mut app);
+            assert_eq!((rows(&app).len(), on(&app)), (9, all[4].clone()));
+            // going up: on with the one before
+            app.ask_preview();
+            app.on_key(key(KeyCode::Up));
+            app.ask_preview();
+            trash(&mut app);
+            assert_eq!(on(&app), all[2], "going up");
+        }
+    }
 }

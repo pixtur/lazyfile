@@ -322,10 +322,15 @@ impl App {
             // items moved away above it don't push the cursor further down
             (None, Some(k)) => {
                 let rows: HashMap<&str, usize> = self.view.iter().enumerate().map(|(r, &i)| (self.entries[i].name.as_str(), r)).collect();
-                let after = self.last_view[k + 1..].iter().find_map(|n| rows.get(n.as_str()).copied());
-                let before = self.last_view[..k].iter().rev().find_map(|n| rows.get(n.as_str()).copied());
-                let pick = if self.going_up { before.or(after) } else { after.or(before) };
-                pick.unwrap_or(self.cursor)
+                // (with a filter: one that matches, if any does)
+                let near = |ok: &dyn Fn(usize) -> bool| {
+                    let row = |n: &String| rows.get(n.as_str()).copied().filter(|&r| ok(r));
+                    let after = self.last_view[k + 1..].iter().find_map(row);
+                    let before = self.last_view[..k].iter().rev().find_map(row);
+                    if self.going_up { before.or(after) } else { after.or(before) }
+                };
+                let matching = if self.filter.is_empty() { None } else { near(&|r| self.is_match(r)) };
+                matching.or_else(|| near(&|_| true)).unwrap_or(self.cursor)
             }
             (None, None) if focus.is_some() && self.going_up => self.cursor.saturating_sub(1),
             (None, None) => self.cursor,

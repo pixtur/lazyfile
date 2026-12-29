@@ -867,19 +867,39 @@ impl Search {
         let (root, paths) = (&self.root, &self.paths);
         self.gone.retain(|&i| paths.get(i).is_some_and(|p| !root.join(&p.0).exists()));
         if self.gone.len() != before {
-            self.apply_filters();
+            self.filter_in_place(false);
+        }
+    }
+
+    /// [`Self::apply_filters`] after rows went or came back: on the same file as before. When
+    /// it went, on the next one left the way you were going (`up`), as in the list. At the
+    /// same height on screen.
+    fn filter_in_place(&mut self, up: bool) {
+        let was = self.cursor.min(self.hits.len());
+        let left = |i: &&usize| !self.gone.contains(i);
+        let on = self.hits.get(was).filter(left).or_else(|| {
+            let after = self.hits[was..].iter().find(left);
+            let before = self.hits[..was].iter().rev().find(left);
+            if up { before.or(after) } else { after.or(before) }
+        });
+        let on = on.copied();
+        self.apply_filters();
+        if let Some(at) = on.and_then(|i| self.hits.iter().position(|&h| h == i)) {
+            self.offset = (self.offset + at).saturating_sub(was);
+            self.cursor = at;
         }
     }
 
     /// Items went to the trash (folders: with all inside): their rows go at once.
-    pub fn removed(&mut self, gone: &[PathBuf]) {
+    /// `up`: you were going up.
+    pub fn removed(&mut self, gone: &[PathBuf], up: bool) {
         for (i, item) in self.paths.iter().enumerate() {
             let full = self.root.join(&item.0);
             if gone.iter().any(|g| full.starts_with(g)) {
                 self.gone.insert(i);
             }
         }
-        self.apply_filters();
+        self.filter_in_place(up);
     }
 
     pub fn refresh(&mut self) {
