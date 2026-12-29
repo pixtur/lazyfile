@@ -562,8 +562,8 @@ pub struct Search {
     /// Keep that row in view (until the wheel scrolls the sidebar), and its first line shown.
     pub filter_follow: bool,
     pub side_offset: usize,
-    /// The way the cursor goes through the hits.
-    pub way: crate::app::Way,
+    /// The last cursor step went up: the previews above are prepared next.
+    pub going_up: bool,
     /// The photos and videos are read: since the filters were opened.
     pub media_on: bool,
     media: Medias,
@@ -700,7 +700,7 @@ impl Search {
             filter_at: None,
             filter_follow: false,
             side_offset: 0,
-            way: Default::default(),
+            going_up: false,
             media_on: false,
             media: Medias::new(),
             media_left: 0,
@@ -884,26 +884,17 @@ impl Search {
 
     /// `by` rows down (or up).
     pub fn move_cursor(&mut self, by: isize) {
-        let was = self.cursor;
-        self.cursor = was.saturating_add_signed(by).min(self.hits.len().saturating_sub(1));
-        self.way.went(self.cursor as isize - was as isize);
+        self.going_up = by < 0;
+        self.cursor = self.cursor.saturating_add_signed(by).min(self.hits.len().saturating_sub(1));
     }
 
     /// [`Self::apply_filters`] after rows went or came back: on the same file as before. When
-    /// it went, on the next one left the way you were going, as in the list. At the
+    /// it went, on the next one left (else the one before), as in the list. At the
     /// same height on screen.
     fn filter_in_place(&mut self) {
         let was = self.cursor.min(self.hits.len());
         let left = |i: &&usize| !self.gone.contains(i);
-        let on = self.hits.get(was).filter(left).or_else(|| {
-            let after = self.hits[was..].iter().find(left);
-            let before = self.hits[..was].iter().rev().find(left);
-            if self.way.up { before.or(after) } else { after.or(before) }
-        });
-        let on = on.copied();
-        if on != self.hits.get(was).copied() {
-            self.way.gone_on();
-        }
+        let on = self.hits[was..].iter().find(left).or_else(|| self.hits[..was].iter().rev().find(left)).copied();
         self.apply_filters();
         if let Some(at) = on.and_then(|i| self.hits.iter().position(|&h| h == i)) {
             self.offset = (self.offset + at).saturating_sub(was);

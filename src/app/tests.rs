@@ -140,7 +140,7 @@ fn the_free_space_of_this_drive_shows_bottom_left() {
 }
 
 #[test]
-fn after_trashing_the_focus_goes_on_in_the_browsing_direction() {
+fn after_trashing_the_focus_goes_to_the_next_whichever_way_you_went() {
     let (d, mut app) = fixture();
     let r = root(&d);
     for n in ["photo-001.jpg", "photo-002.jpg", "photo-003.jpg", "photo-004.jpg", "photo-005.jpg", "photo-006.jpg"] {
@@ -151,20 +151,18 @@ fn after_trashing_the_focus_goes_on_in_the_browsing_direction() {
     type_text(&mut app, "photo-005");
     app.on_key(key(KeyCode::Esc));
     assert_eq!(at(&app), "photo-005.jpg");
-    // going up: the one above comes next
+    // going up: the one below all the same
     app.on_key(key(KeyCode::Up));
     app.on_key(key(KeyCode::Up));
     assert_eq!(at(&app), "photo-003.jpg");
     app.on_key(key(KeyCode::Delete));
     settle(&mut app);
-    assert_eq!(at(&app), "photo-002.jpg", "browsing up: the one above");
-    // going down: the one below
-    app.on_key(key(KeyCode::Down));
+    assert_eq!(at(&app), "photo-004.jpg", "gone up: the next one");
     app.on_key(key(KeyCode::Down));
     assert_eq!(at(&app), "photo-005.jpg");
     app.on_key(key(KeyCode::Delete));
     settle(&mut app);
-    assert_eq!(at(&app), "photo-006.jpg", "browsing down: the one below");
+    assert_eq!(at(&app), "photo-006.jpg", "gone down: the next one");
 }
 
 fn c_sides(app: &App) -> (PathBuf, PathBuf) {
@@ -6726,14 +6724,14 @@ fn trashing_while_reading_goes_on_with_the_next() {
     app.reload();
     assert!(!r.join("photo-002.jpg").exists() && r.join("photo-003.jpg").exists());
     assert!(app.reading && shown(&app) == "photo-003.jpg", "{}", shown(&app));
-    // going up: on with the one before
+    // gone up: on with the next one all the same
     for k in [KeyCode::Down, KeyCode::Down, KeyCode::Up, KeyCode::Up] {
         app.on_key(key(k));
     }
     app.on_key(key(KeyCode::Delete));
     settle(&mut app);
     app.reload();
-    assert!(app.reading && shown(&app) == "photo-001.jpg");
+    assert!(app.reading && shown(&app) == "photo-004.jpg", "{}", shown(&app));
     // undone, both, still reading
     for _ in 0..2 {
         app.on_key(ch('U'));
@@ -7265,72 +7263,10 @@ fn trashing_the_selection_leaves_the_cursor_on_its_file() {
             app.on_key(ch('U'));
             settle(&mut app);
             assert_eq!((rows(&app).len(), on(&app)), (9, all[4].clone()));
-            // going up: on with the one before
             app.on_key(key(KeyCode::Up));
             app.on_key(key(KeyCode::Up));
             trash(&mut app);
-            assert_eq!(on(&app), all[1], "going up");
-        }
-    }
-}
-
-#[test]
-fn one_step_back_to_delete_does_not_turn_the_direction_round() {
-    use KeyCode::{Down, End, Home, Up};
-    for (searching, filter) in [(false, false), (false, true), (true, false)] {
-        // (what is pressed from the fifth of nine clips, then the clip after deleting)
-        for (keys, then) in [
-            (&[Down, Down, Up][..], 7),
-            (&[Down, Down, Up, Up], 4),
-            (&[Up, Up, Up], 1),
-            (&[Up, Up, Down], 3),
-            (&[Up, Up, Down, Down], 6),
-            // from an end: away from it; pressed at the end, nothing moves
-            (&[Up, Up, Home, Down], if searching { 0 } else { 3 }),
-            (&[End, Up], if searching { 0 } else { 7 }),
-            (&[Down, Down, Down, Down, Up, Down, Down, Down, Up], 9),
-        ] {
-            if then == 0 {
-                continue; // (in the search, Home and End are the text's)
-            }
-            let (d, mut app) = fixture();
-            let r = root(&d).join("clips");
-            std::fs::create_dir_all(&r).unwrap();
-            for n in 1..=9 {
-                std::fs::write(r.join(format!("clip-00{n}.mov")), "x").unwrap();
-                if filter {
-                    std::fs::write(r.join(format!("clip-00{n}.heic")), "x").unwrap();
-                }
-            }
-            app.go_to(&r);
-            settle(&mut app);
-            app.go_to_item(&r.join("clip-005.mov"));
-            if filter {
-                app.set_filter("mov".into());
-                app.go_to_item(&r.join("clip-005.mov"));
-            }
-            if searching {
-                app.on_key(ch('/'));
-                wait_search(&mut app);
-                let t = Instant::now();
-                while app.search().unwrap().hits.len() != 9 && t.elapsed() < Duration::from_secs(5) {
-                    app.tick();
-                    if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(5)) {
-                        app.on_msg(m);
-                    }
-                }
-                let s = app.search_mut().unwrap();
-                s.cursor = 4;
-            }
-            // (the search has an order of its own)
-            let want = app.search().map_or_else(|| r.join(format!("clip-00{then}.mov")), |s| s.path_at(then - 1).unwrap());
-            for k in keys {
-                app.on_key(key(*k));
-            }
-            app.on_key(ch('D'));
-            settle(&mut app);
-            let on = app.search().map_or_else(|| app.focused().map(|e| e.path.clone()), |s| s.focused()).unwrap();
-            assert_eq!(on, want, "{keys:?}, searching: {searching}, filter: {filter}");
+            assert_eq!(on(&app), all[3], "gone up: the next one all the same");
         }
     }
 }

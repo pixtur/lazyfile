@@ -373,7 +373,7 @@ impl App {
             let n = if slow { 1 } else { AHEAD };
             let (down, up) = (move |k: usize| at.checked_add(k), move |k: usize| at.checked_sub(k));
             // (at the top: down)
-            let going_up = at > 0 && self.search().map_or(self.way, |s| s.way).last_up;
+            let going_up = at > 0 && self.search().map_or(self.going_up, |s| s.going_up);
             let (on, back): (Vec<_>, Option<usize>) = if going_up { ((1..=n).filter_map(up).collect(), down(1)) } else { ((1..=n).filter_map(down).collect(), up(1)) };
             on.into_iter().chain(back)
         };

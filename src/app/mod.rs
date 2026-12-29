@@ -649,42 +649,6 @@ impl Panel {
     }
 }
 
-/// Which way the cursor goes through a list: when the focused item goes, the next one that
-/// way takes the focus (as a photo app goes on in the direction you were browsing). One
-/// step back is only a step back, say to delete that one after all; two in a row, or a
-/// jump, turn it round.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Way {
-    pub up: bool,
-    /// The last step went up (what is prepared ahead follows at once).
-    pub last_up: bool,
-    /// Rows gone against `up` since.
-    back: usize,
-}
-
-impl Way {
-    pub fn went(&mut self, by: isize) {
-        if by == 0 {
-            return;
-        }
-        self.last_up = by < 0;
-        self.back = if self.last_up == self.up { 0 } else { self.back.saturating_add(by.unsigned_abs()) };
-        if self.back > 1 {
-            (self.up, self.back) = (self.last_up, 0);
-        }
-    }
-
-    /// At the first item: down from here; at the last: up.
-    pub fn from_end(last: bool) -> Self {
-        Self { up: last, last_up: last, back: 0 }
-    }
-
-    /// The focused item went, and the focus on to the next one.
-    pub fn gone_on(&mut self) {
-        (self.last_up, self.back) = (self.up, 0);
-    }
-}
-
 /// What a scrollbar scrolls.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scrolls {
@@ -1043,8 +1007,8 @@ pub struct App {
     pub keymap: crate::keymap::Keymap,
     /// Labels that just changed, and when (see [`Lit`]).
     pub lit: Vec<(Lit, Instant)>,
-    /// The way the cursor goes through the list (see [`Way`]).
-    pub(crate) way: Way,
+    /// The last cursor step went up: the previews above are prepared next.
+    pub(crate) going_up: bool,
     /// Free and total bytes of the drive holding the shown folder: for which folder, when
     /// asked, the answer (read in a thread: a hung network mount doesn't stop the UI).
     /// The free space of the active list's drive [0] and of the other list's [1].
@@ -1281,7 +1245,7 @@ impl App {
             edit: None,
             rename_in_editor: None,
             lit: Vec::new(),
-            way: Way::default(),
+            going_up: false,
             free_here: Default::default(),
             free_asked: [None, None],
             keymap: crate::keymap::Keymap::new(&cfg.bindings, &cfg.unbind, cfg.vim_keys(), cfg.direct_keys()),

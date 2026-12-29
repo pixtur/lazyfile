@@ -76,7 +76,7 @@ impl App {
             self.filtering = false;
             self.offset = 0;
             self.cursor = 0;
-            self.way = Default::default();
+            self.going_up = false;
             self.anchor = None;
         }
         let from_top = std::mem::take(&mut self.from_top);
@@ -312,14 +312,13 @@ impl App {
             self.sizes.want_listed(dirs);
         }
         self.refilter();
-        // the focused item gone (trashed, moved away): the next one in the direction you
-        // were going takes its place: the cursor keeps its row (the one below moved up into
-        // it), or, going up, goes to the row above (the one before, at the end anyway)
+        // the focused item gone (trashed, moved away): always on to the next one, whichever
+        // way you were going (at the end: the one before)
         let found = focus.as_ref().and_then(|n| self.view.iter().position(|&i| self.entries[i].name == *n));
         let old_at = focus.as_ref().and_then(|n| self.last_view.iter().position(|o| o == n));
         self.cursor = match (found, old_at) {
             (Some(r), _) => r,
-            // gone: the next item that's still there (going up: the one before), so
+            // gone: the next item that's still there, so
             // items moved away above it don't push the cursor further down
             (None, Some(k)) => {
                 let rows: HashMap<&str, usize> = self.view.iter().enumerate().map(|(r, &i)| (self.entries[i].name.as_str(), r)).collect();
@@ -327,18 +326,13 @@ impl App {
                 let near = |ok: &dyn Fn(usize) -> bool| {
                     let row = |n: &String| rows.get(n.as_str()).copied().filter(|&r| ok(r));
                     let after = self.last_view[k + 1..].iter().find_map(row);
-                    let before = self.last_view[..k].iter().rev().find_map(row);
-                    if self.way.up { before.or(after) } else { after.or(before) }
+                    after.or_else(|| self.last_view[..k].iter().rev().find_map(row))
                 };
                 let matching = if self.filter.is_empty() { None } else { near(&|r| self.is_match(r)) };
                 matching.or_else(|| near(&|_| true)).unwrap_or(self.cursor)
             }
-            (None, None) if focus.is_some() && self.way.up => self.cursor.saturating_sub(1),
             (None, None) => self.cursor,
         };
-        if found.is_none() && old_at.is_some() {
-            self.way.gone_on();
-        }
         self.clamp_cursor();
         self.last_view = self.view.iter().map(|&i| self.entries[i].name.clone()).collect();
     }
@@ -477,7 +471,7 @@ impl App {
         if self.filter.is_empty() || self.match_count() == 0 {
             let was = self.cursor as isize;
             self.cursor = (was + delta).clamp(0, n - 1) as usize;
-            self.way.went(self.cursor as isize - was);
+            self.going_up = delta < 0;
             return;
         }
         let step = delta.signum();
@@ -495,15 +489,13 @@ impl App {
             }
         }
         self.cursor = last_match as usize;
-        // (in matching files, not the rows between them)
-        self.way.went(step * (delta.abs() - left));
+        self.going_up = delta < 0;
     }
 
     pub(super) fn cursor_to_end(&mut self, end: bool) {
         let rows: Vec<usize> = (0..self.view.len()).filter(|&r| self.filter.is_empty() || self.is_match(r)).collect();
         if let Some(&r) = if end { rows.last() } else { rows.first() } {
-            // (from an end there is only one way to go on)
-            self.way = super::Way::from_end(end);
+            self.going_up = end;
             self.cursor = r;
         }
     }

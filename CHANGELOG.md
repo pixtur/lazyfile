@@ -31,8 +31,8 @@
 - Trashing selected files in a search leaves the cursor on its file (or the next one left). It
   jumped down by as many rows as had gone above it. With a quick filter in the list, trashing
   the focused file goes on to one that matches, not to the file beside it.
-- Deleting goes on in the direction you were moving, as before, but one step back to delete
-  that file after all no longer turns it round; two steps or a jump do.
+- After deleting, the focus always goes to the next file (at the end: the one before). It went
+  to the one above after moving up.
 - `:invert_selection` in a search inverts among its hits, and the search stays. It inverted the
   rows of the folder behind it.
 - Previews in the search show as fast as in the list: the files around are prepared ahead
