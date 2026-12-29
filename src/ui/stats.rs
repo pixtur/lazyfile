@@ -219,10 +219,12 @@ pub(super) fn size_lines(v: &StatsView, width: usize) -> (Vec<Line<'static>>, Ve
     (lines, clicks)
 }
 
-/// The modification dates: a bar per year, and per month of a year that is open.
-fn date_lines(rows: &[(When, usize)], ticked: &Filters, cursor: Option<&Facet>, width: usize) -> (Vec<Line<'static>>, Vec<Click>) {
+/// The modification dates: the calendar, then a bar per year, and per month of a year that is open.
+fn date_lines(cal: (Vec<Line<'static>>, Vec<Click>), rows: &[(When, usize)], ticked: &Filters, cursor: Option<&Facet>, width: usize) -> (Vec<Line<'static>>, Vec<Click>) {
     let mut lines: Vec<Line<'static>> = vec![section_title("Modified", width as u16, None)];
-    let mut clicks: Vec<Click> = Vec::new();
+    // the hits on a calendar, then the rows to tick
+    let mut clicks: Vec<Click> = cal.1.into_iter().map(|(r, x, f)| (r + 1, x, f)).collect();
+    lines.extend(cal.0);
     let most = |month: bool| rows.iter().filter(|r| matches!(r.0, When::Month(_)) == month).map(|r| r.1).max().unwrap_or(1).max(1);
     let (years, months) = (most(false), most(true));
     let count_w = rows.iter().map(|r| r.1.to_string().width()).max().unwrap_or(1);
@@ -263,9 +265,10 @@ pub(super) fn draw_search_summary(f: &mut Frame, area: Rect, app: &mut App) -> u
     let dim = |a: f32| fg(blend(TEXT, BASE, a));
     let dates = s.summary.date_rows(&s.ticked);
     let sizes = s.summary.size_rows(&s.ticked).len();
+    let cal = super::calendar::calendar(&s.summary.days, width);
     // every extension listed: a window of them, so that the sizes and dates stay in view;
     // the row the keys are on stays inside it
-    let window = height.saturating_sub(3 + 1 + 2 + 1 + 2 + sizes + 2 + dates.len()).max(crate::search::EXTS_SHOWN);
+    let window = height.saturating_sub(3 + 1 + 2 + 1 + 2 + sizes + 2 + cal.0.len() + dates.len()).max(crate::search::EXTS_SHOWN);
     s.ext_offset = s.ext_offset.min(s.summary.exts.len().saturating_sub(window));
     if s.all_exts
         && s.in_filters
@@ -300,7 +303,7 @@ pub(super) fn draw_search_summary(f: &mut Frame, area: Rect, app: &mut App) -> u
         let total = std::num::NonZeroUsize::new(sum.exts.iter().map(|e| e.1).sum()).unwrap_or(std::num::NonZeroUsize::MIN);
         let exts = ext_lines(&view, width, window + 3, total);
         ext_rows = exts.1.iter().filter(|c| c.1.is_none() && matches!(c.2, Facet::Ext(_))).count();
-        for (part, part_clicks) in [exts, size_lines(&view, width), date_lines(&dates, &s.ticked, cursor, width)] {
+        for (part, part_clicks) in [exts, size_lines(&view, width), date_lines(cal, &dates, &s.ticked, cursor, width)] {
             lines.push(Line::raw(""));
             let top = lines.len() as u16;
             clicks.extend(part_clicks.into_iter().map(|(r, x, f)| (r + top, x, f)));

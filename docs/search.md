@@ -54,6 +54,9 @@ straight there, also from the list).
 - A group's counts leave out its own ticks: they say what ticking another row adds.
 - Dates are years. A ticked year opens its months; ticking one narrows to it. With only
   one year among the hits, the months show at once. *unknown*: no date (yet).
+- Above the dates, a **calendar bar** shows when the hits were modified, the more the
+  higher. Its scale follows them: years, months when all of them have room, or the days of
+  a single month. Click a year or a month in it to tick it, which zooms in.
 - The bottom border says what is ticked.
 
 | Key (in the filters) | |

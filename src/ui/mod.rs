@@ -337,6 +337,7 @@ fn draw_all(f: &mut Frame, app: &mut App) {
 
 mod strip_view;
 mod compare_view;
+mod calendar;
 mod command_line;
 mod panels;
 mod stats;

@@ -35,6 +35,8 @@ pub struct Summary {
     pub fine: Vec<usize>,
     /// Files by the month they were modified in (see [`month_of`]), last those without a date.
     months: Vec<usize>,
+    /// The files that pass every filter by day ([`DAYS`] a month).
+    pub days: Vec<u32>,
 }
 
 pub const SIZE_BUCKETS: usize = 9;
@@ -80,9 +82,12 @@ pub fn extension(name: &str) -> std::borrow::Cow<'_, str> {
 /// Months told apart by the date filter, from January 1970.
 const MONTHS: usize = 230 * 12;
 
-/// The month (since January 1970, local time) of a modification date in milliseconds;
-/// None when it isn't known.
-pub fn month_of(ms: i64) -> Option<usize> {
+/// Days counted per month, so that a day's place is its month × this + the day.
+pub const DAYS: usize = 31;
+
+/// The month (since January 1970, local time) of a modification date in milliseconds, and
+/// the day in it (from 0); None when it isn't known.
+pub fn month_of(ms: i64) -> Option<(usize, usize)> {
     use chrono::TimeZone;
     static STARTS: std::sync::OnceLock<Vec<i64>> = std::sync::OnceLock::new();
     if ms <= 0 {
@@ -98,7 +103,10 @@ pub fn month_of(ms: i64) -> Option<usize> {
         };
         (0..MONTHS).map(start).collect()
     });
-    Some(starts.partition_point(|&t| t <= ms).saturating_sub(1))
+    let month = starts.partition_point(|&t| t <= ms).saturating_sub(1);
+    // (after the clocks changed in it, up to an hour off: enough for a bar)
+    let day = (ms - starts[month]).max(0) as usize / 86_400_000;
+    Some((month, day.min(DAYS - 1)))
 }
 
 /// A row of the date filter.
@@ -268,7 +276,7 @@ pub fn size_rows(sizes: &[usize; SIZE_BUCKETS], ticked: Option<&Filters>) -> std
 /// filter weren't set: the extensions within the ticked sizes and dates, the sizes within
 /// the ticked extensions and dates, … Folders drop out while a filter is set.
 pub fn facet(paths: &[Item], ranked: &[usize], ticked: &Filters) -> (Vec<usize>, Summary) {
-    let mut sum = Summary { fine: vec![0; SIZE_FINE], months: vec![0; MONTHS + 1], ..Default::default() };
+    let mut sum = Summary { fine: vec![0; SIZE_FINE], months: vec![0; MONTHS + 1], days: vec![0; MONTHS * DAYS], ..Default::default() };
     let mut exts: HashMap<std::borrow::Cow<'_, str>, (usize, u64)> = HashMap::new();
     let filtering = !ticked.is_empty();
     let months = ticked.months();
@@ -284,7 +292,8 @@ pub fn facet(paths: &[Item], ranked: &[usize], ticked: &Filters) -> (Vec<usize>,
         let name = p.rsplit('/').next().unwrap_or(p);
         let e = extension(name);
         let bucket = size_bucket(*bytes);
-        let month = month_of(*modified).unwrap_or(MONTHS);
+        let day = month_of(*modified);
+        let month = day.map_or(MONTHS, |d| d.0);
         let ext_ok = ticked.exts.is_empty() || ticked.exts.contains(e.as_ref());
         let size_ok = ticked.sizes.is_empty() || ticked.sizes.contains(&bucket);
         let date_ok = months.as_ref().is_none_or(|m| m[month]);
@@ -302,6 +311,9 @@ pub fn facet(paths: &[Item], ranked: &[usize], ticked: &Filters) -> (Vec<usize>,
         }
         if ext_ok && size_ok && date_ok {
             sum.files += 1;
+            if let Some((m, d)) = day {
+                sum.days[m * DAYS + d] += 1;
+            }
             sum.bytes += bytes;
             if filtering {
                 hits.push(i);

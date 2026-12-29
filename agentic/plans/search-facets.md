@@ -17,6 +17,7 @@
 - [x] Several ticks per group: extension, size, modified date
 - [x] Keyboard focus in the sidebar, checkboxes, counts
 - [x] `:search_filters`, footer hints, docs, changelog, tests
+- [x] A calendar bar of the hits' dates: years, months or days, whichever fits; a click zooms in
 
 ## Stage 2: photos and videos
 - [ ] Background scan, only of photos and videos, only once the filters are opened
@@ -39,4 +40,7 @@
   would make the month do nothing.
 - The listing reads the dates with the sizes (one stat). Paths from a drive's index have
   none until the listing confirms them: *unknown* until then.
+- The calendar bar counts the hits that pass every filter, dates too (unlike the rows'
+  counts): ticking a year zooms it in, while the rows keep the whole range in view. Its
+  scale isn't bent for outliers: one photo dated 1980 stretches it (untick or tick a year).
 - Commands for files are off in the filters: the hit they'd act on isn't where the keys are.
