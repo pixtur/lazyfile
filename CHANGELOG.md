@@ -17,7 +17,8 @@
   second can be gone through, too.
 - What a photo or video says about itself takes fewer rows: the place and its GPS position
   are one (*Location*), the date it was taken is gone (it's nearly always the file's), and a
-  wide preview shows size and dates on the left, camera and the like on the right.
+  wide preview shows size and dates on the left, camera and the like on the right. Aperture,
+  focal length and frame rate are rounded to one decimal.
 - **Search filters to tick**: the sidebar of the search filters by several extensions and
   sizes at once, and by date (years, and the months of a year). `Tab` `Tab` goes there with
   the keys, `Space` ticks, `Backspace` clears; `:search_filters` opens the search there.

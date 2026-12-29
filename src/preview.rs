@@ -780,7 +780,7 @@ fn exif_facts(path: &Path, p: &mut Preview) {
         p.facts.push(("Camera".into(), camera));
     }
     if let Some(l) = get(Tag::LensModel) {
-        p.facts.push(("Lens".into(), l));
+        p.facts.push(("Lens".into(), short_decimals(&l)));
     }
     let exposure = [get(Tag::FNumber), get(Tag::ExposureTime), get(Tag::PhotographicSensitivity).map(|i| format!("ISO {i}")), get(Tag::FocalLength)]
         .into_iter()
@@ -788,13 +788,25 @@ fn exif_facts(path: &Path, p: &mut Preview) {
         .collect::<Vec<_>>()
         .join(" · ");
     if !exposure.is_empty() {
-        p.facts.push(("Exposure".into(), exposure));
+        p.facts.push(("Exposure".into(), short_decimals(&exposure)));
     }
     if !place_facts(path, p)
         && let (Some(la), Some(lo)) = (get(Tag::GPSLatitude), get(Tag::GPSLongitude))
     {
         p.facts.push(("Location".into(), format!("{la}, {lo}")));
     }
+}
+
+/// Numbers with two decimals or more rounded to one (none when that's a 0): `f/1.7799999`
+/// becomes `f/1.8`. What would round to nothing stays as it is.
+fn short_decimals(s: &str) -> String {
+    static RE: OnceLock<regex::Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| regex::Regex::new(r"\d+\.\d{2,}").expect("valid"));
+    re.replace_all(s, |c: &regex::Captures| match c[0].parse::<f64>() {
+        Ok(n) if n >= 0.05 => format!("{n:.1}").trim_end_matches(".0").to_string(),
+        _ => c[0].to_string(),
+    })
+    .into_owned()
 }
 
 /// Where a photo or video was taken: the place from the built-in list of cities (as
@@ -950,7 +962,7 @@ fn media_facts(path: &Path, p: &mut Preview) -> Option<f64> {
         match st["codec_type"].as_str() {
             Some("video") => {
                 let fps = st["r_frame_rate"].as_str().and_then(|r| r.split_once('/')).and_then(|(a, b)| Some(a.parse::<f64>().ok()? / b.parse::<f64>().ok()?)).filter(|f| f.is_finite());
-                let fps = fps.map(|f| format!(" · {f:.3} fps").replace(".000", "")).unwrap_or_default();
+                let fps = fps.map(|f| short_decimals(&format!(" · {f:.3} fps"))).unwrap_or_default();
                 p.facts.push(("Video".into(), format!("{codec} {}×{}{fps}", st["width"], st["height"])));
             }
             Some("audio") => p.facts.push(("Audio".into(), codec.to_string())),
@@ -1156,6 +1168,19 @@ pub(crate) mod tests {
         }
         out.push_str("trailer << /Root 1 0 R >>\n%%EOF\n");
         out
+    }
+
+    #[test]
+    fn long_decimals_are_rounded_to_one() {
+        for (long, short) in [
+            ("f/1.7799999713880652 · 1/470 s · ISO 100 · 6.7649998 mm", "f/1.8 · 1/470 s · ISO 100 · 6.8 mm"),
+            ("back triple camera 6.765mm f/1.78", "back triple camera 6.8mm f/1.8"),
+            ("24-70mm f/2.8", "24-70mm f/2.8"),
+            ("60.000 fps, 59.940 fps", "60 fps, 59.9 fps"),
+            ("0.004 s", "0.004 s"),
+        ] {
+            assert_eq!(short_decimals(long), short);
+        }
     }
 
     #[test]
