@@ -50,6 +50,14 @@ pub const SIZE_BUCKETS: usize = 9;
 /// The lower bound of each size bucket.
 pub const SIZE_LABELS: [&str; SIZE_BUCKETS] = ["0", "100", "1k", "10k", "100k", "1M", "10M", "100M", "1G"];
 
+/// A size bucket's row: named by where it ends (from the row above up to that).
+pub fn size_label(b: usize) -> String {
+    match SIZE_LABELS.get(b + 1) {
+        Some(end) => format!("<{end}"),
+        None => format!("≥{}", SIZE_LABELS[b]),
+    }
+}
+
 /// Steps per size bucket: quarters of its factor of ten, from its lower bound ×1, ×1.78,
 /// ×3.16 and ×5.62 (the first bucket, 0–100 B, as if it started at 10). One braille
 /// dot row each: a row of the histogram filled top to bottom.
@@ -181,10 +189,10 @@ impl Group {
         }
     }
 
-    /// A row's label: as with the sizes, where it begins.
+    /// A row's label: a length by where it ends, as the sizes; a resolution by its name.
     pub fn label(self, row: usize) -> &'static str {
         let rows: &[&str] = match self {
-            Group::Length => &["<3s", "3s", "10s", "30s", "1m", "5m", "20m", "1h"],
+            Group::Length => &["<3s", "<10s", "<30s", "<1m", "<5m", "<20m", "<1h", "≥1h"],
             Group::Resolution => &["<480p", "480p", "720p", "1080p", "4K", "20MP", "40MP"],
             Group::Aspect => &["1:1", "4:3", "3:2", "16:9", "wider", "other"],
             Group::Shape => &["landscape", "portrait", "square"],
@@ -303,8 +311,8 @@ impl Filters {
             let ticked = self.media.iter().filter(|m| m.0 == g).map(|m| m.1);
             let text = |row: usize| match g {
                 _ if row == UNKNOWN => format!("{} unknown", g.title().to_lowercase()),
-                Group::Length if row > 0 && row + 1 < UNKNOWN => format!("{}–{}", g.label(row), g.label(row + 1)),
-                Group::Length if row > 0 => format!("{}–", g.label(row)),
+                // (from where the row above ends)
+                Group::Length if row > 0 && row + 1 < UNKNOWN => format!("{}–{}", &g.label(row - 1)[1..], &g.label(row)[1..]),
                 Group::Aspect if row == 4 => "wider than 16:9".to_string(),
                 Group::Aspect if row == 5 => "other aspect".to_string(),
                 _ => g.label(row).to_string(),
@@ -2019,7 +2027,11 @@ mod tests {
         // the counts leave out their own group's ticks only
         let (_, sum) = of(&[len(1)]);
         assert_eq!((sum.media_rows(Group::Length, &none).len(), sum.media_rows(Group::Resolution, &none)), (5, vec![(1, 1)]));
-        assert_eq!(ticks(&[len(0), len(5), len(7), res(2), shape(1), res(UNKNOWN)]).labels(), ["<3s 5m–20m 1h–", "720p resolution unknown", "portrait"]);
+        assert_eq!(ticks(&[len(0), len(5), len(7), res(2), shape(1), res(UNKNOWN)]).labels(), ["<3s 5m–20m ≥1h", "720p resolution unknown", "portrait"]);
+        // rows by where they end
+        assert_eq!([0, 1, 4, 8].map(size_label), ["<100", "<1k", "<1M", "≥1G"]);
+        assert_eq!([0, 1, 7].map(|r| Group::Length.label(r)), ["<3s", "<10s", "≥1h"]);
+        assert_eq!(ticks(&[len(1), len(6), Facet::Size(4)]).labels(), ["100k–1M", "3s–10s 20m–1h"]);
         // the sides' ratio, upright or not
         let aspect = |w, h| Group::Aspect.label(Group::Aspect.row(&known(true, None, Some((w, h)))).unwrap());
         for (w, h, want) in [(1440, 1080, "4:3"), (1080, 1440, "4:3"), (1308, 980, "4:3"), (1920, 1080, "16:9"), (1080, 1920, "16:9"), (1366, 768, "16:9"), (6000, 4000, "3:2"), (3024, 3024, "1:1"), (1170, 2532, "wider"), (1280, 1024, "other")] {

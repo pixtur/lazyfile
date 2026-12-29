@@ -18,6 +18,19 @@ fn on_row(line: Line<'static>, ticked: bool, cursor: bool) -> Line<'static> {
     }
 }
 
+/// A row's label, its `<` or `≥` very faint: the number is what counts.
+fn faint_sign(label: String, style: Style) -> Vec<Span<'static>> {
+    match label.find(['<', '≥']) {
+        Some(at) => {
+            let sign = label[at..].chars().next().map_or(0, char::len_utf8);
+            let (before, rest) = label.split_at(at);
+            let (sign, after) = rest.split_at(sign);
+            vec![Span::styled(before.to_string(), style), Span::styled(sign.to_string(), fg(blend(TEXT, BASE, 0.3))), Span::styled(after.to_string(), style)]
+        }
+        None => vec![Span::styled(label, style)],
+    }
+}
+
 /// A row's count; `≤` when files it has weren't read (see `Summary::at_most`).
 fn count_text(n: usize, at_most: bool) -> String {
     format!("{}{n}", if at_most { "≤" } else { "" })
@@ -214,13 +227,13 @@ pub(super) fn size_lines(v: &StatsView, width: usize) -> (Vec<Line<'static>>, Ve
         };
         let pad = width.saturating_sub(lead + bar.width() + count.width());
         let mark = if v.ticked.is_some() { tick_box(active) } else { "" };
-        let line = Line::from(vec![
-            Span::styled(format!("{mark}{:>5} ", crate::search::SIZE_LABELS[b]), if active { fg(PEACH).bold() } else { dim(0.6) }),
+        let mut spans = faint_sign(format!("{mark}{:>5} ", crate::search::size_label(b)), if active { fg(PEACH).bold() } else { dim(0.6) });
+        spans.extend([
             Span::styled(bar, fg(blend(magnitude_color((b + 1) / 3), BASE, 0.7))),
             Span::raw(" ".repeat(pad)),
             Span::styled(count, fg(TEXT)),
         ]);
-        lines.push(on_row(line, active, v.cursor == Some(&facet)));
+        lines.push(on_row(Line::from(spans), active, v.cursor == Some(&facet)));
         clicks.push((lines.len() as u16 - 1, None, facet));
     }
     (lines, clicks)
@@ -237,7 +250,7 @@ fn media_lines(sum: &crate::search::Summary, g: Group, ticked: &Filters, cursor:
     let most = rows.iter().flat_map(|r| sum.media_steps(g, r.0)).max().unwrap_or(1).max(1);
     let count_w = rows.iter().map(|r| r.1.to_string().width()).max().unwrap_or(1);
     // (as the sizes, where the labels are as short)
-    let short = rows.iter().all(|r| g.label(r.0).len() <= 5);
+    let short = rows.iter().all(|r| g.label(r.0).width() <= 5);
     for &(row, n) in &rows {
         let facet = Facet::Media(g, row);
         let active = ticked.has(&facet);
@@ -246,14 +259,14 @@ fn media_lines(sum: &crate::search::Summary, g: Group, ticked: &Filters, cursor:
         let bar_w = width.saturating_sub(label.width() + 1 + count_w);
         let bar = fine_bar(&sum.media_steps(g, row), most, bar_w);
         let pad = width.saturating_sub(label.width() + bar.width() + count_w);
-        let line = Line::from(vec![
-            Span::styled(label, if active { fg(PEACH).bold() } else { fg(blend(TEXT, BASE, 0.6)) }),
+        let mut spans = faint_sign(label, if active { fg(PEACH).bold() } else { fg(blend(TEXT, BASE, 0.6)) });
+        spans.extend([
             Span::styled(bar, fg(blend(PINK, BASE, 0.6))),
             Span::raw(" ".repeat(pad)),
             Span::styled(format!("{n:>count_w$}"), fg(TEXT)),
         ]);
         clicks.push((lines.len() as u16, None, facet.clone()));
-        lines.push(on_row(line, active, cursor == Some(&facet)));
+        lines.push(on_row(Line::from(spans), active, cursor == Some(&facet)));
     }
     (lines, clicks)
 }

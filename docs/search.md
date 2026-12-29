@@ -52,6 +52,8 @@ straight there, also from the list).
 - Several ticks in one group add up (`.jpg` or `.png`); the groups all apply
   (`.jpg` or `.png`, *and* 1M–10M, *and* from 2024). Folders drop out.
 - A group's counts leave out its own ticks: they say what ticking another row adds.
+- A size or length row is named by where it ends: `<10M` is what lies between the row above
+  (`<1M`) and 10 MB. The last one has no end: `≥1G`.
 - Dates are years. A ticked year opens its months; ticking one narrows to it. With only
   one year among the hits, the months show at once. *unknown*: no date.
 - Each date row has four thin bars, the newest on top: the quarters of a year, about the
@@ -64,8 +66,8 @@ straight there, also from the list).
   - Only files that the ticked extensions, sizes and dates leave are read. In a big folder,
     tick those first (`.mov`, below 1 MB). Then a count like `≤12` in another row means that
     its files weren't read: at most that many. Tick the row to read them.
-  - Resolutions go by either side, so an upright 1080p video is 1080p too. A label is where
-    its row begins (*720p*: up to 1080p), as with the sizes.
+  - Resolutions go by either side, so an upright 1080p video is 1080p too. In between counts
+    as the smaller one: *720p* is all from 720p to below 1080p.
   - An aspect is upright or not: *4:3* has 1440×1080 and 1080×1440. *wider*: than 16:9.
   - *unknown*: couldn't be read. JPEG, HEIC, MP4 and MOV need no tool; other videos (MKV,
     WebM, AVI) need `ffprobe`.
