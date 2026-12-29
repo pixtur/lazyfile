@@ -165,14 +165,14 @@ fn make(w: &Want, cache: Option<&Path>) -> Option<Thumb> {
             let img = if img.width().max(img.height()) > SIDE { img.thumbnail(SIDE, SIDE) } else { img };
             if let Some(f) = file {
                 // (what is transparent stays so)
-                crate::preview::encode(&img, Encode::PngOrJpeg, 0).into_iter().for_each(|b| save(&f, &b));
+                crate::preview::encode(&img, Encode::PngOrJpeg, 1).into_iter().for_each(|b| save(&f, &b));
             }
             img
         }
     };
     let img = if img.width().max(img.height()) > w.side { img.resize(w.side, w.side, image::imageops::FilterType::Triangle) } else { img };
     let px = (img.width(), img.height());
-    Some(Thumb::new(crate::preview::encode(&img, w.encode, 0)?, px))
+    Some(Thumb::new(crate::preview::encode(&img, w.encode, 1)?, px))
 }
 
 const EXT: &str = "thumb";

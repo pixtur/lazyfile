@@ -20,6 +20,8 @@
 - Previews in the search show as fast as in the list: the files around are prepared ahead
   there too. Going through videos is quicker everywhere: the next file is prepared before the
   next position in the same video, and a finished preview shows up to 0.1 s sooner.
+  Three files ahead are prepared the way you go, side by side (on sticks, phones and network
+  drives one at a time), and video frames are made in the size they are shown.
 - **When the files below a folder were modified**: its preview shows them as a calendar bar
   above the extensions and sizes, over years, months or the days of one month, whichever
   fits. Click a year or month to search the folder for those files.

@@ -1053,6 +1053,10 @@ pub struct App {
     preview_tx: Sender<crate::preview::Job>,
     /// What was last asked of the preview worker (path, mtime, pixel size).
     preview_asked: Option<PreviewKey>,
+    /// The row last previewed, and whether it was reached going up: the files that way are
+    /// prepared.
+    preview_row: usize,
+    pub(crate) preview_up: bool,
     pub preview: Option<Arc<crate::preview::Preview>>,
     /// How far the preview text is scrolled, for the file it was scrolled in.
     /// How far the preview text is scrolled: the first line shown and, wrapping, how many
@@ -1275,6 +1279,8 @@ impl App {
             clipboard: None,
             edit_clip: String::new(),
             preview_asked: None,
+            preview_row: 0,
+            preview_up: false,
             preview: None,
             preview_waiting: false,
             preview_waiting_since: std::time::Instant::now(),

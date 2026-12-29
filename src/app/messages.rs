@@ -357,16 +357,27 @@ impl App {
         }
     }
 
-    /// What to prepare after `e`'s preview (`main`): the files below and above it in the
-    /// list or among the search's hits, and the pages (or positions in a video) around the
-    /// one shown.
-    pub(super) fn preview_ahead(&self, e: &Entry, main: &crate::preview::Request) -> Vec<crate::preview::Request> {
+    /// Reading several files of `p` at once is slower than one after the other: a stick, a
+    /// phone, a network drive.
+    fn slow_drive(&self, p: &Path) -> bool {
+        let drive = self.drives.iter().filter(|d| p.starts_with(&d.root)).max_by_key(|d| d.root.as_os_str().len());
+        drive.is_some_and(|d| !d.internal) || crate::sizes::is_remote(p)
+    }
+
+    /// What to prepare after `e`'s preview (`main`): the next files the way you go through
+    /// the list or the search's hits (`slow`: only one), the one behind, and the pages (or
+    /// positions in a video) around the one shown.
+    pub(super) fn preview_ahead(&self, e: &Entry, main: &crate::preview::Request, slow: bool) -> Vec<crate::preview::Request> {
+        const AHEAD: usize = 3;
+        let near = |at: usize| {
+            let n = if slow { 1 } else { AHEAD };
+            let (down, up) = (move |k: usize| at.checked_add(k), move |k: usize| at.checked_sub(k));
+            let (on, back): (Vec<_>, Option<usize>) = if self.preview_up { ((1..=n).filter_map(up).collect(), down(1)) } else { ((1..=n).filter_map(down).collect(), up(1)) };
+            on.into_iter().chain(back)
+        };
         let mut files: Vec<crate::preview::Request> = match &self.mode {
-            Mode::Normal => [self.cursor + 1, self.cursor.wrapping_sub(1)].into_iter().filter_map(|r| self.row(r)).map(|n| self.preview_request(n)).collect(),
-            Mode::Search(s) => {
-                let near = [s.cursor + 1, s.cursor.wrapping_sub(1)].into_iter().filter_map(|r| s.path_at(r));
-                near.filter_map(|p| Entry::from_path(&p)).map(|n| self.preview_request(&n)).collect()
-            }
+            Mode::Normal => near(self.cursor).filter_map(|r| self.row(r)).map(|n| self.preview_request(n)).collect(),
+            Mode::Search(s) => near(s.cursor).filter_map(|r| s.path_at(r)).filter_map(|p| Entry::from_path(&p)).map(|n| self.preview_request(&n)).collect(),
             _ => Vec::new(),
         };
         if !self.paged(e) {
@@ -873,11 +884,18 @@ impl App {
             self.copies = None;
             let _ = d.send(crate::dupes::Job::Look(e.path.clone()));
         }
-        let prefetch = self.preview_ahead(&e, &main);
+        // which way you go (at the top: down)
+        let row = self.search().map_or(self.cursor, |s| s.cursor);
+        if row != self.preview_row {
+            self.preview_up = row > 0 && row < self.preview_row;
+            self.preview_row = row;
+        }
+        let slow = self.slow_drive(&e.path);
+        let prefetch = self.preview_ahead(&e, &main, slow);
         self.preview_asked = Some(key);
         self.preview_waiting = true;
         self.preview_waiting_since = Instant::now();
-        let _ = self.preview_tx.send(crate::preview::Job { main, prefetch });
+        let _ = self.preview_tx.send(crate::preview::Job { main, prefetch, slow });
     }
 
     /// While the next preview is being made: the picture shown before (its path, and how

@@ -7102,28 +7102,33 @@ fn only_what_the_other_filters_leave_is_read() {
 fn the_files_around_are_prepared_in_the_list_and_in_the_search() {
     let (d, mut app) = fixture();
     let r = root(&d);
-    for n in 1..=4 {
+    for n in 1..=7 {
         std::fs::write(r.join(format!("clip-00{n}.mov")), "x").unwrap();
     }
-    let ahead = |app: &App| -> Vec<(String, u32)> {
+    let ahead = |app: &App, slow: bool| -> Vec<(String, u32)> {
         let e = app.preview_entry().unwrap();
-        let v = app.preview_ahead(&e, &app.preview_request(&e));
+        let v = app.preview_ahead(&e, &app.preview_request(&e), slow);
         v.iter().map(|q| (q.path.file_name().unwrap().to_string_lossy().into_owned(), q.page)).collect()
     };
-    let want = [("clip-003.mov".to_string(), 0), ("clip-001.mov".to_string(), 0), ("clip-002.mov".to_string(), 1)];
+    let clips = |v: &[(u32, u32)]| -> Vec<(String, u32)> { v.iter().map(|(n, page)| (format!("clip-00{n}.mov"), *page)).collect() };
     app.reload();
-    app.go_to_item(&r.join("clip-002.mov"));
-    assert_eq!(ahead(&app), want, "the files first, then on in this one");
+    app.go_to_item(&r.join("clip-004.mov"));
+    app.ask_preview();
+    assert_eq!(ahead(&app, false), clips(&[(5, 0), (6, 0), (7, 0), (3, 0), (4, 1)]), "three on, one back, then on in this one");
+    assert_eq!(ahead(&app, true), clips(&[(5, 0), (3, 0), (4, 1)]), "a slow drive: one each way");
+    // going up: those above
+    app.on_key(key(KeyCode::Up));
+    app.ask_preview();
+    let up: Vec<_> = ahead(&app, false).into_iter().filter(|a| a.0.starts_with("clip")).collect();
+    assert_eq!(up, clips(&[(2, 0), (1, 0), (4, 0), (3, 1)]), "those above first");
     // among the filtered hits
     app.on_key(ch('/'));
     wait_search(&mut app);
     let s = app.search_mut().unwrap();
     s.tick(&Facet::Ext("mov".into()));
-    let at = |s: &crate::search::Search, name: &str| (0..s.hits.len()).position(|k| s.path_at(k).unwrap().ends_with(name)).unwrap();
-    s.cursor = at(s, "clip-002.mov");
-    let (up, down) = (s.path_at(s.cursor.wrapping_sub(1)), s.path_at(s.cursor + 1));
-    let files: Vec<String> = [down, up].into_iter().flatten().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
-    assert!(!files.is_empty());
-    let got: Vec<String> = ahead(&app).into_iter().filter(|a| a.0 != "clip-002.mov").map(|a| a.0).collect();
-    assert_eq!(got, files);
+    s.cursor = 3;
+    let hit = |app: &App, k: usize| app.search().unwrap().path_at(k).unwrap().file_name().unwrap().to_string_lossy().into_owned();
+    app.ask_preview();
+    let want: Vec<String> = [4, 5, 6, 2, 3].iter().map(|&k| hit(&app, k)).collect();
+    assert_eq!(ahead(&app, false).into_iter().map(|a| a.0).collect::<Vec<_>>(), want);
 }

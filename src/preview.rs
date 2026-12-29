@@ -1,18 +1,18 @@
-//! The preview panel's content, made in a background thread.
+//! The preview panel's content, made in background threads.
 //!
 //! Text gets syntax highlighting; images are decoded (and EXIF read); PDFs and videos
 //! become an image through `pdftoppm` and `ffmpeg` when those are installed; folders get
-//! counts. Only the latest request is worked on; results are cached by path and mtime.
+//! counts. Only the latest request counts; results are cached by path and mtime.
 use crate::listing::human_size;
 use crate::theme::{self, Kind};
 use image::DynamicImage;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::mpsc::{Receiver, Sender};
-use std::sync::{Arc, OnceLock};
+use std::sync::mpsc::Sender;
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::SystemTime;
 
 pub enum Body {
@@ -85,19 +85,138 @@ pub struct Request {
     pub previewers: std::sync::Arc<Vec<crate::previewers::Previewer>>,
 }
 
-/// The entry to show now, and neighbors to prepare in the cache.
+/// The entry to show now, and neighbors to prepare in the cache, the likeliest first.
 pub struct Job {
     pub main: Request,
     pub prefetch: Vec<Request>,
+    /// On a stick, a phone or a network: one file at a time, as reading several at once is
+    /// slower there.
+    pub slow: bool,
 }
 
+impl Request {
+    /// Asks for the same preview.
+    fn same(&self, o: &Request) -> bool {
+        self.path == o.path && self.page == o.page && self.modified == o.modified && self.max_px == o.max_px && self.encode == o.encode
+    }
+}
+
+/// Starts the workers. Only the newest job counts; what is being made for an older one is
+/// finished, for the cache.
 pub fn spawn(out: impl Fn(Arc<Preview>) + Send + 'static) -> Sender<Job> {
+    // (ffmpeg and the like use several cores themselves)
+    let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
+    spawn_with((cores / 2).clamp(1, 3), make_safe, out)
+}
+
+/// `ahead`: how many neighbors are prepared at the same time. One worker more, so the entry
+/// to show never waits for them.
+fn spawn_with(ahead: usize, make: fn(&Request) -> Preview, out: impl Fn(Arc<Preview>) + Send + 'static) -> Sender<Job> {
     let (tx, rx) = std::sync::mpsc::channel::<Job>();
-    std::thread::Builder::new()
-        .name("preview".into())
-        .spawn(move || worker(rx, out))
-        .expect("spawn preview worker");
+    let pool = Arc::new((Mutex::new(Pool { cache: Cache { map: HashMap::new(), order: Vec::new() }, wanted: None, main: None, ahead: VecDeque::new(), making: Vec::new(), slow: false, closed: false, out: Box::new(out) }), Condvar::new()));
+    let start = |name: String, f: Box<dyn FnOnce() + Send>| {
+        std::thread::Builder::new().name(name).spawn(f).expect("spawn preview worker");
+    };
+    for i in 0..=ahead {
+        let pool = pool.clone();
+        start(format!("preview-{i}"), Box::new(move || worker(&pool, ahead, make)));
+    }
+    start("preview".into(), Box::new(move || {
+        for job in rx {
+            let Ok(mut p) = pool.0.lock() else { return };
+            p.take(job);
+            pool.1.notify_all();
+        }
+        if let Ok(mut p) = pool.0.lock() {
+            p.closed = true;
+        }
+        pool.1.notify_all();
+    }));
     tx
+}
+
+struct Pool {
+    cache: Cache,
+    /// What is to be shown, until it was.
+    wanted: Option<Request>,
+    /// The same, until a worker has it.
+    main: Option<Request>,
+    ahead: VecDeque<Request>,
+    /// Being made now; whether it was for later.
+    making: Vec<(Request, bool)>,
+    slow: bool,
+    closed: bool,
+    out: Box<dyn Fn(Arc<Preview>) + Send>,
+}
+
+impl Pool {
+    fn making(&self, r: &Request) -> bool {
+        self.making.iter().any(|(m, _)| m.same(r))
+    }
+
+    fn take(&mut self, job: Job) {
+        (self.main, self.wanted) = (None, None);
+        match self.cache.get(&job.main) {
+            Some(p) => (self.out)(p),
+            None => {
+                // (being prepared already: shown once it's done)
+                if !self.making(&job.main) {
+                    self.main = Some(job.main.clone());
+                }
+                self.wanted = Some(job.main);
+            }
+        }
+        self.ahead = job.prefetch.into();
+        self.slow = job.slow;
+    }
+
+    /// What to make next, and whether it's for later.
+    fn next(&mut self, ahead: usize) -> Option<(Request, bool)> {
+        if self.slow && !self.making.is_empty() {
+            return None;
+        }
+        if let Some(r) = self.main.take() {
+            return Some((r, false));
+        }
+        while self.making.iter().filter(|m| m.1).count() < ahead {
+            let r = self.ahead.pop_front()?;
+            if self.cache.get(&r).is_none() && !self.making(&r) {
+                return Some((r, true));
+            }
+        }
+        None
+    }
+}
+
+fn worker(pool: &(Mutex<Pool>, Condvar), ahead: usize, make: fn(&Request) -> Preview) {
+    let Ok(mut p) = pool.0.lock() else { return };
+    loop {
+        if p.closed {
+            return;
+        }
+        let Some((r, later)) = p.next(ahead) else {
+            p = match pool.1.wait(p) {
+                Ok(p) => p,
+                Err(_) => return,
+            };
+            continue;
+        };
+        p.making.push((r.clone(), later));
+        drop(p);
+        let made = Arc::new(make(&r));
+        p = match pool.0.lock() {
+            Ok(p) => p,
+            Err(_) => return,
+        };
+        p.making.retain(|(m, _)| !m.same(&r));
+        p.cache.put(&r, made.clone());
+        if p.wanted.as_ref().is_some_and(|w| w.same(&r)) {
+            p.wanted = None;
+            (p.out)(made);
+        }
+        // (room for another one, or a slow drive free again)
+        pool.1.notify_all();
+    }
 }
 
 type CacheKey = (PathBuf, u32);
@@ -120,44 +239,6 @@ impl Cache {
         if self.order.len() > 40 {
             let old = self.order.remove(0);
             self.map.remove(&old);
-        }
-    }
-}
-
-fn worker(rx: Receiver<Job>, out: impl Fn(Arc<Preview>)) {
-    let mut cache = Cache { map: HashMap::new(), order: Vec::new() };
-    let mut next: Option<Job> = None;
-    loop {
-        let mut job = match next.take() {
-            Some(j) => j,
-            None => match rx.recv() {
-                Ok(j) => j,
-                Err(_) => return,
-            },
-        };
-        // only the newest job matters
-        while let Ok(j) = rx.try_recv() {
-            job = j;
-        }
-        let p = match cache.get(&job.main) {
-            Some(p) => p,
-            None => {
-                let p = Arc::new(make_safe(&job.main));
-                cache.put(&job.main, p.clone());
-                p
-            }
-        };
-        out(p);
-        // prepare the neighbors, unless the user has moved on
-        for r in &job.prefetch {
-            if let Ok(j) = rx.try_recv() {
-                next = Some(j);
-                break;
-            }
-            if cache.get(r).is_none() {
-                let p = Arc::new(make_safe(r));
-                cache.put(r, p);
-            }
         }
     }
 }
@@ -251,7 +332,7 @@ fn make(req: &Request) -> Preview {
     }
     match req.kind {
         Kind::Image => image_file(&req.path, &mut p),
-        Kind::Video => video(&req.path, req.page, &mut p),
+        Kind::Video => video(&req.path, req.page, req.max_px, &mut p),
         Kind::Audio => {
             media_facts(&req.path, &mut p);
         }
@@ -281,7 +362,9 @@ fn finish(req: &Request, mut p: Preview) -> Preview {
         }
     }
     if let Body::Image(img) = &p.body {
-        p.encoded = encode(img, req.encode, PNG_MAX);
+        // (a video or photo was never exact: no PNG tried first)
+        let lossy = req.kind == Kind::Video || req.path.extension().is_some_and(|e| ["jpg", "jpeg", "heic", "heif"].iter().any(|x| e.eq_ignore_ascii_case(x)));
+        p.encoded = encode(img, req.encode, if lossy { 0 } else { PNG_MAX });
     }
     p
 }
@@ -303,19 +386,25 @@ const PNG_MAX: usize = 256 * 1024;
 
 /// The picture as a file. A photo as PNG is around ten times the size of its JPEG, and the
 /// terminal takes that much longer to show it; what is transparent stays PNG, and what is
-/// up to `png_max` bytes.
+/// up to `png_max` bytes (0: a JPEG right away).
 pub fn encode(img: &DynamicImage, how: Encode, png_max: usize) -> Option<Vec<u8>> {
     if how == Encode::No {
         return None;
+    }
+    let to_jpeg = || {
+        let mut jpeg = Vec::new();
+        let enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 90);
+        img.to_rgb8().write_with_encoder(enc).is_ok().then_some(jpeg)
+    };
+    if how == Encode::PngOrJpeg && png_max == 0 && !img.color().has_alpha() && let Some(jpeg) = to_jpeg() {
+        return Some(jpeg);
     }
     let mut png = std::io::Cursor::new(Vec::new());
     img.write_to(&mut png, image::ImageFormat::Png).ok()?;
     let png = png.into_inner();
     let clear = || img.color().has_alpha() && img.to_rgba8().pixels().any(|p| p.0[3] < 255);
     if how == Encode::PngOrJpeg && png.len() > png_max && !clear() {
-        let mut jpeg = Vec::new();
-        let enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 90);
-        if img.to_rgb8().write_with_encoder(enc).is_ok() && jpeg.len() < png.len() {
+        if let Some(jpeg) = to_jpeg().filter(|j| j.len() < png.len()) {
             return Some(jpeg);
         }
     }
@@ -768,7 +857,8 @@ pub fn limited(cmd: &mut Command) -> std::io::Result<std::process::Output> {
             let _ = child.wait();
             return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "took too long"));
         }
-        std::thread::sleep(std::time::Duration::from_millis(15));
+        // (often at first: most take a few hundredths of a second)
+        std::thread::sleep((start.elapsed() / 20).clamp(std::time::Duration::from_millis(1), std::time::Duration::from_millis(15)));
     };
     Ok(std::process::Output { status, stdout: out.join().unwrap_or_default(), stderr: err.join().unwrap_or_default() })
 }
@@ -790,7 +880,7 @@ pub fn picture(path: &Path, kind: Kind) -> Option<DynamicImage> {
         }
         Kind::Video | Kind::Pdf => {
             let mut p = Preview { path: path.to_path_buf(), encoded: None, modified: None, facts: Vec::new(), body: Body::None, stats: None, page: 0, pages: None, line_map: None, hex: None };
-            if kind == Kind::Video { video(path, 0, &mut p) } else { pdf(path, 0, &mut p) }
+            if kind == Kind::Video { video(path, 0, (512, 512), &mut p) } else { pdf(path, 0, &mut p) }
             match p.body {
                 Body::Image(img) => img,
                 _ => return None,
@@ -887,14 +977,16 @@ fn video_time(step: u32, duration: f64) -> f64 {
     (duration * step as f64 / (VIDEO_STEPS - 1) as f64).min((duration - 0.5).max(0.0))
 }
 
-fn video(path: &Path, step: u32, p: &mut Preview) {
+/// The frame is made no larger than `fit` pixels (the preview area; not known: moderate).
+fn video(path: &Path, step: u32, fit: (u32, u32), p: &mut Preview) {
     let duration = media_facts(path, p);
     place_facts(path, p);
     if !have("ffmpeg") {
         p.facts.push(("Preview".into(), "install ffmpeg for a picture".into()));
         return;
     }
-    let out = tmp_png("video");
+    // (BMP: written and read in a third of the time a PNG takes)
+    let out = tmp_png("video").with_extension("bmp");
     // scrubbing: where we are, as a little timeline
     let mut times = vec!["3".to_string(), "0".to_string()];
     if let Some(d) = duration.filter(|d| *d > 1.0) {
@@ -910,13 +1002,15 @@ fn video(path: &Path, step: u32, p: &mut Preview) {
         p.facts.insert(0, ("At".into(), format!("{bar} {} / {}", clock(t), clock(d))));
         times = vec![format!("{t:.2}"), "0".to_string()];
     }
+    let (w, h) = if fit.0 > 16 && fit.1 > 16 { (fit.0.min(MAX_PX), fit.1.min(MAX_PX)) } else { (1200, 1200) };
+    let scale = format!("scale='min({w},iw)':'min({h},ih)':force_original_aspect_ratio=decrease");
     // the frame there; fall back to the first
     for at in &times {
         let ok = limited(
             Command::new("ffmpeg")
             .args(["-v", "error", "-y", "-protocol_whitelist", "file,pipe", "-ss", at.as_str(), "-i"])
             .arg(path)
-            .args(["-frames:v", "1", "-vf", "scale='min(1200,iw)':-2"])
+            .args(["-frames:v", "1", "-vf", scale.as_str()])
             .arg(&out)
         )
             .is_ok_and(|o| o.status.success());
@@ -930,6 +1024,73 @@ fn video(path: &Path, step: u32, p: &mut Preview) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A request nothing is read for, and a maker that takes 60 ms and counts how many run.
+    fn asked(name: &str) -> Request {
+        Request { path: name.into(), modified: None, is_dir: false, kind: Kind::Video, max_bytes: 0, max_px: (1, 1), encode: Encode::No, enlarge: 1, page: 0, previewers: Default::default() }
+    }
+
+    static RUN: Mutex<Vec<(PathBuf, usize)>> = Mutex::new(Vec::new());
+    static NOW: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+    fn slow_make(r: &Request) -> Preview {
+        use std::sync::atomic::Ordering::SeqCst;
+        let n = NOW.fetch_add(1, SeqCst) + 1;
+        RUN.lock().unwrap().push((r.path.clone(), n));
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        NOW.fetch_sub(1, SeqCst);
+        Preview { path: r.path.clone(), encoded: None, modified: None, facts: Vec::new(), body: Body::None, stats: None, page: 0, pages: None, line_map: None, hex: None }
+    }
+
+    /// `LAZYFILE_PREVIEW=file cargo test time_preview -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn time_preview() {
+        let Ok(f) = std::env::var("LAZYFILE_PREVIEW") else { return };
+        let path = PathBuf::from(f);
+        let kind = theme::kind_of(&path.file_name().unwrap().to_string_lossy(), false);
+        let r = Request { path, kind, max_px: (850, 1100), encode: Encode::PngOrJpeg, ..asked("") };
+        for _ in 0..5 {
+            let t = std::time::Instant::now();
+            let p = make(&r);
+            let Body::Image(i) = &p.body else { panic!("no picture: {:?}", p.facts) };
+            println!("@{} ms, {}×{}, {} bytes", t.elapsed().as_millis(), i.width(), i.height(), p.encoded.as_ref().map_or(0, |e| e.len()));
+        }
+    }
+
+    #[test]
+    fn neighbors_are_prepared_side_by_side_and_each_once() {
+        let wait = std::time::Duration::from_secs(5);
+        let (otx, orx) = std::sync::mpsc::channel();
+        let tx = spawn_with(3, slow_make, move |p| otx.send(p.path.clone()).unwrap());
+        let job = |main: &str, ahead: &[&str], slow| Job { main: asked(main), prefetch: ahead.iter().map(|a| asked(a)).collect(), slow };
+        let made = || -> Vec<PathBuf> { RUN.lock().unwrap().iter().map(|r| r.0.clone()).collect() };
+        let until = |n: usize| {
+            let t = std::time::Instant::now();
+            while (made().len() < n || NOW.load(std::sync::atomic::Ordering::SeqCst) > 0) && t.elapsed() < wait {
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+        };
+        tx.send(job("a", &["b", "c", "d"], false)).unwrap();
+        // on while b is still being made: shown when that is done, not made again
+        tx.send(job("b", &["c", "d", "e"], false)).unwrap();
+        assert_eq!(orx.recv_timeout(wait).unwrap().to_str(), Some("b"), "the newest only");
+        until(4);
+        let mut all = made();
+        all.sort();
+        all.dedup();
+        assert_eq!(all.len(), made().len(), "each once: {:?}", made());
+        // ready: there at once (and nothing else to do)
+        tx.send(job("c", &[], false)).unwrap();
+        assert_eq!(orx.recv_timeout(wait).unwrap().to_str(), Some("c"));
+        // a slow drive: one after the other
+        until(0);
+        RUN.lock().unwrap().clear();
+        tx.send(job("s1", &["s2", "s3"], true)).unwrap();
+        assert_eq!(orx.recv_timeout(wait).unwrap().to_str(), Some("s1"));
+        until(3);
+        assert_eq!(*RUN.lock().unwrap(), [("s1".into(), 1), ("s2".into(), 1), ("s3".into(), 1)]);
+    }
 
     #[test]
     fn photos_turn_as_their_exif_says() {

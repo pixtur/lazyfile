@@ -1,7 +1,7 @@
 # Preview
 
 The right side shows the focused item. Moving through a folder of pictures, or
-the hits of a search, doesn't flash: the neighbours are prepared ahead.
+the hits of a search, doesn't flash: the next three files the way you go are prepared ahead.
 
 ## What it shows
 
