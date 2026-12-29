@@ -509,7 +509,9 @@ impl Dialog {
             });
             *job = Some((key.0.clone(), key.1, rx));
         }
-        if let Some((_, _, rx)) = job.as_ref()
+        // (while dates are read, the pass of an earlier setup may still be there: not this one's)
+        if let Some((s, t, rx)) = job.as_ref()
+            && (s, *t) == (&key.0, key.1)
             && let Ok(v) = rx.try_recv()
         {
             *job = None;

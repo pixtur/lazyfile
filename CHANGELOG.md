@@ -27,6 +27,8 @@
 - Small pictures fill the preview: enlarged smoothly, at most 4× (a 512 px CT slice
   on a big screen no longer sits in a corner of it). `preview_enlarge` sets the most:
   `8`, `0` for as far as the preview goes, `1` keeps them at their own size.
+- Fixed: the rename dialog could show the names of the pattern before as final while the
+  dates for `$T` or `$P` were still being read.
 - Fixed: with items selected on a slow drive (above all a phone being copied from), every
   redraw asked the drive about each of them, and the keys lagged. Their sizes are now read
   in the background (`≥` until they're known).
