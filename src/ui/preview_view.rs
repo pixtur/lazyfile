@@ -200,10 +200,10 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
         // when they were modified, above; it gives way first in a low window
         let (cal, mut clicks) = calendar::calendar(&st.days, width);
         let mut more = Vec::new();
-        if !cal.is_empty() && room >= cal.len() + 2 + 12 {
-            more.extend([Line::raw(""), section_title("Dates", width as u16, None)]);
+        if !cal.is_empty() && room >= cal.len() + 1 + 12 {
+            more.push(Line::raw(""));
             more.extend(cal);
-            clicks.iter_mut().for_each(|c| c.0 += 2);
+            clicks.iter_mut().for_each(|c| c.0 += 1);
         } else {
             clicks.clear();
         }
