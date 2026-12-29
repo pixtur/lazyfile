@@ -1,7 +1,7 @@
-//! The picture strip: the files around the focused one as a column of pictures at the right
-//! edge of the wide preview, the focused one enlarged in its center. Here: where everything
-//! is at a moment, in pixels (`src/ui/strip_view.rs` draws it, `kitty.rs` sends it).
-//! See `agentic/plans/preview-strip.md`.
+//! The picture strip: the files around the focused one as a column of square cells on the
+//! left of the wide preview, the focused one highlighted in the middle. Here: where
+//! everything is at a moment, in pixels (`src/ui/strip_view.rs` draws it, `kitty.rs` sends
+//! it). See `agentic/plans/preview-strip.md`.
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -14,18 +14,28 @@ use crate::thumbs::Thumb;
 pub const BEFORE: usize = 10;
 pub const AFTER: usize = 20;
 /// The steps a picture fades in with.
-pub const TILES: u8 = 7;
+pub const FADES: u8 = 7;
+/// Pixels between two cells, and around the picture in its cell.
+pub const GAP: u32 = 5;
+pub const INSET: u32 = 4;
+/// Pixels a side of the plain squares sent for [`Pic::Cell`] and the like, cut to size where
+/// they are placed: no cell is bigger.
+pub const SQUARE: u32 = 512;
 
-/// What is placed: a thumbnail, or a tile in the placeholder's color over it (1: nearly
-/// clear … [`TILES`]: nearly solid), which is how a picture fades in.
+/// What is placed.
 #[derive(Clone)]
 pub enum Pic {
     Thumb(Arc<Thumb>),
-    Tile(u8),
+    /// A cell's background, and the focused one's.
+    Cell,
+    Active,
+    /// The cell's color over a picture (1: nearly clear … [`FADES`]: nearly solid), which is
+    /// how it fades in.
+    Fade(u8),
 }
 
-/// A picture somewhere on the screen: its corner in pixels, its size in cells (the
-/// terminal scales to whole cells only).
+/// A picture somewhere on the screen, in pixels, at its own size (nothing is scaled: the
+/// terminal could only scale to whole text cells).
 #[derive(Clone)]
 pub struct Place {
     pub pic: Pic,
@@ -33,23 +43,11 @@ pub struct Place {
     pub p: u32,
     pub x: u32,
     pub y: u32,
-    pub cols: u16,
-    pub rows: u16,
-    /// Only these rows of the picture, in its own pixels (from, how many): cut off at the edge.
-    pub crop: Option<(u32, u32)>,
+    pub w: u32,
+    pub h: u32,
+    /// Rows of pixels cut off its top.
+    pub cut: u32,
     pub z: i32,
-}
-
-/// What the large picture does.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Large {
-    /// The sharp one, as without the strip.
-    #[default]
-    Sharp,
-    /// What was there stays: the strip still moves, or the thumbnail grows over it.
-    Keep,
-    /// The thumbnail stands in for it until it's there.
-    StandIn,
 }
 
 #[derive(Default)]
@@ -57,25 +55,21 @@ pub struct Strip {
     /// On screen in this frame.
     pub active: bool,
     pub places: Vec<Place>,
-    pub large: Large,
     /// Something still moves or fades.
     pub moving: bool,
-    /// Where the large picture was drawn last.
-    pub body: Rect,
-    /// The row in the center, between two while moving.
+    /// Several files behind (a key held down): the large picture stays as it is till the
+    /// strip has nearly caught up.
+    pub behind: bool,
+    /// The row in the middle, between two while moving.
     pos: f32,
     last: Option<Instant>,
     folder: PathBuf,
-    /// The file the large picture is of, and since when the thumbnail has been growing.
-    shown: Option<PathBuf>,
-    grow: Option<Instant>,
 }
 
 impl Strip {
     /// Off the screen: next time it starts in place.
     pub fn leave(&mut self) {
-        let body = self.body;
-        *self = Strip { body, ..Default::default() };
+        *self = Strip::default();
     }
 
     /// Move towards row `target`; returns the row in the center now. `time`: how long a
@@ -95,113 +89,52 @@ impl Strip {
             _ => self.pos = to,
         }
         self.folder = folder.to_path_buf();
+        self.behind = (to - self.pos).abs() > 1.2;
         self.pos
     }
-
-    /// What the large picture does now that `path` has the focus. `thumb`: its thumbnail
-    /// is there; `sharp`: the large one is. Returns that, and how far the thumbnail has grown.
-    pub fn step(&mut self, path: &std::path::Path, thumb: bool, sharp: bool, to: usize, now: Instant, time: Duration) -> (Large, f32) {
-        if self.shown.is_none() {
-            // just opened: nothing to grow from
-            self.shown = Some(path.to_path_buf());
-        }
-        if self.shown.as_deref() != Some(path) {
-            self.grow = None;
-            // keys held down: only the strip runs along
-            if (to as f32 - self.pos).abs() > 0.35 {
-                return (Large::Keep, 0.0);
-            }
-            if thumb && !time.is_zero() {
-                self.grow = Some(now);
-            }
-            self.shown = Some(path.to_path_buf());
-        }
-        let k = self.grow.map_or(1.0, |g| now.saturating_duration_since(g).as_secs_f32() / time.as_secs_f32().max(1e-3));
-        if k < 1.0 {
-            return (Large::Keep, 1.0 - (1.0 - k).powi(3));
-        }
-        self.grow = None;
-        (if thumb && !sharp { Large::StandIn } else { Large::Sharp }, 1.0)
-    }
 }
 
-/// A box in pixels.
+/// The strip's measures in an area of the wide preview.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Px {
-    pub x: f32,
-    pub y: f32,
-    pub w: f32,
-    pub h: f32,
+pub struct Cells {
+    /// A cell's side.
+    pub side: u32,
+    /// The left edge, and the top of the middle one.
+    pub x: u32,
+    pub mid: u32,
+    /// Nothing shows above and below these.
+    pub top: u32,
+    pub bottom: u32,
 }
 
-impl Px {
-    pub fn of(r: Rect, font: (u16, u16)) -> Px {
-        Px { x: r.x as f32 * font.0 as f32, y: r.y as f32 * font.1 as f32, w: r.width as f32 * font.0 as f32, h: r.height as f32 * font.1 as f32 }
+impl Cells {
+    /// In `area` (text cells) with `font` pixels each: a tenth of the width or so, one
+    /// column left free on the left (what is selected is marked there).
+    pub fn of(area: Rect, font: (u16, u16)) -> Cells {
+        let (fw, fh) = (font.0 as u32, font.1 as u32);
+        let wide = (area.width as u32 / 5).clamp(14, 30) * fw;
+        let side = (wide * 2 / 5).min(SQUARE);
+        let (top, bottom) = (area.y as u32 * fh, area.bottom() as u32 * fh);
+        Cells { side, x: (area.x as u32 + 1) * fw, mid: top + (bottom - top).saturating_sub(side) / 2, top, bottom }
     }
 
-    pub fn lerp(self, to: Px, k: f32) -> Px {
-        let l = |a: f32, b: f32| a + (b - a) * k;
-        Px { x: l(self.x, to.x), y: l(self.y, to.y), w: l(self.w, to.w), h: l(self.h, to.h) }
+    /// Text columns it takes.
+    pub fn columns(&self, font: (u16, u16)) -> u16 {
+        1 + self.side.div_ceil(font.0.max(1) as u32) as u16
     }
 
-    /// The largest box of `px`'s shape in the middle of this one.
-    pub fn fit(self, px: (u32, u32)) -> Px {
-        let (w, h) = (px.0.max(1) as f32, px.1.max(1) as f32);
-        let k = (self.w / w).min(self.h / h);
-        let (w, h) = (w * k, h * k);
-        Px { x: self.x + (self.w - w) / 2.0, y: self.y + (self.h - h) / 2.0, w, h }
+    /// The top of the cell `d` rows from the middle (between two while moving).
+    pub fn y(&self, d: f32) -> i32 {
+        self.mid as i32 + (d * (self.side + GAP) as f32).round() as i32
     }
-}
 
-/// The box of the item `d` rows from the center (between two while moving), in the strip's
-/// `area`: full width in the center, two thirds of that from one row away on, about 3:2.
-/// Whole text rows of `row` pixels high, as the pictures are drawn, half a row between them.
-pub fn slot(area: Px, d: f32, row: f32) -> Px {
-    let (big, small) = (area.w, (area.w * 0.66).floor());
-    let high = |w: f32| (w * 2.0 / 3.0 / row).round().max(1.0) * row;
-    let (big_h, small_h, gap) = (high(big), high(small), row / 2.0);
-    let a = d.abs();
-    let near = 1.0 - a.min(1.0);
-    let (w, h) = (small + (big - small) * near, small_h + (big_h - small_h) * near);
-    let off = a.min(1.0) * ((big_h + small_h) / 2.0 + gap) + (a - 1.0).max(0.0) * (small_h + gap);
-    let cy = area.y + area.h / 2.0 + off * d.signum();
-    Px { x: area.x + (area.w - w) / 2.0, y: cy - h / 2.0, w, h }
-}
-
-/// `pic` of `px` pixels placed over `at`, cut off at the top and bottom of `within`; None
-/// when nothing of it is left. Whole cells in size, the position to the pixel.
-pub fn place(pic: Pic, p: u32, px: (u32, u32), at: Px, within: Px, font: (u16, u16), z: i32) -> Option<Place> {
-    let (fw, fh) = (font.0.max(1) as f32, font.1.max(1) as f32);
-    let (cols, rows) = ((at.w / fw).round().max(1.0), (at.h / fh).round().max(1.0));
-    let x = (at.x + (at.w - cols * fw) / 2.0).round().max(0.0);
-    let mut y = (at.y + (at.h - rows * fh) / 2.0).round();
-    let (mut from, mut to) = (0.0, rows);
-    // whole rows only: a gap of less than a row at the edge, but nothing stretched
-    if y < within.y {
-        from = ((within.y - y) / fh).ceil();
-        y += from * fh;
+    /// `pic`, `w` × `h` pixels, in the middle of the cell with its top at `y`, cut off at
+    /// the strip's ends; None when nothing of it is left.
+    pub fn place(&self, pic: Pic, p: u32, (w, h): (u32, u32), y: i32, z: i32) -> Option<Place> {
+        let y = y + (self.side.saturating_sub(h) / 2) as i32;
+        let (from, to) = (y.max(self.top as i32), (y + h as i32).min(self.bottom as i32));
+        (to > from).then(|| Place { pic, p, x: self.x + self.side.saturating_sub(w) / 2, y: from as u32, w, h: (to - from) as u32, cut: (from - y) as u32, z })
     }
-    let over = y + (to - from) * fh - (within.y + within.h);
-    if over > 0.0 {
-        to -= (over / fh).ceil();
-    }
-    if to <= from {
-        return None;
-    }
-    let crop = (from > 0.0 || to < rows).then(|| {
-        let h = px.1 as f32 / rows;
-        ((from * h) as u32, (((to - from) * h) as u32).max(1))
-    });
-    Some(Place { pic, p, x: x as u32, y: y as u32, cols: cols as u16, rows: (to - from) as u16, crop, z })
-}
-
-/// The size a picture of `full` pixels is drawn at in a preview of `room` pixels, as
-/// `preview::finish` makes it (`enlarge`: `preview_enlarge`).
-pub fn shown_size(full: (u32, u32), room: (u32, u32), enlarge: u32) -> (u32, u32) {
-    let (w, h) = (full.0.max(1) as f32, full.1.max(1) as f32);
-    let k = (room.0 as f32 / w).min(room.1 as f32 / h);
-    let k = if enlarge == 0 { k } else { k.min(enlarge as f32) };
-    (((w * k) as u32).max(1), ((h * k) as u32).max(1))
 }
 
 #[cfg(test)]
@@ -210,8 +143,6 @@ mod tests {
     use std::path::Path;
 
     const T: Duration = Duration::from_millis(150);
-    const AREA: Px = Px { x: 1000.0, y: 100.0, w: 240.0, h: 800.0 };
-    const FONT: (u16, u16) = (10, 20);
 
     #[test]
     fn slides_there_and_jumps_when_far() {
@@ -233,61 +164,38 @@ mod tests {
     }
 
     #[test]
-    fn the_large_picture_waits_grows_and_is_replaced() {
+    fn the_large_picture_waits_only_while_a_key_is_held() {
         let (mut s, f) = (Strip::default(), Path::new("/p"));
-        let (a, b, mut now) = (Path::new("/p/1"), Path::new("/p/2"), Instant::now());
+        let mut now = Instant::now();
         s.advance(f, 0, now, T);
-        assert_eq!(s.step(a, true, true, 0, now, T), (Large::Sharp, 1.0));
-        // the next one: first the strip moves
         now += Duration::from_millis(16);
         s.advance(f, 1, now, T);
-        assert_eq!(s.step(b, true, false, 1, now, T), (Large::Keep, 0.0));
-        while s.pos < 0.9 {
+        assert!(!s.behind, "one step: at once");
+        for i in 2..6 {
+            s.advance(f, i, now, T);
+        }
+        assert!(s.behind);
+        for _ in 0..20 {
             now += Duration::from_millis(16);
-            s.advance(f, 1, now, T);
-            assert_eq!(s.step(b, true, false, 1, now, T).0, Large::Keep);
+            s.advance(f, 5, now, T);
         }
-        now += Duration::from_millis(200);
-        s.advance(f, 1, now, T);
-        assert_eq!(s.step(b, true, false, 1, now, T), (Large::StandIn, 1.0), "until the sharp one comes");
-        assert_eq!(s.step(b, true, true, 1, now, T), (Large::Sharp, 1.0));
-        // without a thumbnail or transitions: as without the strip
-        now += Duration::from_millis(500);
-        s.advance(f, 0, now, Duration::ZERO);
-        assert_eq!(s.step(a, false, false, 0, now, Duration::ZERO), (Large::Sharp, 1.0));
+        assert!(!s.behind);
     }
 
     #[test]
-    fn slots_line_up_without_overlap() {
-        for shift in [0.0, 0.3, 0.7] {
-            let boxes: Vec<Px> = (-3..=3).map(|i| slot(AREA, i as f32 - shift, 20.0)).collect();
-            for w in boxes.windows(2) {
-                assert!((w[1].y - (w[0].y + w[0].h)) > 5.0, "{w:?}");
-            }
-        }
-        let c = slot(AREA, 0.0, 20.0);
-        assert_eq!((c.x, c.w, c.y + c.h / 2.0), (1000.0, 240.0, 500.0));
-    }
-
-    #[test]
-    fn cut_off_at_the_edge_by_whole_rows() {
-        let put = |y: f32| place(Pic::Tile(1), 1, (300, 200), Px { x: 1000.0, y, w: 150.0, h: 100.0 }, AREA, FONT, 1);
-        let p = put(200.0).unwrap();
-        assert_eq!((p.x, p.y, p.cols, p.rows, p.crop), (1000, 200, 15, 5, None));
-        // 30 px above the top: two of its five rows go
-        let p = put(70.0).unwrap();
-        assert_eq!((p.y, p.rows, p.crop), (110, 3, Some((80, 120))));
-        let p = put(850.0).unwrap();
-        assert_eq!((p.y, p.rows, p.crop), (850, 2, Some((0, 80))));
-        assert!(p.y + 2 * 20 <= 900);
-        assert!(put(-20.0).is_none() && put(900.0).is_none());
-    }
-
-    #[test]
-    fn sizes_as_the_preview_makes_them() {
-        assert_eq!(shown_size((6000, 4000), (900, 900), 4), (900, 600));
-        assert_eq!(shown_size((16, 16), (900, 900), 4), (64, 64));
-        assert_eq!(shown_size((16, 16), (900, 900), 0), (900, 900));
-        assert_eq!(shown_size((500, 500), (900, 900), 1), (500, 500));
+    fn square_cells_five_pixels_apart() {
+        let c = Cells::of(Rect::new(40, 1, 100, 40), (10, 20));
+        assert_eq!((c.side, c.x, c.mid), (80, 410, 380));
+        assert_eq!(c.columns((10, 20)), 9);
+        assert_eq!((c.y(0.0), c.y(1.0), c.y(-1.0)), (380, 465, 295));
+        // a wide picture in its cell: in the middle, its own size
+        let p = c.place(Pic::Cell, 1, (72, 48), c.y(1.0), 1).unwrap();
+        assert_eq!((p.x, p.y, p.w, p.h, p.cut), (414, 481, 72, 48, 0));
+        // cut off to the pixel at both ends
+        let p = c.place(Pic::Cell, 1, (80, 80), 0, 1).unwrap();
+        assert_eq!((p.y, p.h, p.cut), (20, 60, 20));
+        let p = c.place(Pic::Cell, 1, (80, 80), 790, 1).unwrap();
+        assert_eq!((p.y, p.h, p.cut), (790, 30, 0));
+        assert!(c.place(Pic::Cell, 1, (80, 80), -60, 1).is_none() && c.place(Pic::Cell, 1, (80, 80), 820, 1).is_none());
     }
 }

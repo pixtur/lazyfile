@@ -1,8 +1,8 @@
 # Plan: the picture strip (going through pictures in the wide preview)
 
 Goal: sorting pictures and clips should feel like Cover Flow without the 3D: wide preview,
-a column of thumbnails on the right edge, the current one enlarged in its center, short
-transitions. Decided with the user on 2026-12-24.
+a column of thumbnails beside it, sliding, the current one highlighted in the middle.
+Decided with the user on 2026-12-24, reworked after trying it on 2026-12-29.
 
 ## What the terminal can do
 
@@ -28,9 +28,11 @@ A new 24 MP JPEG takes about 230 ms: decode 77, shrink 84, fit 16, PNG 3, send 5
 | Topic | Decision | Why |
 |---|---|---|
 | Keys | `↑↓` change the file, `Shift+↑↓` move within it (scroll, pages, seek), for every kind of file; `:compare` likewise | One rule. With exceptions by kind, `↓` through a mixed folder gets stuck at a PDF or a text |
-| Where | The strip on the right edge, the names stay on the left; on a narrow terminal the strip goes first | Left is "where" |
+| Where | The strip left of the preview, beside the names (at first: the right edge) | User, 2026-12-29. Left is "where" |
+| Cells | Squares of one size, about 60 % of what the enlarged one was, 5 px apart; the current one's background highlighted, fixed in the middle | User, 2026-12-29. Pictures are made at their exact size and placed without `c=` `r=`: scaling to whole text cells would distort them at this size |
+| `Space` | Selects and goes on, still reading, for every kind of file (it scrolled a page before) | User, 2026-12-29. As in the list; `PgDn` scrolls |
 | Encoding | JPEG for opaque pictures whose PNG is over 256 KB, only in Konsole | Flat pictures and text are small as PNG, and stay exact |
-| Focus transition | The thumbnail grows out of the strip into the preview at once; the sharp picture fades in over it | Hides the decoding |
+| Focus transition | None: the large picture is replaced at once. (Built first as the thumbnail growing out of the strip, dropped after trying it, 2026-12-29) | Only the strip's scrolling is worth moving |
 | Holding `↓` | Only the strip slides; the large picture follows when the keys rest | Transitions must not queue up |
 | Reading transition | An empty placeholder, the thumbnail fading in once read | |
 | Fading | Tiles in the background's color, half transparent in a few steps, placed over the thumbnail | Sent once; no picture is sent again for a fade |
@@ -45,9 +47,8 @@ A new 24 MP JPEG takes about 230 ms: decode 77, shrink 84, fit 16, PNG 3, send 5
 - [x] 3. Thumbnail workers and their cache (`thumbs.rs`); the strip (`strip.rs`: where
       things are, `ui/strip_view.rs`: drawing). `kitty.rs` holds many pictures and places
       them by id (`Pictures`).
-- [x] 4. Transitions, with the setting that turns the others off. The thumbnail grows into
-      the preview and is replaced by the sharp picture there, without a cross-fade (it would
-      mean sending the large picture several times). Off-screen: 60 fps for a step, 40 to 60
+- [x] 4. Transitions, with the setting that turns the others off. The strip slides,
+      thumbnails fade in once read. Off-screen: 60 fps for a step, 40 to 60
       with the key held.
 - [ ] 4b. The strip in searches and collections shown as one.
 - [ ] 5. Selecting, trashing and moving while reading: the preview stays, the next picture
@@ -56,7 +57,5 @@ A new 24 MP JPEG takes about 230 ms: decode 77, shrink 84, fit 16, PNG 3, send 5
 
 ## Open questions
 
-- Does growing in steps of whole cells look smooth enough within 150–200 ms? If not:
-  thumbnails with a transparent margin, and the source rect (`x y w h`) for sizes between.
 - Terminals with kitty's placeholders (kitty, Ghostty): the strip through direct placement
   too? Sixel, iTerm2 and half blocks: a strip that stands still, or none.

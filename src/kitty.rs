@@ -9,7 +9,7 @@ use std::io::Write;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-use crate::strip::{Pic, Place, TILES};
+use crate::strip::{Pic, Place, FADES, SQUARE};
 
 /// Two image ids, used in turn: the next picture is sent and placed before the one on
 /// screen is deleted, so stepping through pictures never shows an empty panel between.
@@ -57,8 +57,8 @@ fn transmit(out: &mut impl Write, keys: &str, data: &[u8]) -> std::io::Result<()
     Ok(())
 }
 
-/// The ids of the strip's tiles and thumbnails (by their numbers) start here.
-const TILE_ID: u32 = 7400;
+/// The ids of the strip's plain squares and thumbnails (by their numbers) start here.
+const SQUARE_ID: u32 = 7400;
 const THUMB_ID: u32 = 8000;
 /// Thumbnails the terminal keeps at most.
 const KEPT: usize = 80;
@@ -66,8 +66,8 @@ const KEPT: usize = 80;
 /// stays smooth.
 const SENT_AT_ONCE: usize = 3;
 
-/// Where a picture is: column, row, pixels into that cell, columns, rows, crop, z.
-type At = (u32, u32, u32, u32, u16, u16, Option<(u32, u32)>, i32);
+/// Where a picture is: column, row, pixels into that cell, width, height, cut off, z.
+type At = (u32, u32, u32, u32, u32, u32, u32, i32);
 
 /// Many small pictures: each sent once, then only placed (which costs next to nothing).
 #[derive(Default)]
@@ -98,7 +98,9 @@ impl Pictures {
         for p in places {
             let id = match &p.pic {
                 Pic::Thumb(t) => THUMB_ID + t.n,
-                Pic::Tile(step) => TILE_ID + *step as u32,
+                Pic::Cell => SQUARE_ID,
+                Pic::Active => SQUARE_ID + 1,
+                Pic::Fade(step) => SQUARE_ID + 1 + *step as u32,
             };
             if !self.sent.contains_key(&id) {
                 match &p.pic {
@@ -110,21 +112,18 @@ impl Pictures {
                         new += 1;
                         transmit(out, &format!("a=t,f=100,t=d,q=2,i={id}"), &t.data)?;
                     }
-                    Pic::Tile(step) => transmit(out, &format!("a=t,f=100,t=d,q=2,i={id}"), &tile(*step))?,
+                    plain => transmit(out, &format!("a=t,f=100,t=d,q=2,i={id}"), &square(plain))?,
                 }
             }
             self.sent.insert(id, self.frame);
             keep.push((id, p.p));
             let (fw, fh) = (font.0.max(1) as u32, font.1.max(1) as u32);
-            let at: At = (p.x / fw, p.y / fh, p.x % fw, p.y % fh, p.cols, p.rows, p.crop, p.z);
+            let at: At = (p.x / fw, p.y / fh, p.x % fw, p.y % fh, p.w, p.h, p.cut, p.z);
             if self.placed.get(&(id, p.p)) == Some(&at) {
                 continue;
             }
-            write!(out, "\x1b[{};{}H\x1b_Ga=p,q=2,C=1,i={id},p={},c={},r={},X={},Y={},z={}", at.1 + 1, at.0 + 1, p.p, at.4, at.5, at.2, at.3, at.7)?;
-            if let (Some((y, h)), Pic::Thumb(t)) = (p.crop, &p.pic) {
-                write!(out, ",x=0,y={y},w={},h={h}", t.px.0)?;
-            }
-            write!(out, "\x1b\\")?;
+            // (no c= and r=: at its own size, not scaled to whole cells)
+            write!(out, "\x1b[{};{}H\x1b_Ga=p,q=2,C=1,i={id},p={},x=0,y={},w={},h={},X={},Y={},z={}\x1b\\", at.1 + 1, at.0 + 1, p.p, at.6, at.4, at.5, at.2, at.3, at.7)?;
             self.placed.insert((id, p.p), at);
         }
         let gone: Vec<(u32, u32)> = self.placed.keys().filter(|k| !keep.contains(k)).copied().collect();
@@ -133,7 +132,7 @@ impl Pictures {
             write!(out, "\x1b_Ga=d,d=i,i={id},p={p},q=2\x1b\\")?;
             self.placed.remove(&(id, p));
         }
-        if self.sent.len() > KEPT + TILES as usize {
+        if self.sent.len() > KEPT + FADES as usize + 2 {
             let mut old: Vec<(u64, u32)> = self.sent.iter().filter(|(_, f)| **f != self.frame).map(|(id, f)| (*f, *id)).collect();
             old.sort();
             old.truncate(self.sent.len() - KEPT);
@@ -159,11 +158,15 @@ impl Pictures {
     }
 }
 
-/// A tile in the placeholder's color, more solid with each step.
-fn tile(step: u8) -> Vec<u8> {
-    let ratatui::style::Color::Rgb(r, g, b) = crate::theme::SURFACE0 else { return Vec::new() };
-    let a = (step as u32 * 255 / (TILES as u32 + 1)) as u8;
-    let img = image::DynamicImage::from(image::RgbaImage::from_pixel(8, 8, image::Rgba([r, g, b, a])));
+/// A plain square: a cell's background, the focused one's, or the first more or less clear.
+fn square(pic: &Pic) -> Vec<u8> {
+    let (color, a) = match pic {
+        Pic::Active => (crate::theme::blend(crate::theme::LAVENDER, crate::theme::BASE, 0.55), 255),
+        Pic::Fade(step) => (crate::theme::SURFACE0, (*step as u32 * 255 / (FADES as u32 + 1)) as u8),
+        _ => (crate::theme::SURFACE0, 255),
+    };
+    let ratatui::style::Color::Rgb(r, g, b) = color else { return Vec::new() };
+    let img = image::DynamicImage::from(image::RgbaImage::from_pixel(SQUARE, SQUARE, image::Rgba([r, g, b, a])));
     crate::preview::encode(&img, crate::preview::Encode::Png, 0).unwrap_or_default()
 }
 
@@ -217,8 +220,8 @@ mod tests {
 
     #[test]
     fn strip_pictures_are_sent_once_and_then_only_moved() {
-        let thumb = |b: &[u8]| Pic::Thumb(std::sync::Arc::new(crate::thumbs::Thumb::new(b.to_vec(), (60, 40), (600, 400))));
-        let at = |pic: &Pic, y| Place { pic: pic.clone(), p: 1, x: 105, y, cols: 6, rows: 2, crop: None, z: 1 };
+        let thumb = |b: &[u8]| Pic::Thumb(std::sync::Arc::new(crate::thumbs::Thumb::new(b.to_vec(), (60, 40))));
+        let at = |pic: &Pic, y| Place { pic: pic.clone(), p: 1, x: 105, y, w: 60, h: 40, cut: 0, z: 1 };
         let pics: Vec<Pic> = (0..5).map(|i| thumb(&[i; 30])).collect();
         let (mut s, mut out) = (Pictures::default(), Vec::new());
         let mut run = |s: &mut Pictures, places: &[Place]| {

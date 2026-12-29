@@ -346,10 +346,7 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
                 app.hits.preview = body;
                 false
             } => {}
-            ImageMode::Direct if p.encoded.is_some() => {
-                app.image_slot = Some((e.path.clone(), body));
-                app.strip.body = body;
-            }
+            ImageMode::Direct if p.encoded.is_some() => app.image_slot = Some((e.path.clone(), body)),
             ImageMode::Protocol if app.images.iter().any(|(q, _)| *q == e.path) => {
                 if let Some(proto) = app.image_for(&e.path) {
                     f.render_stateful_widget(ratatui_image::StatefulImage::default(), body, proto);

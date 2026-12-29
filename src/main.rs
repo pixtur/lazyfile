@@ -329,12 +329,9 @@ fn draw_frame(terminal: &mut DefaultTerminal, app: &mut App, direct: &mut kitty:
         };
         // the next preview still on its way: the picture shown stays until it's there
         // (taking it away first would leave the panel empty for a moment)
-        // (with the strip: not while it moves, nor under the thumbnail growing into its place)
-        match app.strip.large {
-            strip::Large::Keep if app.strip.active => {}
-            strip::Large::StandIn if app.strip.active => direct.sync(&mut std::io::stdout(), None, font)?,
-            _ if want.is_some() || !app.preview_waiting => direct.sync(&mut std::io::stdout(), want, font)?,
-            _ => {}
+        // (nor while the strip runs along under a held key: sending large pictures would slow it)
+        if !app.strip.behind && (want.is_some() || !app.preview_waiting) {
+            direct.sync(&mut std::io::stdout(), want, font)?;
         }
         let size = terminal.size()?;
         if !direct.strip.sync(&mut std::io::stdout(), &app.strip.places, font, (size.width, size.height))? {

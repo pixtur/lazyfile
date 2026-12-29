@@ -61,7 +61,8 @@ are built in (not JPEG-LS), so going through a series is as quick as through pho
 | Key | |
 |---|---|
 | `↑` `↓` (vim: `k` `j`) | the previous / next file, still reading, whatever kind it is |
-| `Shift+↑` `Shift+↓` (vim: `K` `J`) `PgUp` `PgDn` `Space` `Home` `End` | move within the file: scroll (PDF: pages; video: positions) |
+| `Shift+↑` `Shift+↓` (vim: `K` `J`) `PgUp` `PgDn` `Home` `End` | move within the file: scroll (PDF: pages; video: positions) |
+| `Space` `Insert` | select it (or not) and go on to the next file |
 | `ctrl-d` `ctrl-u` | half a page (vim) |
 | `Alt+Z` (vim: `w`) | wrap long lines or not |
 | `/` | find in the text as you type, from the top line shown; `↓` `↑` next / previous, `Enter` done, then `n` `N` (`F3` `Shift+F3`) step, `Esc` closes; each match is a tick in the scrollbar |
@@ -74,13 +75,13 @@ Any other key leaves reading and does what it does in the list.
 ### The picture strip
 
 While you read a picture, a video or a PDF, the files around it show as thumbnails in a
-column on the right, in the list's order, the current one bigger in its center. Files
-without a picture are a card with their name; a yellow bar marks what is selected. `↑` `↓`
-slide the strip, and the new picture grows out of it into the preview. Hold the key and
-only the strip runs along; the large picture follows when you stop.
+column of square cells left of the preview, in the list's order, the current one
+highlighted in the middle. Files without a picture are a card with their name; a yellow bar
+marks what is selected. `↑` `↓` slide the strip. Hold the key and only the strip runs
+along; the large picture follows when you stop.
 
 - It needs a terminal where lazyfile places pictures itself: Konsole, or another with kitty
-  graphics and `image_protocol = "kitty-direct"` (not tried yet). It shows from about 115
+  graphics and `image_protocol = "kitty-direct"` (not tried yet). It shows from 100
   columns on, in a folder's list, not in a search or an archive.
 - Thumbnails are read in the background, the nearest first: 10 files back and 20 ahead (on
   a phone or a network drive only the next few). They are kept in

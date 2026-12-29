@@ -1,63 +1,58 @@
 //! The picture strip beside the wide preview (`src/strip.rs` says where things are).
 use super::*;
-use crate::strip::{self, Large, Pic, Px};
+use crate::strip::{self, Cells, Pic};
 use crate::thumbs::{self, Want};
 
-/// Columns between the preview and the strip.
-const GAP: u16 = 2;
+/// Columns between the strip and the preview.
+const SPACE: u16 = 2;
 
 /// Cuts the strip off the wide preview's `area` and draws it while a picture, video or PDF
 /// is read in a list; returns what is left for the file.
 pub(super) fn draw_strip(f: &mut Frame, area: Rect, app: &mut App) -> Rect {
     let font = app.picker.as_ref().map(|p| (p.font_size().width.max(1), p.font_size().height.max(1)));
-    let on = app.cfg.picture_strip && app.reading && app.image_mode == ImageMode::Direct && matches!(app.mode, Mode::Normal) && app.archive.is_none() && area.width >= 70 && area.height >= 10;
-    let focused = app.focused().filter(|e| thumbs::has_picture(e.kind)).cloned();
-    let (Some(font), Some(e), true) = (font, focused, on) else {
+    let on = app.cfg.picture_strip && app.reading && app.image_mode == ImageMode::Direct && matches!(app.mode, Mode::Normal) && app.archive.is_none() && area.width >= 60 && area.height >= 10;
+    let shows = app.focused().is_some_and(|e| thumbs::has_picture(e.kind));
+    let (Some(font), true, true) = (font, shows, on) else {
         app.strip.leave();
         return area;
     };
-    let width = (area.width / 5).clamp(14, 30);
-    let left = Rect { width: area.width - width - GAP, ..area };
-    // the first column marks what is selected
-    let col = Rect { x: area.right() - width, width, ..area };
-    let inner = Rect { x: col.x + 1, width: width - 1, ..col };
+    let cells = Cells::of(area, font);
+    let width = cells.columns(font);
+    let left = Rect { x: area.x + width + SPACE, width: area.width - width - SPACE, ..area };
+    let room = cells.side.saturating_sub(2 * strip::INSET).max(1);
 
     let (now, time) = (std::time::Instant::now(), app.cfg.layout_transition());
     let cursor = app.cursor;
     let folder = app.cwd.clone();
     let pos = app.strip.advance(&folder, cursor, now, time);
-    let within = Px::of(inner, font);
-    let row = font.1 as f32;
-    let mut places = Vec::new();
+    let square = (cells.side, cells.side);
+    // the highlight stays in the middle, the cells slide through it
+    let mut places: Vec<_> = cells.place(Pic::Active, 1, square, cells.y(0.0), 1).into_iter().collect();
     let mut fading = false;
-    let first = (pos.floor() as usize).saturating_sub(30);
-    for r in first..first + 62 {
+    let around = (area.height as u32 * font.1 as u32 / (cells.side + strip::GAP) / 2 + 2) as usize;
+    let first = (pos.floor() as usize).saturating_sub(around);
+    for r in first..first + 2 * around + 2 {
         let Some(item) = app.row(r) else { break };
-        let slot = strip::slot(within, r as f32 - pos, row);
-        if slot.y + slot.h <= within.y || slot.y >= within.y + within.h {
+        let y = cells.y(r as f32 - pos);
+        let bottom = y + cells.side as i32;
+        if bottom <= cells.top as i32 || y >= cells.bottom as i32 {
             continue;
         }
-        // in cells, for what is drawn as text
-        // (within the box: a card doesn't touch the next)
-        let cell = |v: f32, size: u16| (v / size as f32).round().max(0.0) as u16;
-        let (y0, y1) = (((slot.y / row).ceil().max(0.0) as u16).max(inner.y), (((slot.y + slot.h) / row).floor().max(0.0) as u16).min(inner.bottom()));
-        let card = Rect { x: cell(slot.x, font.0), y: y0, width: cell(slot.w, font.0), height: y1.saturating_sub(y0) }.intersection(inner);
-        if card.height == 0 {
-            continue;
+        // what is drawn as text: the whole rows inside the cell
+        let (fh, top) = (font.1 as i32, y.max(cells.top as i32));
+        let (y0, y1) = ((top + fh - 1) / fh, bottom.min(cells.bottom as i32) / fh);
+        let card = Rect { x: area.x + 1, y: y0 as u16, width: width - 1, height: (y1 - y0).max(0) as u16 };
+        if app.selection.contains(&item.path) && card.height > 0 {
+            f.render_widget(Paragraph::new(vec![Line::styled("▌", fg(YELLOW)); card.height as usize]), Rect { x: area.x, width: 1, ..card });
         }
-        if app.selection.contains(&item.path) {
-            f.render_widget(Paragraph::new(vec![Line::styled("▌", fg(YELLOW)); card.height as usize]), Rect { x: col.x, width: 1, ..card });
-        }
-        let known = app.thumbs.get(&(item.path.clone(), item.modified));
-        if let Some((Some(t), came)) = known {
-            let at = slot.fit(t.px);
-            // (its number tells the tiles over different pictures apart)
-            places.extend(strip::place(Pic::Thumb(t.clone()), 1, t.px, at, within, font, 1));
+        if let Some((Some(t), came)) = app.thumbs.get(&(item.path.clone(), item.modified, room)) {
+            places.extend(cells.place(Pic::Cell, r as u32 + 1, square, y, 0));
+            places.extend(cells.place(Pic::Thumb(t.clone()), 1, t.px, y, 2));
             let k = if time.is_zero() { 1.0 } else { now.saturating_duration_since(*came).as_secs_f32() / time.as_secs_f32() };
             if k < 1.0 {
                 fading = true;
-                let step = ((1.0 - k) * strip::TILES as f32).ceil().clamp(1.0, strip::TILES as f32) as u8;
-                places.extend(strip::place(Pic::Tile(step), t.n + 1, (8, 8), at, within, font, 2));
+                let step = ((1.0 - k) * strip::FADES as f32).ceil().clamp(1.0, strip::FADES as f32) as u8;
+                places.extend(cells.place(Pic::Fade(step), r as u32 + 1, t.px, y, 3));
             }
             continue;
         }
@@ -65,37 +60,22 @@ pub(super) fn draw_strip(f: &mut Frame, area: Rect, app: &mut App) -> Rect {
         f.render_widget(Block::default().style(Style::default().bg(SURFACE0)), card);
         let color = crate::theme::file_color(&item.name, item.kind);
         let mut lines = vec![Line::styled(file_icon(&item.name, item.kind).to_string(), fg(color)).centered()];
-        if card.height > 1 && card.width > 4 {
-            lines.push(Line::styled(trunc_middle(&item.name, card.width as usize - 2), fg(SUBTEXT)).centered());
+        if card.height > 1 {
+            lines.push(Line::styled(trunc_middle(&item.name, card.width as usize), fg(SUBTEXT)).centered());
         }
-        let top = (card.height as usize).saturating_sub(lines.len()) as u16 / 2;
-        f.render_widget(Paragraph::new(lines), Rect { y: card.y + top, height: card.height - top, ..card });
+        let above = (card.height as usize).saturating_sub(lines.len()) as u16 / 2;
+        f.render_widget(Paragraph::new(lines), Rect { y: card.y + above, height: card.height - above, ..card });
     }
-
-    // the large picture: the thumbnail grows out of the strip into its place
-    let thumb = app.thumbs.get(&(e.path.clone(), e.modified)).and_then(|t| t.0.clone());
-    let sharp = app.preview.as_ref().is_some_and(|p| p.path == e.path && p.encoded.is_some());
-    let (large, k) = app.strip.step(&e.path, thumb.is_some(), sharp, cursor, now, time);
-    if let Some(t) = thumb.filter(|_| k > 0.0 && large != Large::Sharp) {
-        let body = if app.strip.body.width > 0 { app.strip.body.intersection(left) } else { left };
-        let room = (body.width as u32 * font.0 as u32, body.height as u32 * font.1 as u32);
-        let size = strip::shown_size(t.full, room, app.cfg.preview_enlarge);
-        let (cols, rows) = crate::kitty::fit(size, body, font);
-        let to = Px::of(Rect { width: cols, height: rows, ..body }, font);
-        let at = strip::slot(within, 0.0, row).fit(t.px).lerp(to, k);
-        places.extend(strip::place(Pic::Thumb(t.clone()), 2, t.px, at, Px::of(area, font), font, 3));
-    }
-    app.strip.large = large;
     app.strip.places = places;
     app.strip.active = true;
-    ask(app);
+    ask(app, room);
     // (also while thumbnails are on their way: they fade in the moment they come)
-    app.strip.moving = pos != cursor as f32 || large == Large::Keep || fading || app.thumbs.pending();
+    app.strip.moving = pos != cursor as f32 || fading || app.thumbs.pending();
     left
 }
 
 /// Ask for the thumbnails around the focus, the nearest first.
-fn ask(app: &mut App) {
+fn ask(app: &mut App, side: u32) {
     // a phone or a network drive answers slowly: only the next ones
     let slow = app.strip_slow();
     let (before, after) = if slow { (1, 3) } else { (strip::BEFORE, strip::AFTER) };
@@ -107,7 +87,7 @@ fn ask(app: &mut App) {
         let prev = if d > 0 && d <= before { app.cursor.checked_sub(d) } else { None };
         for e in [next, prev].into_iter().flatten().filter_map(|r| app.row(r)) {
             if thumbs::has_picture(e.kind) && !e.is_dir && !e.broken {
-                wants.push(Want { path: e.path.clone(), modified: e.modified, size: e.size, kind: e.kind, encode, keep });
+                wants.push(Want { path: e.path.clone(), modified: e.modified, size: e.size, kind: e.kind, encode, side, keep });
             }
         }
     }

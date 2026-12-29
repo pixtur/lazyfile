@@ -10,7 +10,7 @@ use std::time::{Instant, SystemTime};
 use crate::preview::Encode;
 use crate::theme::Kind;
 
-/// Long side of a thumbnail in pixels: enough to stand in for the large picture for a moment.
+/// Long side in pixels of what the cache keeps: any window's strip is made from that.
 const SIDE: u32 = 480;
 /// Decoding a photo takes up to 100 MB: only so many at a time.
 const WORKERS: usize = 4;
@@ -19,23 +19,22 @@ const MAX: usize = 300;
 /// The cache folder may grow to this size; then the oldest go until it's at three quarters.
 const CACHE_MAX: u64 = 200 * 1024 * 1024;
 
-/// A file as it was when its thumbnail was made.
-pub type Key = (PathBuf, Option<SystemTime>);
+/// A file as it was when its thumbnail was made, and the thumbnail's longest side.
+pub type Key = (PathBuf, Option<SystemTime>, u32);
 
 pub struct Thumb {
     /// Its number, never used twice: what the terminal knows it by.
     pub n: u32,
     /// Encoded for the terminal.
     pub data: Vec<u8>,
-    /// Its size in pixels, and the whole picture's.
+    /// Its size in pixels.
     pub px: (u32, u32),
-    pub full: (u32, u32),
 }
 
 impl Thumb {
-    pub fn new(data: Vec<u8>, px: (u32, u32), full: (u32, u32)) -> Thumb {
+    pub fn new(data: Vec<u8>, px: (u32, u32)) -> Thumb {
         static N: AtomicU32 = AtomicU32::new(0);
-        Thumb { n: N.fetch_add(1, Ordering::Relaxed), data, px, full }
+        Thumb { n: N.fetch_add(1, Ordering::Relaxed), data, px }
     }
 }
 
@@ -46,8 +45,16 @@ pub struct Want {
     pub size: u64,
     pub kind: Kind,
     pub encode: Encode,
+    /// Its longest side in pixels.
+    pub side: u32,
     /// May be kept in the cache folder (not what is on a stick or a phone).
     pub keep: bool,
+}
+
+impl Want {
+    fn key(&self) -> Key {
+        (self.path.clone(), self.modified, self.side)
+    }
 }
 
 /// Whether files of this kind have a picture to show in the strip.
@@ -81,7 +88,7 @@ impl Thumbs {
 
     /// Some asked for aren't there yet.
     pub fn pending(&self) -> bool {
-        self.asked.iter().any(|w| !self.done.contains_key(&(w.path.clone(), w.modified)))
+        self.asked.iter().any(|w| !self.done.contains_key(&w.key()))
     }
 
     pub fn arrived(&mut self, key: Key, t: Option<Thumb>) {
@@ -97,13 +104,13 @@ impl Thumbs {
 
     /// Make these next, in this order, instead of what was still waiting.
     pub fn ask(&mut self, wants: Vec<Want>, out: impl Fn(Key, Option<Thumb>) + Send + Clone + 'static) {
-        let wants: Vec<Want> = wants.into_iter().filter(|w| !self.done.contains_key(&(w.path.clone(), w.modified))).collect();
+        let wants: Vec<Want> = wants.into_iter().filter(|w| !self.done.contains_key(&w.key())).collect();
         if wants == self.asked {
             return;
         }
         let (m, cv) = &*self.queue;
         if let Ok(mut q) = m.lock() {
-            q.waiting = wants.iter().filter(|w| !q.working.contains(&(w.path.clone(), w.modified))).cloned().collect();
+            q.waiting = wants.iter().filter(|w| !q.working.contains(&w.key())).cloned().collect();
         }
         cv.notify_all();
         self.asked = wants;
@@ -129,7 +136,7 @@ fn work(queue: &(Mutex<Queue>, Condvar), cache: Option<&Path>, out: impl Fn(Key,
             let Ok(mut q) = m.lock() else { return };
             loop {
                 if let Some(w) = q.waiting.pop_front() {
-                    q.working.insert((w.path.clone(), w.modified));
+                    q.working.insert(w.key());
                     break w;
                 }
                 q = match cv.wait(q) {
@@ -138,7 +145,7 @@ fn work(queue: &(Mutex<Queue>, Condvar), cache: Option<&Path>, out: impl Fn(Key,
                 };
             }
         };
-        let key = (w.path.clone(), w.modified);
+        let key = w.key();
         // (a bug that panics on one file doesn't take the worker down)
         let t = std::panic::catch_unwind(|| make(&w, cache)).unwrap_or(None);
         out(key.clone(), t);
@@ -150,37 +157,33 @@ fn work(queue: &(Mutex<Queue>, Condvar), cache: Option<&Path>, out: impl Fn(Key,
 
 fn make(w: &Want, cache: Option<&Path>) -> Option<Thumb> {
     let file = cache.filter(|_| w.keep).map(|d| cache_file(d, w));
-    if let Some(t) = file.as_ref().and_then(|f| std::fs::read(f).ok()).and_then(|b| from_bytes(&b)) {
-        return Some(t);
-    }
-    let (img, full) = crate::preview::picture(&w.path, w.kind)?;
-    let img = if img.width().max(img.height()) > SIDE { img.thumbnail(SIDE, SIDE) } else { img };
+    let kept = file.as_ref().and_then(|f| std::fs::read(f).ok()).and_then(|b| image::load_from_memory(&b).ok());
+    let img = match kept {
+        Some(img) => img,
+        None => {
+            let img = crate::preview::picture(&w.path, w.kind)?;
+            let img = if img.width().max(img.height()) > SIDE { img.thumbnail(SIDE, SIDE) } else { img };
+            if let Some(f) = file {
+                // (what is transparent stays so)
+                crate::preview::encode(&img, Encode::PngOrJpeg, 0).into_iter().for_each(|b| save(&f, &b));
+            }
+            img
+        }
+    };
+    let img = if img.width().max(img.height()) > w.side { img.resize(w.side, w.side, image::imageops::FilterType::Triangle) } else { img };
     let px = (img.width(), img.height());
-    let t = Thumb::new(crate::preview::encode(&img, w.encode, 0)?, px, full);
-    if let Some(f) = file {
-        save(&f, &t);
-    }
-    Some(t)
+    Some(Thumb::new(crate::preview::encode(&img, w.encode, 0)?, px))
 }
 
 const EXT: &str = "thumb";
 
 fn cache_file(dir: &Path, w: &Want) -> PathBuf {
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    (&w.path, w.modified, w.size, w.encode == Encode::PngOrJpeg, SIDE).hash(&mut h);
+    (&w.path, w.modified, w.size, SIDE).hash(&mut h);
     dir.join(format!("{:016x}.{EXT}", h.finish()))
 }
 
-/// In the cache: the four sizes, then the picture.
-fn from_bytes(b: &[u8]) -> Option<Thumb> {
-    let n = |i: usize| b.get(i * 4..i * 4 + 4).map(|x| u32::from_le_bytes([x[0], x[1], x[2], x[3]]));
-    let (px, full) = ((n(0)?, n(1)?), (n(2)?, n(3)?));
-    let data = b.get(16..)?;
-    let whole = data.starts_with(b"\x89PNG") || data.starts_with(&[0xff, 0xd8]);
-    (whole && px.0 > 0 && px.1 > 0).then(|| Thumb::new(data.to_vec(), px, full))
-}
-
-fn save(f: &Path, t: &Thumb) {
+fn save(f: &Path, picture: &[u8]) {
     let Some(dir) = f.parent() else { return };
     if std::fs::create_dir_all(dir).is_err() {
         return;
@@ -191,14 +194,9 @@ fn save(f: &Path, t: &Thumb) {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
     }
-    let mut b = Vec::with_capacity(16 + t.data.len());
-    for n in [t.px.0, t.px.1, t.full.0, t.full.1] {
-        b.extend(n.to_le_bytes());
-    }
-    b.extend(&t.data);
     // under another name first: one cut off never passes for a picture
-    let part = f.with_extension(format!("{}-{}.part", std::process::id(), t.n));
-    if std::fs::write(&part, b).is_err() || std::fs::rename(&part, f).is_err() {
+    let part = f.with_extension(format!("{}-{:?}.part", std::process::id(), std::thread::current().id()));
+    if std::fs::write(&part, picture).is_err() || std::fs::rename(&part, f).is_err() {
         let _ = std::fs::remove_file(&part);
     }
 }
@@ -236,7 +234,7 @@ mod tests {
     use super::*;
 
     fn want(p: &Path, keep: bool) -> Want {
-        Want { path: p.to_path_buf(), modified: None, size: 1, kind: Kind::Image, encode: Encode::PngOrJpeg, keep }
+        Want { path: p.to_path_buf(), modified: None, size: 1, kind: Kind::Image, encode: Encode::PngOrJpeg, side: 96, keep }
     }
 
     #[test]
@@ -248,14 +246,19 @@ mod tests {
         assert!(make(&want(&f, false), Some(&cache)).is_some());
         assert!(!cache.exists());
         let t = make(&want(&f, true), Some(&cache)).unwrap();
-        assert_eq!((t.px, t.full), ((480, 240), (960, 480)));
+        assert_eq!(t.px, (96, 48));
         std::fs::write(&f, "no picture any more").unwrap();
         let again = make(&want(&f, true), Some(&cache)).unwrap();
-        assert_eq!((again.px, again.full, &again.data), (t.px, t.full, &t.data), "from the cache");
+        assert_eq!((again.px, &again.data), (t.px, &t.data), "from the cache");
         assert_ne!(again.n, t.n);
         assert!(make(&want(&f, false), Some(&cache)).is_none());
-        // cut off: not taken for a picture
-        assert!(from_bytes(&[1, 0, 0]).is_none() && from_bytes(&[1; 20]).is_none());
+        // another window, another size: from the cache too
+        assert_eq!(make(&Want { side: 200, ..want(&f, true) }, Some(&cache)).unwrap().px, (200, 100));
+        // a broken one there: not taken for a picture
+        for e in std::fs::read_dir(&cache).unwrap() {
+            std::fs::write(e.unwrap().path(), [1; 20]).unwrap();
+        }
+        assert!(make(&want(&f, true), Some(&cache)).is_none());
     }
 
     #[test]
@@ -291,8 +294,8 @@ mod tests {
             let (k, got) = rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
             t.arrived(k, got);
         }
-        assert!(t.get(&(f.clone(), None)).is_some_and(|x| x.0.is_some()));
-        assert!(t.get(&(no.clone(), None)).is_some_and(|x| x.0.is_none()), "known to have none");
+        assert!(t.get(&(f.clone(), None, 96)).is_some_and(|x| x.0.is_some()));
+        assert!(t.get(&(no.clone(), None, 96)).is_some_and(|x| x.0.is_none()), "known to have none");
         t.ask(vec![want(&f, false), want(&no, false)], out);
         assert!(t.queue.0.lock().unwrap().waiting.is_empty());
     }

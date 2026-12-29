@@ -3466,6 +3466,9 @@ fn right_reads_in_the_search_too() {
     app.on_key(key(KeyCode::Down));
     let Mode::Search(s) = &app.mode else { panic!("still searching") };
     assert_eq!(s.cursor, 1, "↓: the next hit");
+    let second = s.focused().unwrap();
+    app.on_key(ch(' '));
+    assert!(app.reading && app.selection.contains(&second), "Space selects, still reading");
     assert!(app.reading);
     app.on_key(key(KeyCode::Left));
     assert!(!app.reading);
@@ -6646,20 +6649,28 @@ fn the_strip_shows_the_pictures_around_the_one_being_read() {
     assert!(!app.strip.active, "only in the wide preview");
     app.on_key(key(KeyCode::Right));
     let before = draw(&mut app);
-    assert!(app.strip.active && before.matches("photo-003.png").count() == 2, "in the list, and a card until it's read");
+    assert!(app.strip.active && app.strip.places.len() == 1 && before.contains('…'), "the highlight; cards (their names shortened) until the pictures are read");
     let t = Instant::now();
-    while app.strip.places.len() < 5 && t.elapsed() < Duration::from_secs(10) {
+    let count = |app: &App| app.strip.places.iter().filter(|p| matches!(p.pic, crate::strip::Pic::Thumb(_))).count();
+    while count(&app) < 5 && t.elapsed() < Duration::from_secs(10) {
         draw(&mut app);
         std::thread::sleep(Duration::from_millis(5));
     }
-    assert_eq!(app.strip.places.len(), 5);
-    // the focused one is the widest, beside the large picture
-    let widest = app.strip.places.iter().max_by_key(|p| p.cols).unwrap().clone();
-    let crate::strip::Pic::Thumb(t) = &widest.pic else { panic!("a thumbnail") };
-    let me = app.focused().map(|e| (e.path.clone(), e.modified)).unwrap();
-    assert_eq!(app.thumbs.get(&me).and_then(|x| x.0.as_ref()).map(|x| x.n), Some(t.n));
+    assert_eq!(count(&app), 5);
+    // the highlight, and the focused one's thumbnail on it; the large picture right of them
+    use crate::strip::Pic;
+    let thumbs: Vec<_> = app.strip.places.iter().filter_map(|p| if let Pic::Thumb(t) = &p.pic { Some((t.n, p.clone())) } else { None }).collect();
+    let on = app.strip.places.iter().find(|p| matches!(p.pic, Pic::Active)).unwrap().clone();
+    let me = app.focused().map(|e| (e.path.clone(), e.modified, on.w - 2 * crate::strip::INSET)).unwrap();
+    let n = app.thumbs.get(&me).and_then(|x| x.0.as_ref()).map(|x| x.n).unwrap();
+    let mine = thumbs.iter().find(|t| t.0 == n).unwrap().1.clone();
+    assert!(on.w == on.h && mine.x >= on.x && mine.y > on.y && mine.y + mine.h < on.y + on.h, "a square, the picture inside");
     let (_, large) = app.image_slot.clone().expect("the large picture");
-    assert!(large.right() as u32 * app.picker.as_ref().unwrap().font_size().width as u32 <= widest.x);
+    assert!(large.x as u32 * app.picker.as_ref().unwrap().font_size().width as u32 > on.x + on.w);
+    // Space selects and goes on, still reading
+    app.on_key(ch(' '));
+    assert!(app.reading && app.selection.contains(&r.join("photo-002.png")));
+    assert_eq!(app.focused().unwrap().name, "photo-003.png");
     // a text: the whole width is the file's
     app.go_to_item(&r.join("notes.txt"));
     app.reading = true;

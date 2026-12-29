@@ -780,10 +780,10 @@ fn tmp_png(tag: &str) -> PathBuf {
     dir.join(format!("{}-{}-{tag}.png", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)))
 }
 
-/// A photo, a video's first frame shown or a PDF's first page, and its full size: what the
-/// strip's thumbnails are made of.
-pub fn picture(path: &Path, kind: Kind) -> Option<(DynamicImage, (u32, u32))> {
-    let img = match kind {
+/// A photo, a video's first frame shown or a PDF's first page: what the strip's
+/// thumbnails are made of.
+pub fn picture(path: &Path, kind: Kind) -> Option<DynamicImage> {
+    Some(match kind {
         Kind::Image => {
             let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
             if ext == "heic" || ext == "heif" { heif(path) } else { decode_upright(path) }.ok()?
@@ -797,9 +797,7 @@ pub fn picture(path: &Path, kind: Kind) -> Option<(DynamicImage, (u32, u32))> {
             }
         }
         _ => return None,
-    };
-    let full = (img.width(), img.height());
-    Some((img, full))
+    })
 }
 
 fn load_png(path: &Path) -> Option<DynamicImage> {

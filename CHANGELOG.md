@@ -3,16 +3,15 @@
 ## [Unreleased]
 
 - **The picture strip** (Konsole): reading a picture, a video or a PDF wide, the files
-  around it show as a column of thumbnails on the right, the current one bigger in its
-  center. `↑↓` slide it, and the picture grows out of it into the preview; hold the key and
-  only the strip runs along. Thumbnails are read in the background (10 files back, 20
+  around it show as a column of square thumbnails left of the preview, the current one
+  highlighted in the middle. `↑↓` slide it; hold the key and only the strip runs along. Thumbnails are read in the background (10 files back, 20
   ahead) and kept in `~/.cache/lazyfile/thumbs` (200 MB at most; none for files on sticks,
   phones and network drives). `picture_strip = false` turns it off, `transitions = false`
   only the movement.
 - **Changed keys: reading a file wide**, `↑` `↓` (vim: `k` `j`) always go to the previous /
   next file, and `Shift+↑↓` (vim: `K` `J`) move within it: scroll text, turn a PDF's
-  pages, seek in a video. Before, it depended on the kind of file. `PgUp`, `PgDn`, `Space`
-  and the wheel still scroll. The same in `:compare`: `↑↓` the next pair, `Shift+↑↓`
+  pages, seek in a video. Before, it depended on the kind of file. `PgUp`, `PgDn` and the
+  wheel still scroll; `Space` selects the file and goes on to the next, as in the list. The same in `:compare`: `↑↓` the next pair, `Shift+↑↓`
   scroll its differences.
 - Konsole: photos show faster (at preview size around 20 ms from picture to screen instead
   of 50). They are sent as JPEG; transparent pictures, screenshots and text stay PNG.

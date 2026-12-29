@@ -508,7 +508,22 @@ impl App {
             KeyCode::Up => self.scroll_preview_by(-1),
             KeyCode::Down => self.scroll_preview_by(1),
             KeyCode::PageUp => self.scroll_preview_by(-page),
-            KeyCode::PageDown | KeyCode::Char(' ') => self.scroll_preview_by(page),
+            KeyCode::PageDown => self.scroll_preview_by(page),
+            // Space: select it and go on to the next, as in the list
+            KeyCode::Char(' ') | KeyCode::Insert if !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => match &mut self.mode {
+                Mode::Search(s) => {
+                    if let Some(p) = s.focused() {
+                        if !self.selection.remove(&p) {
+                            self.selection.insert(p);
+                        }
+                        s.cursor = (s.cursor + 1).min(s.hits.len().saturating_sub(1));
+                    }
+                }
+                _ => {
+                    self.toggle_select(self.cursor);
+                    self.move_cursor(1);
+                }
+            },
             KeyCode::Home => self.scroll_preview_by(isize::MIN / 2),
             KeyCode::End => self.scroll_preview_by(isize::MAX / 2),
             // → again: edit it
