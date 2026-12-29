@@ -200,7 +200,7 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
             let room = (width - column.unwrap_or(0)).saturating_sub(10);
             // where it was taken: the position shaded, left out when it doesn't fit
             let (v, gps) = match v.rfind(" (").filter(|_| k == "Location") {
-                Some(at) => (v[..at].to_string(), Some(v[at..].to_string()).filter(|_| v.width() <= room)),
+                Some(at) => (v[..at].to_string(), (v.width() <= room).then(|| v[at..].to_string())),
                 None => (v, None),
             };
             let mut spans = vec![Span::styled(format!("{k:<10}"), fg(OVERLAY0)), Span::styled(trunc(&v, room), fg(SUBTEXT))];

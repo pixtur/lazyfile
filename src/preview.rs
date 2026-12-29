@@ -405,10 +405,12 @@ pub fn encode(img: &DynamicImage, how: Encode, png_max: usize) -> Option<Vec<u8>
     img.write_to(&mut png, image::ImageFormat::Png).ok()?;
     let png = png.into_inner();
     let clear = || img.color().has_alpha() && img.to_rgba8().pixels().any(|p| p.0[3] < 255);
-    if how == Encode::PngOrJpeg && png.len() > png_max && !clear() {
-        if let Some(jpeg) = to_jpeg().filter(|j| j.len() < png.len()) {
-            return Some(jpeg);
-        }
+    if how == Encode::PngOrJpeg
+        && png.len() > png_max
+        && !clear()
+        && let Some(jpeg) = to_jpeg().filter(|j| j.len() < png.len())
+    {
+        return Some(jpeg);
     }
     Some(png)
 }
