@@ -654,6 +654,8 @@ pub enum Scrolls {
     List,
     RenameNames,
     Search,
+    /// The search's filters.
+    Filters,
     /// (moves its cursor: the pairs follow it)
     Compare,
 }

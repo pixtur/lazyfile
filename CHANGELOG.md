@@ -13,6 +13,7 @@
   the keys, `Space` ticks, `Backspace` clears; `:search_filters` opens the search there.
   Photos and videos also by length, resolution, aspect (4:3, 16:9, …) and orientation: read in the background once
   the filters are open, and kept in `~/.cache/lazyfile/media`.
+  When they don't fit, a scrollbar shows in the gap before the list.
   `Tab` in the search now goes name → inside files → filters → name; `Shift+Tab` back.
 - Reading a picture wide, `PgUp` `PgDn` go a page of files back or on, `Home` `End` to the
   first and last file (they did nothing). In a PDF or video, `Home` `End` go to its start and

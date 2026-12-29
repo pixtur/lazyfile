@@ -7164,3 +7164,29 @@ fn inverting_in_the_search_swaps_its_hits_only() {
     got.sort();
     assert_eq!(got, [r.join("photo-001.mov"), r.join("photo-003.mov")]);
 }
+
+#[test]
+fn filters_that_do_not_fit_have_a_scrollbar_beside_the_list() {
+    let (_d, mut app) = fixture();
+    app.on_key(ch('/'));
+    wait_search(&mut app);
+    let bar = |app: &App| app.hits.scrollbars.iter().find(|b| b.scrolls == crate::app::Scrolls::Filters).copied();
+    let mut tall = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 60)).unwrap();
+    tall.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    assert!(bar(&app).is_none(), "all of it fits");
+    let frame = app.hits.list.x;
+    let mut low = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 14)).unwrap();
+    low.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let b = bar(&app).expect("a bar");
+    assert_eq!(app.hits.list.x, frame, "it takes no room");
+    assert!(b.at.x >= app.hits.summary.right() && b.at.x < frame);
+    let column = |t: &ratatui::Terminal<ratatui::backend::TestBackend>| -> String { (b.at.y..b.at.bottom()).map(|y| t.backend().buffer()[(b.at.x, y)].symbol().to_string()).collect() };
+    assert!(column(&low).starts_with('┃') && !column(&low).ends_with('┃'), "{}", column(&low));
+    // dragged to its end: the last rows
+    let mouse = |kind, y| MouseEvent { kind, column: b.at.x, row: y, modifiers: KeyModifiers::NONE };
+    app.on_mouse(mouse(MouseEventKind::Down(MouseButton::Left), b.at.bottom() - 1));
+    app.on_mouse(mouse(MouseEventKind::Up(MouseButton::Left), b.at.bottom() - 1));
+    low.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    assert_eq!(app.search().unwrap().side_offset, b.total - b.view);
+    assert!(column(&low).ends_with('┃'));
+}

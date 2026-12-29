@@ -378,6 +378,12 @@ impl App {
                     s.offset = offset;
                 }
             }
+            crate::app::Scrolls::Filters => {
+                if let Some(s) = self.search_mut() {
+                    s.filter_follow = false;
+                    s.side_offset = offset;
+                }
+            }
             crate::app::Scrolls::Compare => {
                 if let Mode::Compare(c) = &mut self.mode {
                     c.cursor = (k * b.total.saturating_sub(1) as f32).round() as usize;

@@ -367,11 +367,16 @@ pub(super) fn draw_search_summary(f: &mut Frame, area: Rect, app: &mut App) -> u
     }
     s.side_offset = s.side_offset.min(more);
     let from = s.side_offset;
+    let total = lines.len();
     let lines: Vec<Line> = lines.into_iter().skip(from).take(height).collect();
     let h = lines.len() as u16;
     f.render_widget(Paragraph::new(lines), area);
     app.hits.ext_rows = ext_rows;
     app.hits.side_more = more;
+    // its scrollbar is in the free column before the list's frame
+    let bar = Rect { width: area.width + 1, ..area };
+    list::scrollbar(f, bar, total, height, from, SURFACE1);
+    list::grab_into(&mut app.hits.scrollbars, bar, crate::app::Scrolls::Filters, total, height);
     for (row, span, facet) in clicks {
         if let Some(row) = row.checked_sub(from as u16).filter(|r| *r < h) {
             let (x, w) = span.map(|(x, w)| (area.x + x, w)).unwrap_or((area.x, area.width));
