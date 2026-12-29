@@ -30,6 +30,10 @@
   they did the same as `Shift+↑↓`: seek). On a picture `Home` `End` go to the first and last
   file (they did nothing). In a PDF or video, `Home` `End` go to its start and
   end, not just one step.
+- **The search line shows how it's read**: `*`, `?`, `/`, what's after `|` and a regex's signs are
+  colored. Once a word is a pattern, a faded `^` before it says that names must start there
+  (`^abc*`), and a faded `.ext` or `.*` after the cursor how it could go on, then `|exclude`.
+- The cursor in text fields is a bar between the characters, not a block on one.
 - Trashing skips files that are no longer there and says how many. The first one stopped
   the rest.
 - Trashing many files on a slow drive: counting folder sizes there, and a search checking

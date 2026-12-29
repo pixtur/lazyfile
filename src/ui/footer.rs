@@ -195,7 +195,29 @@ pub fn vim_label(k: &str, direct: bool) -> String {
     parts.join("  ")
 }
 
-/// Text with a block cursor.
+/// The style of the character the cursor stands before: a mark for [`place_cursor`] (nothing
+/// here blinks otherwise).
+pub(super) fn at_cursor(style: Style) -> Style {
+    style.add_modifier(Modifier::SLOW_BLINK)
+}
+
+/// The terminal's own cursor (a bar) goes where a text field marked it; the mark goes. With
+/// several fields on screen, the last one: it lies on top.
+pub(super) fn place_cursor(f: &mut Frame) {
+    let mut at = None;
+    let buf = f.buffer_mut();
+    for i in 0..buf.content.len() {
+        if buf.content[i].modifier.contains(Modifier::SLOW_BLINK) {
+            buf.content[i].modifier.remove(Modifier::SLOW_BLINK);
+            at = Some(buf.pos_of(i));
+        }
+    }
+    if let Some(at) = at {
+        f.set_cursor_position(at);
+    }
+}
+
+/// Text with the cursor.
 pub(super) fn input_line(inp: &crate::input::TextInput, width: usize) -> Line<'static> {
     let text: Vec<char> = inp.chars.clone();
     // scroll so the cursor stays visible
@@ -207,14 +229,14 @@ pub(super) fn input_line(inp: &crate::input::TextInput, width: usize) -> Line<'s
             Span::styled(part(0..a), fg(TEXT)),
             Span::styled(part(a..b), Style::default().fg(TEXT).bg(blend(LAVENDER, BASE, 0.35))),
             Span::styled(part(b..text.len()), fg(TEXT)),
-            Span::styled(" ", Style::default().fg(BASE).bg(LAVENDER)),
+            Span::styled(" ", at_cursor(fg(TEXT))),
         ]);
     }
     let mut spans = Vec::new();
     let before: String = text[start..inp.cursor].iter().collect();
     spans.push(Span::styled(before, fg(TEXT)));
     let at = text.get(inp.cursor).map(|c| c.to_string()).unwrap_or_else(|| " ".into());
-    spans.push(Span::styled(at, Style::default().fg(BASE).bg(LAVENDER)));
+    spans.push(Span::styled(at, at_cursor(fg(TEXT))));
     let after: String = text.get(inp.cursor + 1..).map(|r| r.iter().collect()).unwrap_or_default();
     spans.push(Span::styled(after, fg(TEXT)));
     Line::from(spans)
@@ -393,11 +415,12 @@ pub(super) fn colored_input(chars: &[char], styles: &[Style], cursor: Option<usi
     let start = at.saturating_sub(width.saturating_sub(2));
     let mut spans: Vec<Span<'static>> = Vec::new();
     for (i, c) in chars.iter().enumerate().skip(start) {
-        let style = if Some(i) == cursor { Style::default().fg(BASE).bg(LAVENDER) } else { styles.get(i).copied().unwrap_or(fg(TEXT)) };
+        let style = styles.get(i).copied().unwrap_or(fg(TEXT));
+        let style = if Some(i) == cursor { at_cursor(style) } else { style };
         spans.push(Span::styled(c.to_string(), style));
     }
     if cursor.is_some_and(|c| c >= chars.len()) {
-        spans.push(Span::styled(" ", Style::default().fg(BASE).bg(LAVENDER)));
+        spans.push(Span::styled(" ", at_cursor(fg(TEXT))));
     }
     Line::from(spans)
 }

@@ -224,6 +224,42 @@ fn size_digits_by_place_and_group() {
 }
 
 #[test]
+fn a_query_shows_what_its_patterns_mean_without_moving() {
+    let line = |q: &str, cursor: usize, focused: bool, width: usize| {
+        let mut inp = crate::input::TextInput::new(q);
+        inp.cursor = cursor;
+        let spans = query_line(&inp, &crate::search::look(&inp.chars, false, false), focused, width);
+        (spans.iter().map(|s| s.content.as_ref()).collect::<String>(), spans)
+    };
+    assert_eq!(line("abc", 3, true, 40).0, " abc ");
+    let (text, spans) = line("abc*", 4, true, 40);
+    assert_eq!(text, "^abc*.ext|exclude");
+    let of = |c: &str| spans.iter().find(|s| s.content == c).unwrap().style;
+    assert_eq!(of("*").fg, Some(MAUVE));
+    assert_eq!(of("a").fg, Some(TEXT));
+    assert!(of(".").add_modifier.contains(Modifier::SLOW_BLINK), "the cursor, before the suggestion");
+    assert_eq!(line("tree ab*", 8, true, 40).0, " tree^ab*.ext|exclude");
+    assert_eq!(line("tree ab*", 4, true, 40).0, " tree ab*", "the cursor on the space, not at the end");
+    assert_eq!(line("abc*", 4, false, 40).0, "^abc*", "the keys elsewhere: no suggestion");
+    let (long, _) = line("a-rather-long-name*", 19, true, 12);
+    assert!(long.starts_with(' ') && long.ends_with("name*.ext"), "scrolled, no room for the rest: {long}");
+}
+
+#[test]
+fn the_terminals_cursor_goes_to_the_text_field() {
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(20, 3)).unwrap();
+    let mut inp = crate::input::TextInput::new("photo");
+    inp.cursor = 2;
+    term.draw(|f| {
+        f.render_widget(Paragraph::new(input_line(&inp, 10)), Rect { x: 4, y: 1, width: 10, height: 1 });
+        place_cursor(f);
+    })
+    .unwrap();
+    term.backend_mut().assert_cursor_position((6, 1));
+    assert!(term.backend().buffer().content().iter().all(|c| !c.modifier.contains(Modifier::SLOW_BLINK)), "the mark is gone");
+}
+
+#[test]
 fn searched_text_is_marked_in_the_preview() {
     let re = regex::RegexBuilder::new("garden").case_insensitive(true).build().unwrap();
     let line = Line::from(vec![Span::raw("My Gar"), Span::styled("den and ", Style::default().bold()), Span::raw("garden")]);

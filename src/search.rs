@@ -1447,6 +1447,126 @@ fn is_pattern(w: &str) -> bool {
     w.contains(['*', '?']) || w.starts_with('/') || w.ends_with('/')
 }
 
+/// What a character of the query does, for coloring it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mark {
+    Plain,
+    /// Stands for other characters, repeats or anchors (`*` `?`; in a regex also `.` `+` `^` `$` …).
+    Wild,
+    /// Parts folders, or a regex's alternatives and groups.
+    Part,
+    /// A regex's escape or character class: `\.` `[a-z]`.
+    Class,
+    /// The `|` and the words after it: what's hidden.
+    Hide,
+}
+
+/// How the query is read, only to show it: nothing here takes part in matching.
+#[derive(Debug, Default, PartialEq)]
+pub struct Look {
+    /// One per character.
+    pub marks: Vec<Mark>,
+    /// Where words start that a name must begin with (`abc*`; not `*abc`, nor plain words).
+    pub starts: Vec<usize>,
+    /// How the query could go on after a pattern (`abc*` → `.ext|exclude`, `a*r` →
+    /// `.*|exclude`) or a `|`; empty: nothing to say.
+    pub hint: String,
+}
+
+pub fn look(q: &[char], fuzzy: bool, regex: bool) -> Look {
+    let mut l = Look { marks: vec![Mark::Plain; q.len()], ..Look::default() };
+    if regex {
+        mark_regex(q, &mut l.marks);
+        return l;
+    }
+    let bar = q.iter().position(|c| *c == '|').unwrap_or(q.len());
+    l.marks[bar..].fill(Mark::Hide);
+    let mut at = 0;
+    while at < q.len() {
+        if q[at].is_whitespace() || at == bar {
+            at += 1;
+            continue;
+        }
+        let end = (at..q.len()).find(|&i| q[i].is_whitespace() || i == bar).unwrap_or(q.len());
+        let hides = at > bar;
+        let word: String = q[at..end].iter().collect();
+        if fuzzy && !hides {
+            // the matcher's own signs: ^start 'exact !not end$
+            if end - at > 1 {
+                if matches!(q[at], '^' | '\'' | '!') {
+                    l.marks[at] = Mark::Wild;
+                }
+                if q[end - 1] == '$' {
+                    l.marks[end - 1] = Mark::Wild;
+                }
+            }
+        } else if hides || is_pattern(&word) {
+            for i in at..end {
+                match q[i] {
+                    '*' | '?' => l.marks[i] = Mark::Wild,
+                    '/' => l.marks[i] = Mark::Part,
+                    _ => {}
+                }
+            }
+            if !matches!(q[at], '*' | '/') {
+                l.starts.push(at);
+            }
+            if !hides && q[end..].iter().all(|c| c.is_whitespace()) {
+                l.hint = if end == q.len() { format!("{}|exclude", hint(&word)) } else { "|exclude".into() };
+            }
+        }
+        at = end;
+    }
+    if bar < q.len() && q[bar + 1..].iter().all(|c| c.is_whitespace()) {
+        l.hint = "exclude".into();
+    }
+    l
+}
+
+/// How a pattern could go on: it matches whole names, so one without a dot leaves the
+/// extension open (`abc*`) or finds only names without one (`a*r`).
+fn hint(word: &str) -> &'static str {
+    let name = word.rsplit('/').next().unwrap_or(word);
+    if !name.contains(['*', '?']) || name.contains("**") {
+        return "";
+    }
+    // (a dot in front is a hidden file's, not an extension's)
+    match name.get(1..).and_then(|n| n.split_once('.')) {
+        None if name.ends_with('*') => ".ext",
+        None => ".*",
+        Some((stem, "")) if name.starts_with('*') && stem.is_empty() || stem.ends_with('*') => "ext",
+        Some((_, "")) => "*",
+        Some(_) => "",
+    }
+}
+
+fn mark_regex(q: &[char], marks: &mut [Mark]) {
+    let mut i = 0;
+    while i < q.len() {
+        let end = match q[i] {
+            '\\' => (i + 2).min(q.len()),
+            // up to the closing bracket (one right after `[` or `[^` is a plain one)
+            '[' => {
+                let mut j = i + 1 + usize::from(q.get(i + 1) == Some(&'^'));
+                j += usize::from(q.get(j) == Some(&']'));
+                while j < q.len() && q[j] != ']' {
+                    j += if q[j] == '\\' { 2 } else { 1 };
+                }
+                (j + 1).min(q.len())
+            }
+            _ => i + 1,
+        };
+        let mark = match q[i] {
+            '\\' | '[' => Mark::Class,
+            '(' | ')' | '|' => Mark::Part,
+            '.' | '*' | '+' | '?' | '^' | '$' | '{' | '}' => Mark::Wild,
+            _ => Mark::Plain,
+        };
+        marks[i..end].fill(mark);
+        i = end;
+    }
+}
+
 /// What patterns are matched against: the path, with a `/` at the end for a folder
 /// (so `build/` matches folders only, as in gitignore).
 pub fn subject(path: &str, is_dir: bool) -> std::borrow::Cow<'_, str> {
@@ -1759,6 +1879,34 @@ mod tests {
         assert_eq!(names(super::rank_patterns(&paths, &res)).len(), 2);
         assert!(super::patterns("(", true).unwrap().is_err());
         assert_eq!(super::pattern_positions("Editor/Project.cs", &super::patterns("pro*.cs", false).unwrap().unwrap()), (7..17).collect::<Vec<u32>>());
+    }
+
+    #[test]
+    fn how_a_query_is_shown() {
+        let of = |q: &str, fuzzy: bool, regex: bool| {
+            let l = super::look(&q.chars().collect::<Vec<_>>(), fuzzy, regex);
+            let m: String = l.marks.iter().map(|m| match m { super::Mark::Plain => '.', super::Mark::Wild => 'w', super::Mark::Part => 'p', super::Mark::Class => 'c', super::Mark::Hide => 'h' }).collect();
+            (m, l.starts, l.hint.clone())
+        };
+        let text = |q: &str| of(q, false, false);
+        // plain words are found anywhere: nothing to show
+        assert_eq!(text("abc"), ("...".into(), vec![], "".into()));
+        assert_eq!(text(""), ("".into(), vec![], "".into()));
+        // a wildcard: from the start of the name on
+        assert_eq!(text("abc*"), ("...w".into(), vec![0], ".ext|exclude".into()));
+        assert_eq!(text("*abc"), ("w...".into(), vec![], ".*|exclude".into()));
+        assert_eq!(text("tree ab*"), (".......w".into(), vec![5], ".ext|exclude".into()), "only the pattern's word");
+        assert_eq!(text("/src/a*"), ("p...p.w".into(), vec![], ".ext|exclude".into()), "the / says where it starts");
+        assert_eq!(text("build/"), (".....p".into(), vec![0], "|exclude".into()));
+        assert_eq!(text("*.o | bin/ x*"), ("w...hhhhhphhw".into(), vec![6, 11], "".into()));
+        // how it could go on
+        for (q, hint) in [("a*r", ".*|exclude"), ("a*r.", "*|exclude"), ("a*r.*", "|exclude"), ("a*.", "ext|exclude"), ("*.", "ext|exclude"), ("*", ".ext|exclude"), ("*.jpg", "|exclude"), ("._*", ".ext|exclude"), ("a*r ", "|exclude"), ("a* |", "exclude"), ("abc | ", "exclude"), ("a* | b", ""), ("a?", ".*|exclude"), ("a/**", "|exclude"), ("ä*", ".ext|exclude")] {
+            assert_eq!(text(q).2, hint, "{q:?}");
+        }
+        // regex and fuzzy: their own signs, nothing added
+        assert_eq!(of(r"(^|/)\._[^/]*$", false, true), ("pwp.pcc.ccccww".into(), vec![], "".into()));
+        assert_eq!(of(r"[]a]\", false, true).0, "ccccc", "unfinished ones too");
+        assert_eq!(of("^ab* c$ | x", true, false), ("w.....w.hhh".into(), vec![10], "".into()));
     }
 
     #[test]

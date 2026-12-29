@@ -1,6 +1,58 @@
 //! The search.
 use super::*;
 
+/// The name query, its special characters colored, in `width` columns with the one in front
+/// of it. What a pattern implies shows faded, in columns that are empty anyway: `^` before a
+/// word names must start with, how it could go on at its end. Only shown, never typed.
+pub(super) fn query_line(inp: &crate::input::TextInput, look: &crate::search::Look, focused: bool, width: usize) -> Vec<Span<'static>> {
+    use crate::search::Mark;
+    let room = width.saturating_sub(1);
+    if inp.selected.is_some() && focused {
+        return std::iter::once(Span::raw(" ")).chain(input_line(inp, room).spans).collect();
+    }
+    let dim = |c: Color| if focused { c } else { blend(c, BASE, 0.65) };
+    let faded = fg(blend(MAUVE, BASE, 0.45));
+    let mut chars = inp.chars.clone();
+    let mut styles: Vec<Style> = look
+        .marks
+        .iter()
+        .map(|m| match m {
+            Mark::Plain => fg(dim(TEXT)),
+            Mark::Wild => fg(dim(MAUVE)).bold(),
+            Mark::Part => fg(dim(SAPPHIRE)),
+            Mark::Class => fg(dim(TEAL)),
+            Mark::Hide => fg(dim(PEACH)),
+        })
+        .collect();
+    let cursor = focused.then_some(inp.cursor);
+    for &at in look.starts.iter().filter(|&&at| at > 0) {
+        // (the space before it; the cursor there stays a cursor)
+        if chars[at - 1] == ' ' && cursor != Some(at - 1) {
+            chars[at - 1] = '^';
+            styles[at - 1] = faded;
+        }
+    }
+    // scrolled (see colored_input): the front isn't in view
+    let front = look.starts.first() == Some(&0) && inp.cursor < room.saturating_sub(1).max(1);
+    let mut out = vec![Span::styled(if front { "^" } else { " " }, faded)];
+    let mut line = colored_input(&chars, &styles, cursor, room).spans;
+    if cursor == Some(chars.len()) && !look.hint.is_empty() {
+        // the cursor before its first character; what can be excluded only where it fits
+        let used: usize = line.iter().map(|s| s.content.width()).sum();
+        let (go_on, exclude) = look.hint.split_at(look.hint.find('|').unwrap_or(look.hint.len()));
+        let exclude = if used + look.hint.width() <= room { exclude } else { "" };
+        let mut chars = go_on.chars().chain(exclude.chars());
+        let style = fg(blend(OVERLAY0, BASE, 0.7));
+        if let Some(first) = chars.next() {
+            line.pop();
+            line.push(Span::styled(first.to_string(), at_cursor(style)));
+            line.push(Span::styled(chars.collect::<String>(), style));
+        }
+    }
+    out.extend(line);
+    out
+}
+
 pub(super) fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
     let selecting = !app.selection.is_empty();
     let (sort_c, matching_style) = (lit_color(app, Lit::Sort, OVERLAY0), lit_style(app, Lit::Matching, OVERLAY0));
@@ -71,11 +123,12 @@ pub(super) fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
     let field = |inp: &crate::input::TextInput, focused: bool, room: usize| -> Vec<Span<'static>> {
         if focused { input_line(inp, room).spans } else { vec![Span::styled(trunc(&inp.text(), room), fg(SUBTEXT))] }
     };
+    let name_focused = !s.in_grep && !s.in_filters;
     // one line: the name query on the left, the content query (or its hint) on the right
     let right_w = if s.in_grep || s.grepping() { (w / 2).max(20).min(w.saturating_sub(10)) } else { 28.min(w / 2) };
     let left_w = w.saturating_sub(right_w);
-    let mut q = vec![Span::styled(format!(" {} ", ic.search), fg(if s.in_grep || s.in_filters { OVERLAY0 } else { PEACH }))];
-    q.extend(field(&s.input, !s.in_grep && !s.in_filters, left_w.saturating_sub(5)));
+    let mut q = vec![Span::styled(format!(" {}", ic.search), fg(if name_focused { PEACH } else { OVERLAY0 }))];
+    q.extend(query_line(&s.input, &crate::search::look(&s.input.chars, s.fuzzy, s.regex), name_focused, left_w.saturating_sub(4)));
     f.render_widget(Paragraph::new(Line::from(q)), Rect { height: 1, width: left_w as u16, ..inner });
     let content = if s.in_grep || s.grepping() {
         let mut c = vec![Span::styled("≡ ", fg(if s.in_grep { PEACH } else { OVERLAY0 })), Span::styled("containing ", fg(OVERLAY0))];

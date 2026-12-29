@@ -23,6 +23,13 @@ Words with `*` or `?` are patterns, written as in `.gitignore`:
 | `/*.obj` | only directly in the searched folder |
 | `build/` | folders only |
 
+A pattern is the whole name, not a part of it. The search line shows what that means,
+faded: `^` where a name must start (`^abc*`), and at the end how the pattern could go on.
+`abc*` suggests `.ext`. `a*r` suggests `.*`: alone it finds only names that end in `r`;
+`a*r.*` finds `alphar.txt`. Then `|exclude`: see [Hiding](#hiding). All of it is only
+shown: it isn't part of what you typed.
+Characters with a meaning are colored, in regex and fuzzy mode too.
+
 Patterns and plain words mix: `*.obj tree`.
 
 ## Hiding

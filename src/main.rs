@@ -50,6 +50,7 @@ mod ui;
 use anyhow::Result;
 use app::App;
 use ratatui::DefaultTerminal;
+use ratatui::crossterm::cursor::SetCursorStyle;
 use ratatui::crossterm::event::{self, DisableBracketedPaste, DisableFocusChange, DisableMouseCapture, EnableBracketedPaste, EnableFocusChange, EnableMouseCapture, Event, KeyEventKind};
 use ratatui::crossterm::event::{KeyboardEnhancementFlags, PopKeyboardEnhancementFlags, PushKeyboardEnhancementFlags};
 use ratatui::crossterm::execute;
@@ -457,6 +458,8 @@ fn init_terminal() -> DefaultTerminal {
     let t = ratatui::init();
     let _ = execute!(std::io::stdout(), EnableMouseCapture);
     let _ = execute!(std::io::stdout(), EnableBracketedPaste);
+    // the cursor of text fields: a bar between the characters
+    let _ = execute!(std::io::stdout(), SetCursorStyle::SteadyBar);
     // the terminal says when its window gains or loses the focus (dimmed without it)
     let _ = execute!(std::io::stdout(), EnableFocusChange);
     let kitty = ratatui::crossterm::terminal::supports_keyboard_enhancement().unwrap_or(false);
@@ -473,6 +476,7 @@ pub fn restore_terminal() {
     }
     let _ = execute!(std::io::stdout(), DisableMouseCapture);
     let _ = execute!(std::io::stdout(), DisableBracketedPaste);
+    let _ = execute!(std::io::stdout(), SetCursorStyle::DefaultUserShape);
     let _ = execute!(std::io::stdout(), DisableFocusChange);
     ratatui::restore();
 }

@@ -207,6 +207,7 @@ pub fn centered(area: Rect, w: u16, h: u16) -> Rect {
 
 pub fn draw(f: &mut Frame, app: &mut App) {
     draw_all(f, app);
+    place_cursor(f);
     // the window without the focus, like an inactive window: the frames go quiet gray
     // and the cursor bar faint, so the eye sees at once that keys don't go here; the
     // content only a little muted (still readable); and it's said in the footer
