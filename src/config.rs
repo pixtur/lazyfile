@@ -27,7 +27,7 @@ pub struct Config {
     pub preview_enlarge: u32,
     /// Reading pictures: the files around the focused one as a strip of thumbnails.
     pub picture_strip: bool,
-    /// Reading a video: positions in it as a strip of thumbnails.
+    /// Reading a video or PDF: positions or pages in it as a strip of thumbnails.
     pub film_strip: bool,
     /// "auto", "kitty-direct" (Konsole), "kitty", "sixel", "iterm2", "halfblocks" or "none".
     pub image_protocol: String,

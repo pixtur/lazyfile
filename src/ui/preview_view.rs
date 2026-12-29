@@ -176,7 +176,13 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
         }
         // the film strip has the time: no seek bar
         let rows = (area.height as usize).saturating_sub(lines.len() + facts.len()) as u16;
-        film = p.seconds.filter(|_| matches!(p.body, crate::preview::Body::Image(_)) && film_view::has_film(app, area.width, rows));
+        // (a PDF: more than one page)
+        let reel = match (p.seconds, p.pages) {
+            (Some(s), _) => Some(film_view::Reel::Video(s)),
+            (None, Some(n)) if n > 1 && e.kind == crate::theme::Kind::Pdf => Some(film_view::Reel::Pages(n)),
+            _ => None,
+        };
+        film = reel.filter(|_| matches!(p.body, crate::preview::Body::Image(_)) && film_view::has_film(app, area.width, rows));
         if film.is_some() {
             facts.retain(|(k, ..)| k != "At");
         }
@@ -243,8 +249,8 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
         return;
     }
     let Some(p) = preview else {
-        // the next video on its way: the strip stays with the picture until that's there
-        app.film.active = app.preview_waiting && e.kind == crate::theme::Kind::Video && !app.film.places.is_empty();
+        // the next one on its way: the strip stays with the picture until that's there
+        app.film.active = app.preview_waiting && matches!(e.kind, crate::theme::Kind::Video | crate::theme::Kind::Pdf) && !app.film.places.is_empty();
         app.film_thumbs.ask(Vec::new(), |_, _| {});
         match before.and_then(|(path, _)| app.image_for(&path)) {
             Some(proto) => f.render_stateful_widget(ratatui_image::StatefulImage::default(), body, proto),
@@ -371,7 +377,7 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
             } => {}
             ImageMode::Direct if p.encoded.is_some() => {
                 let body = match film {
-                    Some(seconds) => film_view::draw_film(f, body, app, &e, seconds, (img.width(), img.height())),
+                    Some(reel) => film_view::draw_film(f, body, app, &e, reel, (img.width(), img.height())),
                     None => body,
                 };
                 app.image_slot = Some((e.path.clone(), body));

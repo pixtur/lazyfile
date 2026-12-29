@@ -45,8 +45,9 @@ pub struct Place {
     pub y: u32,
     pub w: u32,
     pub h: u32,
-    /// Rows of pixels cut off its top.
+    /// Rows of pixels cut off its top, and columns off its left.
     pub cut: u32,
+    pub left: u32,
     pub z: i32,
 }
 
@@ -171,7 +172,7 @@ impl Cells {
     pub fn place(&self, pic: Pic, p: u32, (w, h): (u32, u32), y: i32, z: i32) -> Option<Place> {
         let y = y + (self.side.saturating_sub(h) / 2) as i32;
         let (from, to) = (y.max(self.top as i32), (y + h as i32).min(self.bottom as i32));
-        (to > from).then(|| Place { pic, p, x: self.x + self.side.saturating_sub(w) / 2, y: from as u32, w, h: (to - from) as u32, cut: (from - y) as u32, z })
+        (to > from).then(|| Place { pic, p, x: self.x + self.side.saturating_sub(w) / 2, y: from as u32, w, h: (to - from) as u32, cut: (from - y) as u32, left: 0, z })
     }
 }
 

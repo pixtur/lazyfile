@@ -1,11 +1,11 @@
-//! The film strip: positions in a video as a row of thumbnails below the wide preview. Here:
-//! which positions, and how big the cells are (`src/ui/film_view.rs` draws it). See
+//! The film strip: positions in a video, or a PDF's pages, as a row of thumbnails below the
+//! wide preview. Here: which ones, and how big the cells are (`src/ui/film_view.rs` draws it). See
 //! `agentic/plans/film-strip.md`.
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::preview::VIDEO_STEPS;
-use crate::strip::{Place, GAP, INSET, SQUARE};
+use crate::strip::{Place, Strip, GAP, INSET, SQUARE};
 
 /// Thumbnails of a video, unless it is shorter than [`SHORT`] seconds: then its first and
 /// last frame.
@@ -26,8 +26,13 @@ pub struct Film {
     pub moving: bool,
     /// The file, as it was, and since when it's shown.
     of: Option<(PathBuf, Option<SystemTime>, Instant)>,
-    /// The position of each thumbnail (of [`VIDEO_STEPS`]).
+    /// The position of each thumbnail (of [`VIDEO_STEPS`]); empty with a PDF, which goes by
+    /// pages anyway.
     steps: Vec<u32>,
+    /// How a page is shaped (the first one seen: the cells stay when others differ), and
+    /// the pages sliding by.
+    pub aspect: f32,
+    pub slide: Strip,
     /// The file is on a drive that answers slowly.
     pub slow: bool,
     /// The large pictures of the positions beside were asked for (once the steps are known).
@@ -40,6 +45,8 @@ impl Film {
         self.active = true;
         let new = !self.of.as_ref().is_some_and(|(p, m, _)| p == path && *m == modified);
         if new {
+            self.slide.leave();
+            self.aspect = 0.0;
             self.of = Some((path.to_path_buf(), modified, now));
         }
         if new || self.steps != steps {
@@ -72,6 +79,12 @@ pub fn positions(seconds: f64, fits: usize) -> Vec<u32> {
     }
     let n = fits.clamp(FEWEST, MOST);
     (0..n).map(|i| ((i * last * 2 + n - 1) / (2 * (n - 1))) as u32).collect()
+}
+
+/// The first of `n` pages shown when `fits` have room: the current one in the middle, except
+/// near the ends.
+pub fn first_page(at: usize, n: usize, fits: usize) -> usize {
+    at.saturating_sub(fits / 2).min(n.saturating_sub(fits))
 }
 
 /// Which of `steps` position `at` is nearest to.
@@ -123,6 +136,8 @@ mod tests {
             assert!(p.windows(2).all(|w| w[0] < w[1]));
         }
         assert_eq!(nearest(&[0, 7, 14], 9), 1);
+        assert_eq!([0, 5, 6, 50, 97, 99].map(|at| first_page(at, 100, 11)), [0, 0, 1, 45, 89, 89]);
+        assert_eq!(first_page(3, 5, 11), 0, "all of them");
     }
 
     #[test]

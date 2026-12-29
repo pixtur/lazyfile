@@ -923,13 +923,18 @@ fn pdf(path: &Path, page: u32, p: &mut Preview) {
         p.facts.push(("Preview".into(), "install poppler (pdftoppm) for a picture".into()));
         return;
     }
-    let out = tmp_png("pdf");
-    let stem = out.with_extension("");
-    let n = (page + 1).to_string();
-    let ok = limited(Command::new("pdftoppm").args(["-png", "-f", &n, "-l", &n, "-singlefile", "-scale-to", "1200"]).arg(path).arg(&stem)).is_ok_and(|o| o.status.success());
-    if ok && let Some(img) = load_png(&out) {
+    if let Some(img) = pdf_page(path, page, 1200) {
         p.body = Body::Image(img);
     }
+}
+
+/// Page `page` (from 0), its longer side `side` pixels.
+fn pdf_page(path: &Path, page: u32, side: u32) -> Option<DynamicImage> {
+    let out = tmp_png("pdf");
+    let stem = out.with_extension("");
+    let (n, side) = ((page + 1).to_string(), side.to_string());
+    let ok = limited(Command::new("pdftoppm").args(["-png", "-f", &n, "-l", &n, "-singlefile", "-scale-to", &side]).arg(path).arg(&stem)).is_ok_and(|o| o.status.success());
+    if ok { load_png(&out) } else { None }
 }
 
 /// Duration, codecs, size… from ffprobe; returns the duration in seconds.
@@ -965,18 +970,22 @@ fn media_facts(path: &Path, p: &mut Preview) -> Option<f64> {
 /// Positions a video can be scrubbed to (the wheel moves one, like PDF pages).
 pub const VIDEO_STEPS: u32 = 50;
 
-/// One picture out of a video, for the film strip.
+/// One picture out of a video or a PDF, for the film strip.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Part {
-    /// Which position, of [`VIDEO_STEPS`], in a video so long.
+    /// Which position, of [`VIDEO_STEPS`], in a video so long; without a length: which page.
     pub step: u32,
-    pub seconds: f64,
+    pub seconds: Option<f64>,
     /// Made to fit this many pixels.
     pub fit: (u32, u32),
 }
 
 pub fn part(path: &Path, p: &Part) -> Option<DynamicImage> {
-    have("ffmpeg").then(|| video_frame(path, &frame_times(p.step, p.seconds), p.fit)).flatten()
+    match p.seconds {
+        Some(s) => have("ffmpeg").then(|| video_frame(path, &frame_times(p.step, s), p.fit)).flatten(),
+        // (twice the size, then shrunk: thin strokes stay visible)
+        None => have("pdftoppm").then(|| pdf_page(path, p.step, 2 * p.fit.0.max(p.fit.1))).flatten(),
+    }
 }
 
 pub fn clock(s: f64) -> String {
@@ -1050,7 +1059,7 @@ fn video(path: &Path, step: u32, fit: (u32, u32), p: &mut Preview) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// A request nothing is read for, and a maker that takes 60 ms and counts how many run.
@@ -1147,7 +1156,7 @@ mod tests {
     }
 
     /// A tiny PDF with `n` empty pages (no xref table: poppler rebuilds it).
-    fn tiny_pdf(n: usize) -> String {
+    pub(crate) fn tiny_pdf(n: usize) -> String {
         let kids: Vec<String> = (0..n).map(|i| format!("{} 0 R", 3 + i)).collect();
         let mut out = format!("%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [{}] /Count {n} >> endobj\n", kids.join(" "));
         for i in 0..n {

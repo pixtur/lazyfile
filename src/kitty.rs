@@ -66,8 +66,8 @@ const KEPT: usize = 80;
 /// stays smooth.
 const SENT_AT_ONCE: usize = 3;
 
-/// Where a picture is: column, row, pixels into that cell, width, height, cut off, z.
-type At = (u32, u32, u32, u32, u32, u32, u32, i32);
+/// Where a picture is: column, row, pixels into that cell, width, height, cut off (top, left), z.
+type At = (u32, u32, u32, u32, u32, u32, (u32, u32), i32);
 
 /// Many small pictures: each sent once, then only placed (which costs next to nothing).
 #[derive(Default)]
@@ -118,12 +118,12 @@ impl Pictures {
             self.sent.insert(id, self.frame);
             keep.push((id, p.p));
             let (fw, fh) = (font.0.max(1) as u32, font.1.max(1) as u32);
-            let at: At = (p.x / fw, p.y / fh, p.x % fw, p.y % fh, p.w, p.h, p.cut, p.z);
+            let at: At = (p.x / fw, p.y / fh, p.x % fw, p.y % fh, p.w, p.h, (p.cut, p.left), p.z);
             if self.placed.get(&(id, p.p)) == Some(&at) {
                 continue;
             }
             // (no c= and r=: at its own size, not scaled to whole cells)
-            write!(out, "\x1b[{};{}H\x1b_Ga=p,q=2,C=1,i={id},p={},x=0,y={},w={},h={},X={},Y={},z={}\x1b\\", at.1 + 1, at.0 + 1, p.p, at.6, at.4, at.5, at.2, at.3, at.7)?;
+            write!(out, "\x1b[{};{}H\x1b_Ga=p,q=2,C=1,i={id},p={},x={},y={},w={},h={},X={},Y={},z={}\x1b\\", at.1 + 1, at.0 + 1, p.p, at.6.1, at.6.0, at.4, at.5, at.2, at.3, at.7)?;
             self.placed.insert((id, p.p), at);
         }
         let gone: Vec<(u32, u32)> = self.placed.keys().filter(|k| !keep.contains(k)).copied().collect();
@@ -221,7 +221,7 @@ mod tests {
     #[test]
     fn strip_pictures_are_sent_once_and_then_only_moved() {
         let thumb = |b: &[u8]| Pic::Thumb(std::sync::Arc::new(crate::thumbs::Thumb::new(b.to_vec(), (60, 40))));
-        let at = |pic: &Pic, y| Place { pic: pic.clone(), p: 1, x: 105, y, w: 60, h: 40, cut: 0, z: 1 };
+        let at = |pic: &Pic, y| Place { pic: pic.clone(), p: 1, x: 105, y, w: 60, h: 40, cut: 0, left: 0, z: 1 };
         let pics: Vec<Pic> = (0..5).map(|i| thumb(&[i; 30])).collect();
         let (mut s, mut out) = (Pictures::default(), Vec::new());
         let mut run = |s: &mut Pictures, places: &[Place]| {

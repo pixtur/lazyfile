@@ -23,7 +23,7 @@ the same for a document's pages. Decided with the user on 2026-12-29. The pictur
 
 - [x] 1. The row with videos (`film.rs`: where things are; `ui/film_view.rs`: drawing;
       `Thumbs` makes parts of a file too).
-- [ ] 2. PDFs, sliding.
+- [x] 2. PDFs, sliding.
 
 ## Open
 

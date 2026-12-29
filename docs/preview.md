@@ -13,7 +13,7 @@ the hits of a search, doesn't flash: the next three files the way you go are pre
 | Images | the terminal's own graphics, turned upright, with EXIF facts and where they were taken | |
 | HEIC/HEIF | as images | `heif-dec` or ImageMagick |
 | JPEG 2000 | as images | |
-| PDF | a page; the wheel turns pages | `pdftoppm` (`pdfinfo` for the title) |
+| PDF | a page, read wide with [those around it](#the-film-strip) below; the wheel turns pages | `pdftoppm` (`pdfinfo` for the title) |
 | Video | a frame, read wide with [thumbnails](#the-film-strip) or a seek bar; the wheel scrubs | `ffmpeg` (`ffprobe` for the facts) |
 | DICOM | the picture in the file's own window, modality, body part, study, series, bit depth, compression; several frames turn like pages (patient names and IDs are never shown) | |
 | Archives | contents, sizes, how much is packed; `→` goes into one ([Archives](../README.md#archives)) | |
@@ -102,9 +102,12 @@ the last frame. The current one is highlighted, its time above it. `Shift+↑` `
 from thumbnail to thumbnail, the wheel in finer steps, `Home` `End` to the ends. It shows in
 the search, too.
 
+A PDF of several pages has its pages there, with their numbers: those around the current one,
+which slide by as you turn pages.
+
 - Terminals as for the picture strip; in the others, a seek bar among the facts says where
   you are.
-- The thumbnails are made once you rest on a video for a moment, after the large picture
+- The thumbnails are made once you rest on a file for a moment, after the large picture
   (on sticks, phones and network drives one at a time), and are kept in memory only.
 - `film_strip = false` turns it off: the seek bar is back.
 

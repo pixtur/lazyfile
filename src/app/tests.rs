@@ -7416,3 +7416,68 @@ fn a_video_has_a_film_strip_the_keys_go_along() {
     let text = draw(&mut app);
     assert!(!app.film.active && text.contains("●"));
 }
+
+#[test]
+fn a_pdfs_pages_slide_through_the_film_strip() {
+    if !crate::preview::have("pdfinfo") || !crate::preview::have("pdftoppm") {
+        return; // poppler is optional
+    }
+    let (d, mut app) = fixture();
+    let r = root(&d).join("docs");
+    std::fs::create_dir_all(&r).unwrap();
+    std::fs::write(r.join("one.pdf"), crate::preview::tests::tiny_pdf(1)).unwrap();
+    std::fs::write(r.join("report.pdf"), crate::preview::tests::tiny_pdf(60)).unwrap();
+    app.image_mode = ImageMode::Direct;
+    app.picker = Some(ratatui_image::picker::Picker::halfblocks());
+    app.cfg.transitions = false;
+    app.go_to(&r);
+    settle(&mut app);
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(200, 60)).unwrap();
+    let mut wait = |app: &mut App, ready: &dyn Fn(&App) -> bool| {
+        let t = Instant::now();
+        loop {
+            app.ask_preview();
+            while let Ok(m) = app.rx.try_recv() {
+                app.on_msg(m);
+            }
+            term.draw(|f| crate::ui::draw(f, app)).unwrap();
+            if ready(app) {
+                break;
+            }
+            assert!(t.elapsed() < Duration::from_secs(20));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    use crate::strip::Pic;
+    let thumbs = |a: &App| a.film.places.iter().filter(|p| matches!(p.pic, Pic::Thumb(_))).count();
+    let cells = |a: &App| a.film.places.iter().filter(|p| matches!(p.pic, Pic::Cell)).count();
+    let active = |a: &App| a.film.places.iter().find(|p| matches!(p.pic, Pic::Active)).map(|p| p.x).unwrap();
+    app.go_to_item(&r.join("one.pdf"));
+    app.on_key(key(KeyCode::Right));
+    wait(&mut app, &|a| a.image_slot.is_some());
+    assert!(!app.film.active, "one page: no strip");
+    app.on_key(key(KeyCode::Down));
+    wait(&mut app, &|a| a.film.active && thumbs(a) == cells(a) && !a.film.moving);
+    let (n, start) = (cells(&app), active(&app));
+    assert!((8..60).contains(&n), "{n}");
+    // the first ones: the highlight moves; from the middle on it stays, the pages slide
+    let p = r.join("report.pdf");
+    let turn = |app: &mut App| app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT));
+    turn(&mut app);
+    assert_eq!(app.preview_offset(&p), 1, "a page a step");
+    wait(&mut app, &|_| true);
+    assert!(active(&app) > start);
+    for _ in 0..n {
+        turn(&mut app);
+    }
+    wait(&mut app, &|a| thumbs(a) == n);
+    let middle = active(&app);
+    turn(&mut app);
+    wait(&mut app, &|a| thumbs(a) == n);
+    assert_eq!((active(&app), cells(&app)), (middle, n));
+    // the last page: the highlight at the end
+    app.on_key(key(KeyCode::End));
+    wait(&mut app, &|a| thumbs(a) == n);
+    assert_eq!(app.preview_offset(&p), 59);
+    assert!(active(&app) > middle);
+}

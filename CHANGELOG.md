@@ -11,6 +11,7 @@
 - **The film strip** (Konsole): reading a video wide, a row of thumbnails below it shows
   positions from start to end (under 3 s: the first and the last frame), the current one
   highlighted with its time. `Shift+↑↓` go from one to the next, the wheel in finer steps.
+  A PDF shows the pages around the current one, with their numbers.
   Also in the search. `film_strip = false` brings the seek bar back. Videos of under a
   second can be gone through, too.
 - **Search filters to tick**: the sidebar of the search filters by several extensions and
