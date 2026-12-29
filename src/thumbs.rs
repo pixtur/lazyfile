@@ -160,7 +160,7 @@ fn work(queue: &(Mutex<Queue>, Condvar), cache: Option<&Path>, out: impl Fn(Key,
 
 fn make(w: &Want, cache: Option<&Path>) -> Option<Thumb> {
     if let Some(part) = &w.part {
-        let img = crate::preview::part(&w.path, part)?;
+        let img = part_kept(w, part)?;
         // (a small video isn't enlarged)
         let (fw, fh) = part.fit;
         let img = if img.width() > fw || img.height() > fh { img.resize(fw, fh, image::imageops::FilterType::Triangle) } else { img };
@@ -184,6 +184,26 @@ fn make(w: &Want, cache: Option<&Path>) -> Option<Thumb> {
     let img = if img.width().max(img.height()) > w.side { img.resize(w.side, w.side, image::imageops::FilterType::Triangle) } else { img };
     let px = (img.width(), img.height());
     Some(Thumb::new(crate::preview::encode(&img, w.encode, 1)?, px))
+}
+
+/// A part's picture, larger than the thumbnail: the last ones are kept, for the strip in its
+/// other size (`→` widens the preview).
+fn part_kept(w: &Want, part: &Part) -> Option<image::DynamicImage> {
+    type Kept = VecDeque<((PathBuf, Option<SystemTime>, u32, u32), image::DynamicImage)>;
+    const KEPT: usize = 64;
+    static LAST: Mutex<Kept> = Mutex::new(VecDeque::new());
+    let side = part.fit.0.max(part.fit.1).max(SIDE);
+    let key = (w.path.clone(), w.modified, part.step, side);
+    if let Some((_, img)) = LAST.lock().ok()?.iter().find(|(k, _)| *k == key) {
+        return Some(img.clone());
+    }
+    let img = crate::preview::part(&w.path, &Part { fit: (side, side), ..*part })?;
+    let mut last = LAST.lock().ok()?;
+    if last.len() >= KEPT {
+        last.pop_front();
+    }
+    last.push_back((key, img.clone()));
+    Some(img)
 }
 
 const EXT: &str = "thumb";

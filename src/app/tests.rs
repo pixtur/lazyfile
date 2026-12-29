@@ -7377,14 +7377,19 @@ fn a_video_has_a_film_strip_the_keys_go_along() {
     };
     let active = |app: &App| app.film.places.iter().find(|p| matches!(p.pic, Pic::Active)).map(|p| p.x).unwrap();
     app.go_to_item(&r.join("clip-001.mp4"));
-    wait(&mut app, &|a| a.image_slot.is_some());
-    assert!(!app.film.active, "only in the wide preview");
+    // beside the list: only to look at
+    let text = wait(&mut app, &|a| thumbs(a) == 2);
+    assert!(text.contains("Duration") && !text.contains(" / 0:02"));
+    assert!(!app.film.places.iter().any(|p| matches!(p.pic, Pic::Active)));
+    let small = app.film.places[0].h;
     // two seconds: the first and the last frame
     app.on_key(key(KeyCode::Right));
     let text = wait(&mut app, &|a| thumbs(a) == 2);
-    assert!(text.contains("▪ ▪") && text.contains(" / 0:02") && !text.contains("●━") && !text.contains("●─"), "the time over the strip, no seek bar");
+    assert!(app.film.places[0].h > small && text.contains(" / 0:02") && !text.contains("●━") && !text.contains("●─"), "the time over the strip, no seek bar");
     let (_, large) = app.image_slot.clone().unwrap();
     assert!(app.film.places.iter().all(|p| p.y >= large.bottom() as u32 * app.picker.as_ref().unwrap().font_size().height as u32), "below the picture");
+    let row: String = text.chars().skip(200 * large.bottom() as usize).take(200).collect();
+    assert!(row.contains("0:00 / 0:02"), "right below it: {row}");
     let first = active(&app);
     app.on_key(shift(KeyCode::Down));
     assert_eq!(app.preview_offset(&r.join("clip-001.mp4")), 49);
@@ -7404,8 +7409,7 @@ fn a_video_has_a_film_strip_the_keys_go_along() {
     assert!(app.preview_offset(&p) > 3);
     // the same in the search
     app.on_key(key(KeyCode::Esc));
-    draw(&mut app);
-    assert!(!app.film.active && app.film.places.is_empty());
+    wait(&mut app, &|a| thumbs(a) == 8 && a.film.places[0].h == small);
     app.on_key(ch('/'));
     wait_search(&mut app);
     wait(&mut app, &|a| a.search().is_some_and(|s| s.hits.len() == 2) && a.preview.is_some());
@@ -7414,7 +7418,7 @@ fn a_video_has_a_film_strip_the_keys_go_along() {
     // switched off: the seek bar
     app.cfg.film_strip = false;
     let text = draw(&mut app);
-    assert!(!app.film.active && text.contains("●"));
+    assert!(!app.film.active && app.film.places.is_empty() && text.contains("●"));
 }
 
 #[test]
@@ -7475,6 +7479,8 @@ fn a_pdfs_pages_slide_through_the_film_strip() {
     turn(&mut app);
     wait(&mut app, &|a| thumbs(a) == n);
     assert_eq!((active(&app), cells(&app)), (middle, n));
+    let (_, large) = app.image_slot.clone().unwrap();
+    assert!(app.film.places.iter().all(|p| p.y >= large.bottom() as u32));
     // the last page: the highlight at the end
     app.on_key(key(KeyCode::End));
     wait(&mut app, &|a| thumbs(a) == n);

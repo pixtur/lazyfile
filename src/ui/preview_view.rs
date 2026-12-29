@@ -240,8 +240,12 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
         let room = (area.height as usize).saturating_sub(lines.len() + 6);
         lines.extend(stats_lines(&view, width, room).0);
     }
-    // a thin rule between the facts and the content
-    lines.push(Line::styled("─".repeat(width), fg(SURFACE1)));
+    // a thin rule between the facts and the content; a picture stands out by itself
+    let picture = match &preview {
+        Some(p) => matches!(p.body, crate::preview::Body::Image(_)),
+        None => !e.is_dir && crate::thumbs::has_picture(e.kind),
+    };
+    lines.push(if picture { Line::raw("") } else { Line::styled("─".repeat(width), fg(SURFACE1)) });
     let head = lines.len() as u16;
     f.render_widget(Paragraph::new(lines), area);
     let body = Rect { y: area.y + head, height: area.height.saturating_sub(head), ..area };

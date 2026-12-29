@@ -1,5 +1,5 @@
 //! The film strip: positions in a video, or a PDF's pages, as a row of thumbnails below the
-//! wide preview. Here: which ones, and how big the cells are (`src/ui/film_view.rs` draws it). See
+//! preview. Here: which ones, and how big the cells are (`src/ui/film_view.rs` draws it). See
 //! `agentic/plans/film-strip.md`.
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
@@ -9,7 +9,7 @@ use crate::strip::{Place, Strip, GAP, INSET, SQUARE};
 
 /// Thumbnails of a video, unless it is shorter than [`SHORT`] seconds: then its first and
 /// last frame.
-const FEWEST: usize = 8;
+pub const FEWEST: usize = 8;
 const MOST: usize = 20;
 const SHORT: f64 = 3.0;
 /// How long a file is looked at before its thumbnails are made: going through files stays
@@ -26,8 +26,8 @@ pub struct Film {
     pub moving: bool,
     /// The file, as it was, and since when it's shown.
     of: Option<(PathBuf, Option<SystemTime>, Instant)>,
-    /// The position of each thumbnail (of [`VIDEO_STEPS`]); empty with a PDF, which goes by
-    /// pages anyway.
+    /// The position of each thumbnail the keys go to (of [`VIDEO_STEPS`]); empty with a PDF,
+    /// which goes by pages anyway, and beside the list.
     steps: Vec<u32>,
     /// How a page is shaped (the first one seen: the cells stay when others differ), and
     /// the pages sliding by.
@@ -105,13 +105,14 @@ pub struct Cell {
 impl Cell {
     /// For pictures `aspect` wide (to 1 high) below a preview of `columns` × `rows`, with
     /// `font` pixels each: a seventh of its height, less when [`FEWEST`] wouldn't fit.
-    pub fn of(columns: u16, rows: u16, font: (u16, u16), aspect: f32) -> Cell {
+    /// `wide`: the file is being read, else beside the list, where they are smaller.
+    pub fn of(columns: u16, rows: u16, font: (u16, u16), aspect: f32, wide: bool) -> Cell {
         let (width, fh) = (columns as u32 * font.0 as u32, font.1.max(1) as u32);
         // (a panorama, or a very narrow one: with a margin in its cell)
         let aspect = aspect.clamp(0.4, 2.4);
         let high = |w: u32| ((w.saturating_sub(2 * INSET)) as f32 / aspect).round() as u32 + 2 * INSET;
         let most = ((width + GAP) / FEWEST as u32).saturating_sub(GAP).min(SQUARE);
-        let h = ((rows / 7).clamp(3, 6) as u32 * fh).min(SQUARE);
+        let h = ((rows / 7).clamp(2, if wide { 6 } else { 3 }) as u32 * fh).min(SQUARE);
         let w = ((h.saturating_sub(2 * INSET)) as f32 * aspect).round() as u32 + 2 * INSET;
         let (w, h) = if w > most { (most, high(most).min(h)) } else { (w, h) };
         Cell { w, h, rows: h.div_ceil(fh) as u16, fits: ((width + GAP) / (w + GAP).max(1)) as usize }
@@ -154,13 +155,13 @@ mod tests {
     #[test]
     fn cells_keep_the_shape_and_at_least_eight_fit() {
         // 1500 × 900 pixels
-        let c = Cell::of(150, 45, (10, 20), 16.0 / 9.0);
+        let c = Cell::of(150, 45, (10, 20), 16.0 / 9.0, true);
         assert!(c.fits >= 8 && c.rows <= 6, "{c:?}");
         let (w, h) = c.room();
         assert!((w as f32 / h as f32 - 16.0 / 9.0).abs() < 0.05, "{c:?}");
         // upright: narrower, more of them
-        assert!(Cell::of(150, 45, (10, 20), 9.0 / 16.0).fits > 2 * c.fits);
-        let narrow = Cell::of(60, 45, (10, 20), 16.0 / 9.0);
+        assert!(Cell::of(150, 45, (10, 20), 9.0 / 16.0, true).fits > 2 * c.fits);
+        let narrow = Cell::of(60, 45, (10, 20), 16.0 / 9.0, false);
         assert!(narrow.fits >= 8 && narrow.h < c.h, "{narrow:?}");
     }
 }

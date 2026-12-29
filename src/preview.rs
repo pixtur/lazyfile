@@ -983,8 +983,7 @@ pub struct Part {
 pub fn part(path: &Path, p: &Part) -> Option<DynamicImage> {
     match p.seconds {
         Some(s) => have("ffmpeg").then(|| video_frame(path, &frame_times(p.step, s), p.fit)).flatten(),
-        // (twice the size, then shrunk: thin strokes stay visible)
-        None => have("pdftoppm").then(|| pdf_page(path, p.step, 2 * p.fit.0.max(p.fit.1))).flatten(),
+        None => have("pdftoppm").then(|| pdf_page(path, p.step, p.fit.0.max(p.fit.1))).flatten(),
     }
 }
 

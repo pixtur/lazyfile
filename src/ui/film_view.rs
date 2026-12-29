@@ -1,18 +1,16 @@
-//! The film strip below the wide preview (`src/film.rs` says which thumbnails).
+//! The film strip below the picture of a video or PDF (`src/film.rs` says which thumbnails).
 use super::*;
 use crate::film::{self, Cell};
 use crate::preview::{clock, video_time, Part};
 use crate::strip::{Pic, Place, FADES, GAP};
 use crate::thumbs::Want;
 
-/// The rows the picture above keeps at least.
-const ABOVE: u16 = 12;
 /// Placements of the cells' background: beyond those the picture strip numbers.
 const CELL: u32 = 1 << 30;
 
-/// Whether a file read wide may have the strip, with `rows` left below its facts.
+/// Whether there's room for the strip, with `rows` left below the facts.
 pub(super) fn has_film(app: &App, columns: u16, rows: u16) -> bool {
-    app.cfg.film_strip && app.reading && app.image_mode == ImageMode::Direct && app.picker.is_some() && app.archive.is_none() && matches!(app.mode, Mode::Normal | Mode::Search(_) | Mode::Confirm { .. } | Mode::Input { .. }) && columns >= 40 && rows >= ABOVE + 5
+    app.cfg.film_strip && app.image_mode == ImageMode::Direct && app.picker.is_some() && app.archive.is_none() && matches!(app.mode, Mode::Normal | Mode::Search(_) | Mode::Confirm { .. } | Mode::Input { .. }) && columns >= 24 && rows >= if app.reading { 17 } else { 11 }
 }
 
 /// What the strip shows: a video so many seconds long, or a PDF of so many pages.
@@ -22,17 +20,20 @@ pub(super) enum Reel {
     Pages(u32),
 }
 
-/// Cuts the strip off the bottom of `body` for a file whose picture has `px` pixels, and
-/// draws it; returns what is left for the picture.
+/// Draws the strip in `body` right below the file's picture of `px` pixels; returns the
+/// area for the picture. Beside the list (not reading) it only shows what's in the file:
+/// smaller, without times, and the keys don't go along it.
 pub(super) fn draw_film(f: &mut Frame, body: Rect, app: &mut App, e: &crate::listing::Entry, reel: Reel, px: (u32, u32)) -> Rect {
     let Some(font) = app.picker.as_ref().map(|p| (p.font_size().width.max(1), p.font_size().height.max(1))) else { return body };
     let (now, time) = (std::time::Instant::now(), app.cfg.layout_transition());
     let (fw, fh) = (font.0 as u32, font.1 as u32);
     let aspect = px.0.max(1) as f32 / px.1.max(1) as f32;
     let at = app.preview_offset(&e.path) as u32;
-    let of = |aspect: f32| Cell::of(body.width, body.height, font, aspect);
-    let steps = if let Reel::Video(s) = reel { film::positions(s, of(aspect).fits) } else { Vec::new() };
-    if app.film.show(&e.path, e.modified, steps.clone(), now) {
+    let wide = app.reading;
+    let of = |aspect: f32| Cell::of(body.width, body.height, font, aspect, wide);
+    let fits = |cell: Cell| if wide { cell.fits } else { film::FEWEST };
+    let steps = if let Reel::Video(s) = reel { film::positions(s, fits(of(aspect))) } else { Vec::new() };
+    if app.film.show(&e.path, e.modified, if wide { steps.clone() } else { Vec::new() }, now) {
         app.film.slow = app.slow_drive(&e.path);
     }
     if matches!(reel, Reel::Video(_)) || app.film.aspect == 0.0 {
@@ -47,7 +48,7 @@ pub(super) fn draw_film(f: &mut Frame, body: Rect, app: &mut App, e: &crate::lis
         Reel::Video(_) => (steps.iter().enumerate().map(|(i, s)| (*s, i as f32)).collect(), film::nearest(&steps, at), steps.len()),
         Reel::Pages(pages) => {
             let (pages, at) = (pages as usize, (at as usize).min(pages.saturating_sub(1) as usize));
-            let n = pages.min(cell.fits);
+            let n = pages.min(fits(cell));
             let first = film::first_page(at, pages, n);
             let pos = app.film.slide.advance(&e.path, first, now, time);
             sliding = !app.film.slide.settled(first);
@@ -57,23 +58,20 @@ pub(super) fn draw_film(f: &mut Frame, body: Rect, app: &mut App, e: &crate::lis
     };
     let cells = n as u32 * pitch - GAP;
     let width = (cells.div_ceil(fw) as u16).min(body.width);
-    // a video: perforations above and below; pages: their numbers below
-    let above = u16::from(matches!(reel, Reel::Video(_)));
-    let strip = Rect { y: body.bottom() - cell.rows - 1 - above, height: cell.rows + 1 + above, width, ..body };
+    // right below the picture: the time, or the pages' numbers (beside the list: a few
+    // pixels), then the thumbnails
+    let (above, gap) = if wide { (1, 0) } else { (0, GAP) };
+    let height = above + (cell.h + gap).div_ceil(fh) as u16;
+    let picture = Rect { height: body.height.saturating_sub(height).max(1), ..body };
+    let picture = Rect { height: crate::kitty::fit(px, picture, font).1, ..picture };
+    let strip = Rect { y: picture.bottom(), height, width, ..body };
     match reel {
+        _ if !wide => {}
         Reel::Video(seconds) => {
-            // the film: there before any thumbnail is
-            let holes: String = "▪ ".chars().cycle().take(width as usize).collect();
-            let mut rows = vec![Line::raw(""); strip.height as usize];
-            rows[0] = Line::styled(holes.clone(), fg(OVERLAY0));
-            rows[strip.height as usize - 1] = Line::styled(holes, fg(OVERLAY0));
-            f.render_widget(Paragraph::new(rows).style(Style::default().bg(MANTLE)), strip);
             // the time over the current one
-            let label = Line::from(vec![Span::styled(format!(" {}", clock(video_time(at, seconds))), fg(LAVENDER).bold()), Span::styled(format!(" / {} ", clock(seconds)), fg(SUBTEXT))]).style(Style::default().bg(MANTLE));
+            let label = Line::from(vec![Span::styled(clock(video_time(at, seconds)), fg(LAVENDER).bold()), Span::styled(format!(" / {}", clock(seconds)), fg(SUBTEXT))]);
             let w = (label.width() as u16).min(body.width);
-            let middle = ((on as u32 * pitch + cell.w / 2) / fw) as u16;
-            // (within the film; a short one gives it the room beside)
-            let x = middle.saturating_sub(w / 2).min(width.max(w) - w);
+            let x = ((on as u32 * pitch).div_ceil(fw) as u16).min(body.width - w);
             f.render_widget(Paragraph::new(label), Rect { x: body.x + x, y: strip.y, width: w, height: 1 });
         }
         Reel::Pages(_) => {
@@ -83,13 +81,13 @@ pub(super) fn draw_film(f: &mut Frame, body: Rect, app: &mut App, e: &crate::lis
                 let x = x.round() as i32;
                 if x >= 0 && x as usize + text.len() <= width as usize {
                     let style = if page == at { fg(LAVENDER).bold() } else { fg(OVERLAY0) };
-                    f.render_widget(Paragraph::new(Line::styled(text.clone(), style)), Rect { x: body.x + x as u16, y: strip.bottom() - 1, width: text.len() as u16, height: 1 });
+                    f.render_widget(Paragraph::new(Line::styled(text.clone(), style)), Rect { x: body.x + x as u16, y: strip.y, width: text.len() as u16, height: 1 });
                 }
             }
         }
     }
 
-    let y = (strip.y as u32 + above as u32) * fh + (cell.rows as u32 * fh - cell.h) / 2;
+    let y = (strip.y + above) as u32 * fh + gap;
     let room = cell.room();
     let mut places = Vec::new();
     // `w` × `h` pixels in the middle of the cell `d` from the left, cut off at the ends
@@ -101,7 +99,10 @@ pub(super) fn draw_film(f: &mut Frame, body: Rect, app: &mut App, e: &crate::lis
         }
     };
     // (the highlight stays while the pages slide through it)
-    put(Pic::Active, CELL, (cell.w, cell.h), on as f32, 1);
+    // (beside the list: only once the wheel went somewhere)
+    if wide || at > 0 {
+        put(Pic::Active, CELL, (cell.w, cell.h), on as f32, 1);
+    }
     let mut fading = false;
     let mut wants: Vec<(u32, Want)> = Vec::new();
     for &(step, d) in &shown {
@@ -142,7 +143,7 @@ pub(super) fn draw_film(f: &mut Frame, body: Rect, app: &mut App, e: &crate::lis
     } else if app.film.slow {
         wants.truncate(1);
     }
-    if rested && !std::mem::replace(&mut app.film.ahead, true) && !steps.is_empty() {
+    if rested && !std::mem::replace(&mut app.film.ahead, true) && wide && !steps.is_empty() {
         // the large pictures of the positions beside: known only now
         app.preview_asked = None;
     }
@@ -151,5 +152,5 @@ pub(super) fn draw_film(f: &mut Frame, body: Rect, app: &mut App, e: &crate::lis
         let _ = tx.send(crate::app::Msg::Film(k, t));
     });
     app.film.moving = !rested || fading || sliding || app.film_thumbs.pending();
-    Rect { height: body.height - strip.height - 1, ..body }
+    picture
 }
