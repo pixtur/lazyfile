@@ -327,7 +327,9 @@ fn draw_all(f: &mut Frame, app: &mut App) {
     }
     draw_toast(f, main, app);
     // a directly placed image would cover popups (a yes or no is asked in the footer)
-    if !matches!(app.mode, Mode::Normal | Mode::Search(_) | Mode::Confirm { .. }) {
+    // (a name typed while reading is over the list, beside the picture)
+    let beside = app.reading && matches!(app.mode, Mode::Input { .. });
+    if !beside && !matches!(app.mode, Mode::Normal | Mode::Search(_) | Mode::Confirm { .. }) {
         app.image_slot = None;
     }
     if !app.strip.active {

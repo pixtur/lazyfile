@@ -6988,3 +6988,77 @@ fn wait_search_done(app: &mut App) {
         }
     }
 }
+
+#[test]
+fn page_keys_go_through_the_pictures_being_read() {
+    let (_d, mut app, _) = reading_pictures(Config::default());
+    app.hits.list.height = 3;
+    app.on_key(key(KeyCode::PageDown));
+    assert!(app.reading && shown(&app) == "photo-004.jpg", "a page is two files here: {}", shown(&app));
+    app.on_key(key(KeyCode::PageUp));
+    assert_eq!(shown(&app), "photo-002.jpg");
+    app.on_key(key(KeyCode::End));
+    assert_eq!(shown(&app), "photo-005.jpg");
+    app.on_key(key(KeyCode::Home));
+    assert!(app.reading && shown(&app) == "photo-001.jpg");
+}
+
+#[test]
+fn home_and_end_go_all_the_way_in_a_file_with_pages() {
+    let (_d, mut app, _) = reading_pictures(Config::default());
+    let path = app.preview_entry().unwrap().path;
+    app.preview = Some(std::sync::Arc::new(crate::preview::Preview { path: path.clone(), encoded: None, modified: None, facts: vec![], body: crate::preview::Body::None, stats: None, page: 0, pages: Some(9), line_map: None, hex: None }));
+    for (code, at) in [(KeyCode::PageDown, 1), (KeyCode::End, 8), (KeyCode::PageUp, 7), (KeyCode::Home, 0)] {
+        app.on_key(key(code));
+        assert_eq!(app.preview_offset(&path), at, "{code:?}");
+    }
+}
+
+#[test]
+fn a_new_folder_for_the_selection_while_reading() {
+    let (_d, mut app, r) = reading_pictures(Config::default());
+    // 2 and 3 selected, on to 4: grouped, still on 4
+    app.on_key(ch(' '));
+    app.on_key(ch(' '));
+    app.on_key(ch('N'));
+    app.tick();
+    assert!(app.reading && matches!(app.mode, Mode::Input { kind: InputKind::GroupFolder, .. }), "named while the picture stays");
+    assert!(screen_text(&mut app).contains("New folder for the 2 items selected"));
+    // (narrow: the list has no room of its own beside the picture)
+    for w in [50, 70, 90, 99, 120, 200] {
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, 30)).unwrap();
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        let text: String = term.backend().buffer().content.iter().map(|c| c.symbol()).collect();
+        assert!(text.contains("New folder for"), "{w} columns");
+    }
+    app.on_key(key(KeyCode::Esc));
+    assert!(app.reading && app.selection.len() == 2 && shown(&app) == "photo-004.jpg", "cancelled");
+    app.on_key(ch('N'));
+    type_text(&mut app, "best");
+    app.on_key(key(KeyCode::Enter));
+    settle(&mut app);
+    app.reload();
+    assert!(r.join("best/photo-002.jpg").exists() && r.join("best/photo-003.jpg").exists());
+    assert!(app.reading && app.selection.is_empty() && shown(&app) == "photo-004.jpg", "{}", shown(&app));
+    // the one shown is selected itself: on with the next
+    app.selection.insert(r.join("photo-004.jpg"));
+    app.on_key(key(KeyCode::F(7)));
+    type_text(&mut app, "best");
+    app.on_key(key(KeyCode::Enter));
+    settle(&mut app);
+    app.reload();
+    assert!(app.reading && r.join("best/photo-004.jpg").exists() && shown(&app) == "photo-005.jpg");
+    // nothing selected: an empty folder, the picture stays
+    app.on_key(ch('N'));
+    type_text(&mut app, "later");
+    app.on_key(key(KeyCode::Enter));
+    settle(&mut app);
+    assert!(app.reading && r.join("later").is_dir() && shown(&app) == "photo-005.jpg");
+    // the last ones: nothing left to read, back in the list on the folder
+    app.selection.extend([r.join("photo-001.jpg"), r.join("photo-005.jpg")]);
+    app.on_key(ch('N'));
+    type_text(&mut app, "rest");
+    app.on_key(key(KeyCode::Enter));
+    settle(&mut app);
+    assert!(!app.reading && shown(&app) == "rest" && r.join("rest/photo-005.jpg").exists());
+}

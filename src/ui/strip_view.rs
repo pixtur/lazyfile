@@ -10,7 +10,7 @@ const SPACE: u16 = 2;
 /// is read in a list; returns what is left for the file.
 pub(super) fn draw_strip(f: &mut Frame, area: Rect, app: &mut App) -> Rect {
     let font = app.picker.as_ref().map(|p| (p.font_size().width.max(1), p.font_size().height.max(1)));
-    let on = app.cfg.picture_strip && app.reading && app.image_mode == ImageMode::Direct && matches!(app.mode, Mode::Normal | Mode::Confirm { .. }) && app.search().is_none() && app.archive.is_none() && area.width >= 60 && area.height >= 10;
+    let on = app.cfg.picture_strip && app.reading && app.image_mode == ImageMode::Direct && matches!(app.mode, Mode::Normal | Mode::Confirm { .. } | Mode::Input { .. }) && app.search().is_none() && app.archive.is_none() && area.width >= 60 && area.height >= 10;
     let shows = app.focused().is_some_and(|e| thumbs::has_picture(e.kind));
     let (Some(font), true, true) = (font, shows, on) else {
         app.strip.leave();

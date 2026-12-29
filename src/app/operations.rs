@@ -616,7 +616,9 @@ impl App {
         }
         // items that are gone leave the selection (those inside an archive stay)
         self.selection.retain(|p| ops::exists(p) || crate::archive::split(p).is_some());
-        let focus = self.focus_after.take().or_else(|| results.iter().find(|p| p.parent() == Some(self.cwd.as_path())).cloned());
+        // reading: the file shown stays (you may be further on by now)
+        let here = self.focused().filter(|e| self.reading && kind == DoneKind::Do && ops::exists(&e.path)).map(|e| e.path.clone());
+        let focus = here.or(self.focus_after.take()).or_else(|| results.iter().find(|p| p.parent() == Some(self.cwd.as_path())).cloned());
         let name = focus.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
         let cwd = self.cwd.clone();
         self.load_dir(&cwd, name.as_deref());
@@ -919,7 +921,12 @@ impl App {
                     }
                 }
                 let first = text.split('/').find(|s| !s.is_empty()).unwrap_or(text);
-                self.focus_after = Some(self.cwd.join(first));
+                // (reading: on with the pictures; none left: to the folder)
+                let next = self.reading.then(|| self.read_after_selection()).flatten();
+                if next.is_none() {
+                    (self.reading, self.read_on) = (false, None);
+                }
+                self.focus_after = Some(next.unwrap_or_else(|| self.cwd.join(first)));
                 self.selection.clear();
                 self.send(Request::Group { dir, sources });
             }

@@ -987,7 +987,10 @@ impl App {
     fn half_page(&mut self, down: bool) {
         let rows = if self.reading { self.hits.preview.height } else { self.hits.list.height };
         let d = (rows as isize / 2).max(1) * if down { 1 } else { -1 };
-        if self.reading {
+        if self.reading && self.reading_picture() {
+            // (half a page of files: the list's height)
+            self.read_file((self.hits.list.height as isize / 2).max(1) * d.signum());
+        } else if self.reading {
             self.scroll_preview_by(d);
         } else {
             self.move_cursor(d);

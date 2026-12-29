@@ -14,6 +14,9 @@
   Photos and videos also by length, resolution and orientation: read in the background once
   the filters are open, and kept in `~/.cache/lazyfile/media`.
   `Tab` in the search now goes name → inside files → filters → name; `Shift+Tab` back.
+- Reading a picture wide, `PgUp` `PgDn` go a page of files back or on, `Home` `End` to the
+  first and last file (they did nothing). In a PDF or video, `Home` `End` go to its start and
+  end, not just one step.
 - **When the files below a folder were modified**: its preview shows them as a calendar bar
   above the extensions and sizes, over years, months or the days of one month, whichever
   fits. Click a year or month to search the folder for those files.
@@ -27,6 +30,8 @@
   where (`M` and a bookmark's number is enough); then you're back with the next file. With
   two panels they go straight to the other one. The keyboard guard now holds while reading
   too.
+- `N` (`F7`) while reading makes a new folder and moves the selection into it, without leaving
+  the wide preview.
 - Konsole: photos show faster (at preview size around 20 ms from picture to screen instead
   of 50). They are sent as JPEG; transparent pictures, screenshots and text stay PNG.
 - Small pictures fill the preview: enlarged smoothly, at most 4× (a 512 px CT slice

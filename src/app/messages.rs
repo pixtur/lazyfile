@@ -403,9 +403,10 @@ impl App {
     /// Scroll the preview text by `delta` lines (clamped to its end).
     pub(super) fn scroll_preview_by(&mut self, delta: isize) {
         let Some(e) = self.preview_entry() else { return };
-        // a PDF turns pages: one per step
+        // a PDF turns pages: one per step (Home and End: all the way)
         if let Some(pages) = self.preview.as_ref().filter(|p| p.path == e.path).and_then(|p| p.pages) {
-            let at = self.preview_offset(&e.path).saturating_add_signed(delta.signum()).min(pages.saturating_sub(1) as usize);
+            let step = if delta.unsigned_abs() >= isize::MAX as usize / 4 { delta } else { delta.signum() };
+            let at = self.preview_offset(&e.path).saturating_add_signed(step).min(pages.saturating_sub(1) as usize);
             self.preview_scroll = Some((e.path, at, 0));
             return;
         }
@@ -543,6 +544,20 @@ impl App {
         }
     }
 
+    /// While reading: `by` files on (or back).
+    pub(super) fn read_file(&mut self, by: isize) {
+        match &mut self.mode {
+            Mode::Search(s) => s.cursor = s.cursor.saturating_add_signed(by).min(s.hits.len().saturating_sub(1)),
+            _ => self.move_cursor(by),
+        }
+    }
+
+    /// The file being read is a picture, one without pages to turn.
+    pub(super) fn reading_picture(&self) -> bool {
+        let pages = |path: &Path| self.preview.as_ref().is_some_and(|p| p.path == path && p.pages.is_some());
+        self.preview_entry().is_some_and(|e| e.kind == crate::theme::Kind::Image && !pages(&e.path))
+    }
+
     /// Keys while reading a file. Returns false for keys that end reading (and then
     /// do what they do in the list).
     pub(super) fn on_reading_key(&mut self, k: KeyEvent) -> bool {
@@ -552,11 +567,17 @@ impl App {
             // ↑↓: the previous / next file, still reading, whatever kind it is; Shift+↑↓ move
             // within it (scroll text, turn pages, seek in a video)
             KeyCode::Up | KeyCode::Down if !shift => {
-                let d = if k.code == KeyCode::Up { -1 } else { 1 };
-                match &mut self.mode {
-                    Mode::Search(s) => s.cursor = s.cursor.saturating_add_signed(d).min(s.hits.len().saturating_sub(1)),
-                    _ => self.move_cursor(d),
-                }
+                self.read_file(if k.code == KeyCode::Up { -1 } else { 1 });
+            }
+            // a picture has nothing to scroll: by pages through the files, as in the list
+            KeyCode::PageUp | KeyCode::PageDown | KeyCode::Home | KeyCode::End if self.reading_picture() => {
+                let list = (self.hits.list.height as isize - 1).max(1);
+                self.read_file(match k.code {
+                    KeyCode::PageUp => -list,
+                    KeyCode::PageDown => list,
+                    KeyCode::Home => isize::MIN / 2,
+                    _ => isize::MAX / 2,
+                });
             }
             KeyCode::Up => self.scroll_preview_by(-1),
             KeyCode::Down => self.scroll_preview_by(1),
@@ -604,14 +625,15 @@ impl App {
         true
     }
 
-    /// Trash, move, copy, undo and redo: the keys that act on the file being read and go on.
+    /// Trash, move, copy, a new folder, undo and redo: the keys that act on the file being read and go on.
     fn sorts(&self, k: &KeyEvent) -> bool {
         let normal = matches!(self.mode, Mode::Normal);
         let typing = matches!(&self.mode, Mode::Search(s) if s.in_grep);
         match k.code {
             KeyCode::Char('z' | 'y') if k.modifiers == KeyModifiers::CONTROL => normal,
+            KeyCode::Char('N') => normal && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT),
             KeyCode::Char('D' | 'M' | 'C' | 'U' | 'Y') => !typing && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT),
-            KeyCode::Delete | KeyCode::F(5 | 6 | 8) => normal,
+            KeyCode::Delete | KeyCode::F(5..=8) => normal,
             _ => false,
         }
     }
@@ -629,11 +651,20 @@ impl App {
             Mode::Search(_) => folder.is_none(),
             // a yes or no is asked in the footer: the picture it is about stays
             Mode::Confirm { .. } => return,
+            // the new folder's name is typed over the list: the picture stays, too
+            Mode::Input { kind: InputKind::NewFolder | InputKind::GroupFolder, .. } => return,
             // the others take the list's place, which needs its width
             _ => return self.reading = false,
         };
         self.read_on = None;
         self.reading = same;
+    }
+
+    /// The file to read once the selection is gone from the list: this one, else the next
+    /// that stays, else the one before.
+    pub(super) fn read_after_selection(&self) -> Option<PathBuf> {
+        let at = |k: usize| self.view.get(k).map(|&i| &self.entries[i]).filter(|e| !e.is_dir && !self.selection.contains(&e.path));
+        (self.cursor..self.view.len()).chain((0..self.cursor).rev()).find_map(at).map(|e| e.path.clone())
     }
 
     /// Quick edit of the file being read, from the top line shown.
