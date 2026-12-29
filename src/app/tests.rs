@@ -7390,6 +7390,12 @@ fn a_video_has_a_film_strip_the_keys_go_along() {
     assert!(app.film.places.iter().all(|p| p.y >= large.bottom() as u32 * app.picker.as_ref().unwrap().font_size().height as u32), "below the picture");
     let row: String = text.chars().skip(200 * large.bottom() as usize).take(200).collect();
     assert!(row.contains("0:00 / 0:02"), "right below it: {row}");
+    let below = |text: &str, app: &App| -> String {
+        let end = app.film.places.iter().map(|p| p.y + p.h).max().unwrap().div_ceil(app.picker.as_ref().unwrap().font_size().height as u32);
+        text.chars().skip(200 * end as usize).take(200).collect()
+    };
+    let times = below(&text, &app);
+    assert!(times.contains("0:00 ") && times.contains("0:01 "), "the time of each: {times}");
     let first = active(&app);
     app.on_key(shift(KeyCode::Down));
     assert_eq!(app.preview_offset(&r.join("clip-001.mp4")), 49);
@@ -7400,7 +7406,9 @@ fn a_video_has_a_film_strip_the_keys_go_along() {
     assert_eq!(app.preview_offset(&r.join("clip-001.mp4")), 0);
     // six seconds: more of them; the wheel goes in finer steps
     app.on_key(key(KeyCode::Down));
-    wait(&mut app, &|a| a.film.active && thumbs(a) >= 8);
+    let text = wait(&mut app, &|a| a.film.active && thumbs(a) >= 8);
+    let times = below(&text, &app);
+    assert!(times.contains("0:00.6") && times.contains("0:05.5"), "tenths, or they would repeat: {times}");
     let p = r.join("clip-002.mp4");
     app.scroll_preview_by(3);
     assert_eq!(app.preview_offset(&p), 1);

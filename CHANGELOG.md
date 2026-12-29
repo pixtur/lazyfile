@@ -10,7 +10,7 @@
   only the movement.
 - **The film strip** (Konsole): a row of thumbnails below a video shows
   positions from start to end (under 3 s: the first and the last frame), the current one
-  highlighted with its time. `Shift+↑↓` go from one to the next, the wheel in finer steps.
+  highlighted with its time, the time of each faint below. `Shift+↑↓` go from one to the next, the wheel in finer steps.
   A PDF shows the pages around the current one, with their numbers. Beside the list: eight
   smaller ones, to look at. No line above pictures any more.
   Also in the search. `film_strip = false` brings the seek bar back. Videos of under a

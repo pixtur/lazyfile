@@ -98,7 +98,7 @@ along; the large picture follows when you stop.
 
 A row of thumbnails right below a video shows what happens in it, and that it is a
 video: 8 to 20 positions from start to end, as many as fit; under 3 seconds the first
-and the last frame. The current one is highlighted, its time above it. `Shift+↑`
+and the last frame. The current one is highlighted, its time above it; the time of each is faint below. `Shift+↑`
 `Shift+↓` go from thumbnail to thumbnail, the wheel in finer steps, `Home` `End` to the
 ends. It shows in the search, too.
 

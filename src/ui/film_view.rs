@@ -61,7 +61,9 @@ pub(super) fn draw_film(f: &mut Frame, body: Rect, app: &mut App, e: &crate::lis
     // right below the picture: the time, or the pages' numbers (beside the list: a few
     // pixels), then the thumbnails
     let (above, gap) = if wide { (1, 0) } else { (0, GAP) };
-    let height = above + (cell.h + gap).div_ceil(fh) as u16;
+    // (under a video's thumbnails: the time of each)
+    let below = u16::from(wide && matches!(reel, Reel::Video(_)));
+    let height = above + (cell.h + gap).div_ceil(fh) as u16 + below;
     let picture = Rect { height: body.height.saturating_sub(height).max(1), ..body };
     let picture = Rect { height: crate::kitty::fit(px, picture, font).1, ..picture };
     let strip = Rect { y: picture.bottom(), height, width, ..body };
@@ -73,6 +75,18 @@ pub(super) fn draw_film(f: &mut Frame, body: Rect, app: &mut App, e: &crate::lis
             let w = (label.width() as u16).min(body.width);
             let x = ((on as u32 * pitch).div_ceil(fw) as u16).min(body.width - w);
             f.render_widget(Paragraph::new(label), Rect { x: body.x + x, y: strip.y, width: w, height: 1 });
+            // the time of each below it, very faint; left out where it would touch the one before
+            let fine = seconds < steps.len() as f64;
+            let mut end = 0;
+            for (i, &step) in steps.iter().enumerate() {
+                let text = film::stamp(video_time(step, seconds), fine);
+                let (w, middle) = (text.len() as u16, ((i as u32 * pitch + cell.w / 2) / fw) as u16);
+                let x = middle.saturating_sub(w / 2);
+                if x >= end && x + w <= body.width {
+                    f.render_widget(Paragraph::new(Line::styled(text, fg(blend(TEXT, BASE, 0.3)))), Rect { x: body.x + x, y: strip.bottom() - 1, width: w, height: 1 });
+                    end = x + w + 1;
+                }
+            }
         }
         Reel::Pages(_) => {
             for &(page, d) in &shown {

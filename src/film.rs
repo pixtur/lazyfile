@@ -87,6 +87,13 @@ pub fn first_page(at: usize, n: usize, fits: usize) -> usize {
     at.saturating_sub(fits / 2).min(n.saturating_sub(fits))
 }
 
+/// The time under a thumbnail; with tenths (`fine`) where whole seconds would repeat.
+pub fn stamp(seconds: f64, fine: bool) -> String {
+    let tenths = (seconds * 10.0 + 1e-6) as u64 % 10;
+    let clock = crate::preview::clock(seconds + 1e-7);
+    if fine { format!("{clock}.{tenths}") } else { clock }
+}
+
 /// Which of `steps` position `at` is nearest to.
 pub fn nearest(steps: &[u32], at: u32) -> usize {
     (0..steps.len()).min_by_key(|&i| steps[i].abs_diff(at)).unwrap_or(0)
@@ -137,6 +144,7 @@ mod tests {
             assert!(p.windows(2).all(|w| w[0] < w[1]));
         }
         assert_eq!(nearest(&[0, 7, 14], 9), 1);
+        assert_eq!([stamp(62.5, false), stamp(1.9, true), stamp(3661.0, false)], ["1:02", "0:01.9", "1:01:01"]);
         assert_eq!([0, 5, 6, 50, 97, 99].map(|at| first_page(at, 100, 11)), [0, 0, 1, 45, 89, 89]);
         assert_eq!(first_page(3, 5, 11), 0, "all of them");
     }

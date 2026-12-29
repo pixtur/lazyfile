@@ -14,7 +14,7 @@ the same for a document's pages. Decided with the user on 2026-12-29. The pictur
 | Videos | 8 to 20 positions over the whole length, as many as fit; under 3 s the first and the last frame | User. Two frames say whether anything moves |
 | PDFs | The pages around the current one, sliding; all of them when they fit; one page: no row | 300 pages don't fit |
 | Look | Plain cells; pages have their numbers above. No line between facts and picture | User, 2026-12-29: the perforations and the line were too much |
-| Time | Above the current thumbnail, instead of the seek bar in the facts | |
+| Time | Above the current thumbnail, instead of the seek bar in the facts; of each below, very faint (tenths where seconds would repeat) | User, 2026-12-29 |
 | Keys | `Shift+↑↓` `PgUp` `PgDn` go by thumbnail; the wheel keeps the 50 fine steps | Else several presses until the highlight moves |
 | When | Asked for once the large picture is there and you rest on the file (0.15 s) | Stepping through files stays as fast as before |
 | Slow drives | One thumbnail at a time | |

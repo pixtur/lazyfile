@@ -991,15 +991,15 @@ pub fn video_time(step: u32, duration: f64) -> f64 {
     if step == 0 {
         return 3.0f64.min(duration / 10.0);
     }
-    (duration * step as f64 / (VIDEO_STEPS - 1) as f64).min((duration - 0.5).max(0.0))
+    // (a clip of 3 seconds may look quite different half a second before its end)
+    let end = if duration < 3.0 { 0.1 } else { 0.5 };
+    (duration * step as f64 / (VIDEO_STEPS - 1) as f64).min((duration - end).max(0.0))
 }
 
-/// Where to look for the frame of `step`: there, else earlier. (The last one of a clip of
-/// 3 seconds: nearly at its end, which half a second before may not be like at all.)
+/// Where to look for the frame of `step`: there, else earlier.
 fn frame_times(step: u32, duration: f64) -> Vec<String> {
     let t = video_time(step, duration);
-    let end = (step == VIDEO_STEPS - 1 && duration < 3.0).then_some(duration - 0.1);
-    end.into_iter().chain([t]).map(|t| format!("{t:.2}")).chain(["0".to_string()]).collect()
+    [t, t.min(duration - 0.5).max(0.0), 0.0].map(|t| format!("{t:.2}")).to_vec()
 }
 
 /// The first of `times` that has a frame, made no larger than `fit` pixels.
@@ -1162,6 +1162,7 @@ pub(crate) mod tests {
     fn video_scrubbing() {
         assert_eq!(video_time(0, 100.0), 3.0);
         assert_eq!(video_time(VIDEO_STEPS - 1, 100.0), 99.5);
+        assert_eq!(frame_times(VIDEO_STEPS - 1, 2.0), ["1.90", "1.50", "0.00"]);
         assert!((video_time(VIDEO_STEPS / 2, 100.0) - 51.0).abs() < 1.5);
         if !have("ffmpeg") || !have("ffprobe") {
             return; // ffmpeg is optional
