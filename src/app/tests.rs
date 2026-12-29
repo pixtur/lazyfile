@@ -6956,7 +6956,7 @@ fn photos_and_videos_are_read_once_the_filters_are_open() {
     wait(&mut app);
     // short: down to its row, ticked
     use crate::search::Group;
-    let short = Facet::Media(Group::Length, 0);
+    let short = Facet::Media(Group::Length, 1);
     for _ in 0..60 {
         if app.search().unwrap().filter_at.as_ref() == Some(&short) {
             break;
@@ -7082,7 +7082,7 @@ fn only_what_the_other_filters_leave_is_read() {
             assert!(t.elapsed() < Duration::from_secs(5), "{} hits", app.search().unwrap().hits.len());
         }
     };
-    let (mov, mp4, short) = (Facet::Ext("mov".into()), Facet::Ext("mp4".into()), Facet::Media(crate::search::Group::Length, 0));
+    let (mov, mp4, short) = (Facet::Ext("mov".into()), Facet::Ext("mp4".into()), Facet::Media(crate::search::Group::Length, 1));
     app.search_mut().unwrap().tick(&mov);
     app.on_key(key(KeyCode::BackTab));
     app.tick();
@@ -7131,4 +7131,36 @@ fn the_files_around_are_prepared_in_the_list_and_in_the_search() {
     app.ask_preview();
     let want: Vec<String> = [4, 5, 6, 2, 3].iter().map(|&k| hit(&app, k)).collect();
     assert_eq!(ahead(&app, false).into_iter().map(|a| a.0).collect::<Vec<_>>(), want);
+}
+
+#[test]
+fn inverting_in_the_search_swaps_its_hits_only() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    for n in 1..=3 {
+        for ext in ["mov", "heic"] {
+            std::fs::write(r.join(format!("photo-00{n}.{ext}")), "x").unwrap();
+        }
+    }
+    app.reload();
+    app.on_key(ch('/'));
+    wait_search_done(&mut app);
+    app.search_mut().unwrap().tick(&Facet::Ext("mov".into()));
+    let t = Instant::now();
+    while app.search().unwrap().hits.len() != 3 {
+        app.tick();
+        if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(5)) {
+            app.on_msg(m);
+        }
+        assert!(t.elapsed() < Duration::from_secs(5), "three mov");
+    }
+    // one to keep; the others selected instead, no photo beside them
+    app.selection.insert(r.join("photo-002.mov"));
+    app.on_key(ch(':'));
+    app.cmd.input.set("invert_selection");
+    app.on_key(key(KeyCode::Enter));
+    assert!(matches!(app.mode, Mode::Search(_)), "back in the search");
+    let mut got: Vec<PathBuf> = app.selection.iter().cloned().collect();
+    got.sort();
+    assert_eq!(got, [r.join("photo-001.mov"), r.join("photo-003.mov")]);
 }

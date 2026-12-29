@@ -56,7 +56,8 @@ straight there, also from the list).
   one year among the hits, the months show at once. *unknown*: no date.
 - Each date row has four thin bars, the newest on top: the quarters of a year, about the
   weeks of a month.
-- **Photos and videos** have groups of their own: *length*, *resolution*, *orientation*.
+- **Photos and videos** have groups of their own: *length*, *resolution*, *aspect*,
+  *orientation*.
   They are read in the background once you go to the filters (or click *read media
   details*); the counts fill in, and the top says how many are left. What was read is
   kept in `~/.cache/lazyfile/media`, so the next time is quick.
@@ -65,8 +66,11 @@ straight there, also from the list).
     its files weren't read: at most that many. Tick the row to read them.
   - Resolutions go by either side, so an upright 1080p video is 1080p too. A label is where
     its row begins (*720p*: up to 1080p), as with the sizes.
+  - An aspect is upright or not: *4:3* has 1440×1080 and 1080×1440. *wider*: than 16:9.
   - *unknown*: couldn't be read. JPEG, HEIC, MP4 and MOV need no tool; other videos (MKV,
     WebM, AVI) need `ffprobe`.
+- To keep a few and drop the rest: `Space` on those to keep, then `:invert_selection` selects
+  the other hits instead (only hits: what the filters leave out stays), then `D`.
 - The bottom border says what is ticked.
 
 | Key (in the filters) | |

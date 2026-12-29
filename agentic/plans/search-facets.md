@@ -22,7 +22,7 @@
 
 ## Stage 2: photos and videos
 - [x] Background scan, only of photos and videos, only once the filters are opened
-- [x] Duration, resolution, orientation; MP4/MOV read directly, `ffprobe` for the rest
+- [x] Duration, resolution, aspect, orientation; MP4/MOV read directly, `ffprobe` for the rest
 - [x] Cache by path, size and date; counts fill in, progress is shown
 
 ## Stage 3: the rest

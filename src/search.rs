@@ -38,7 +38,7 @@ pub struct Summary {
     /// The same without the last, each month in four (see [`Summary::date_steps`]).
     weeks: Vec<usize>,
     /// Photos and videos by [`Group`] and row, and the lengths in four steps per row.
-    media: [[usize; ROWS]; 3],
+    media: [[usize; ROWS]; GROUPS],
     lengths: [[usize; FINE_STEPS]; UNKNOWN],
     /// What counts photos or videos that aren't read (see [`Summary::at_most`]).
     open_exts: HashSet<String>,
@@ -157,22 +157,26 @@ pub enum Group {
     /// How long a video is.
     Length,
     Resolution,
+    /// The sides' ratio, upright or not.
+    Aspect,
     Shape,
 }
 
-const ROWS: usize = 8;
+const GROUPS: usize = Group::ALL.len();
+const ROWS: usize = 9;
 /// The row of files whose metadata couldn't be read.
 pub const UNKNOWN: usize = ROWS - 1;
 /// Where the rows of [`Group::Length`] begin, in seconds (the last: where its bar ends).
-const LENGTHS: [f32; UNKNOWN + 1] = [0.0, 10.0, 30.0, 60.0, 300.0, 1200.0, 3600.0, 10800.0];
+const LENGTHS: [f32; UNKNOWN + 1] = [0.0, 3.0, 10.0, 30.0, 60.0, 300.0, 1200.0, 3600.0, 10800.0];
 
 impl Group {
-    pub const ALL: [Group; 3] = [Group::Length, Group::Resolution, Group::Shape];
+    pub const ALL: [Group; 4] = [Group::Length, Group::Resolution, Group::Aspect, Group::Shape];
 
     pub fn title(self) -> &'static str {
         match self {
             Group::Length => "Length",
             Group::Resolution => "Resolution",
+            Group::Aspect => "Aspect",
             Group::Shape => "Orientation",
         }
     }
@@ -180,8 +184,9 @@ impl Group {
     /// A row's label: as with the sizes, where it begins.
     pub fn label(self, row: usize) -> &'static str {
         let rows: &[&str] = match self {
-            Group::Length => &["<10s", "10s", "30s", "1m", "5m", "20m", "1h"],
+            Group::Length => &["<3s", "3s", "10s", "30s", "1m", "5m", "20m", "1h"],
             Group::Resolution => &["<480p", "480p", "720p", "1080p", "4K", "20MP", "40MP"],
+            Group::Aspect => &["1:1", "4:3", "3:2", "16:9", "wider", "other"],
             Group::Shape => &["landscape", "portrait", "square"],
         };
         rows.get(row).copied().unwrap_or("unknown")
@@ -203,6 +208,16 @@ impl Group {
                     _ if long >= 1280 || short >= 720 => 2,
                     _ if long >= 640 || short >= 480 => 1,
                     _ => 0,
+                }
+            })),
+            Group::Aspect => Some(m.px.map_or(UNKNOWN, |(w, h)| {
+                let ratio = w.max(h) as f32 / w.min(h).max(1) as f32;
+                // (within 2%: 1366×768 is 16:9, too)
+                let near = |r: f32| (ratio / r - 1.0).abs() <= 0.02;
+                match [1.0, 4.0 / 3.0, 3.0 / 2.0, 16.0 / 9.0].into_iter().position(near) {
+                    Some(row) => row,
+                    None if ratio > 16.0 / 9.0 => 4,
+                    None => 5,
                 }
             })),
             Group::Shape => Some(m.px.map_or(UNKNOWN, |(w, h)| {
@@ -290,15 +305,18 @@ impl Filters {
                 _ if row == UNKNOWN => format!("{} unknown", g.title().to_lowercase()),
                 Group::Length if row > 0 && row + 1 < UNKNOWN => format!("{}–{}", g.label(row), g.label(row + 1)),
                 Group::Length if row > 0 => format!("{}–", g.label(row)),
+                Group::Aspect if row == 4 => "wider than 16:9".to_string(),
+                Group::Aspect if row == 5 => "other aspect".to_string(),
                 _ => g.label(row).to_string(),
             };
             ticked.map(text).collect()
         };
-        let groups: [Vec<String>; 6] = [
+        let groups: [Vec<String>; 7] = [
             self.exts.iter().map(|e| if e.is_empty() { "no extension".to_string() } else { format!(".{e}") }).collect(),
             self.sizes.iter().map(size).collect(),
             media(Group::Length),
             media(Group::Resolution),
+            media(Group::Aspect),
             media(Group::Shape),
             self.dates.iter().map(|w| if *w == When::Unknown { "no date".into() } else { w.label() }).collect(),
         ];
@@ -397,7 +415,7 @@ impl Summary {
         let listed = |row: &usize| counts[*row] > 0 || ticked.media.contains(&(g, *row));
         let mut rows: Vec<usize> = (0..UNKNOWN).filter(listed).collect();
         // (a scale: without gaps)
-        if g != Group::Shape && let (Some(&a), Some(&b)) = (rows.first(), rows.last()) {
+        if matches!(g, Group::Length | Group::Resolution) && let (Some(&a), Some(&b)) = (rows.first(), rows.last()) {
             rows = (a..=b).collect();
         }
         rows.extend(Some(UNKNOWN).filter(listed));
@@ -458,7 +476,7 @@ pub fn facet(paths: &[Item], ranked: &[usize], ticked: &Filters, medias: &Medias
         let date_ok = months.as_ref().is_none_or(|m| m[month]);
         // not read, as another filter leaves it out: it may pass (a photo has no length)
         let open = !(ext_ok && size_ok && date_ok) && media_ticked.contains(&true) && known.is_some_and(|k| k.info.is_none() && (k.video || !media_ticked[Group::Length as usize]));
-        let media_ok: [bool; 3] = std::array::from_fn(|g| open || !media_ticked[g] || rows[g].is_some_and(|r| ticked.media.contains(&(Group::ALL[g], r))));
+        let media_ok: [bool; GROUPS] = std::array::from_fn(|g| open || !media_ticked[g] || rows[g].is_some_and(|r| ticked.media.contains(&(Group::ALL[g], r))));
         let failed = [ext_ok, size_ok, date_ok].iter().chain(&media_ok).filter(|ok| !**ok).count();
         // counted in a group when it is the only one that leaves it out, or none does
         let counts = |ok: bool| failed == 0 || (failed == 1 && !ok);
@@ -480,7 +498,7 @@ pub fn facet(paths: &[Item], ranked: &[usize], ticked: &Filters, medias: &Medias
                 sum.weeks[m * FINE_STEPS + d * FINE_STEPS / DAYS] += 1;
             }
         }
-        for g in (0..3).filter(|&g| counts(media_ok[g])) {
+        for g in (0..GROUPS).filter(|&g| counts(media_ok[g])) {
             let Some(row) = rows[g] else { continue };
             sum.media[g][row] += 1;
             if Group::ALL[g] == Group::Length && let Some(secs) = known.and_then(|k| k.info?.secs) {
@@ -1970,18 +1988,24 @@ mod tests {
         let (all, sum) = of(&[]);
         assert_eq!(all.len(), 6);
         let none = Filters::default();
-        assert_eq!(sum.media_rows(Group::Length, &none), [(0, 1), (1, 0), (2, 0), (3, 1), (UNKNOWN, 1)], "videos only, without gaps");
-        assert_eq!(sum.media_steps(Group::Length, 0), [0, 0, 0, 1], "9.9 s: the end of its row");
+        assert_eq!(sum.media_rows(Group::Length, &none), [(1, 1), (2, 0), (3, 0), (4, 1), (UNKNOWN, 1)], "videos only, without gaps");
+        assert_eq!(sum.media_steps(Group::Length, 1), [0, 0, 0, 1], "9.9 s: the end of its row");
         assert_eq!(sum.media_rows(Group::Shape, &none), [(0, 1), (1, 1), (2, 1), (UNKNOWN, 1)]);
         // short AND small; what isn't read yet, or no video, doesn't pass
-        assert_eq!(of(&[len(0), res(1)]).0, [0]);
-        assert_eq!(of(&[len(0), len(3), len(UNKNOWN)]).0, [0, 1, 2]);
+        assert_eq!(of(&[len(1), res(1)]).0, [0]);
+        assert_eq!(of(&[len(1), len(4), len(UNKNOWN)]).0, [0, 1, 2]);
         assert_eq!(of(&[res(3)]).0, [1], "1080p, upright");
         assert_eq!(of(&[res(4), shape(2)]).0, [3]);
         // the counts leave out their own group's ticks only
-        let (_, sum) = of(&[len(0)]);
+        let (_, sum) = of(&[len(1)]);
         assert_eq!((sum.media_rows(Group::Length, &none).len(), sum.media_rows(Group::Resolution, &none)), (5, vec![(1, 1)]));
-        assert_eq!(ticks(&[len(0), len(4), len(6), res(2), shape(1), res(UNKNOWN)]).labels(), ["<10s 5m–20m 1h–", "720p resolution unknown", "portrait"]);
+        assert_eq!(ticks(&[len(0), len(5), len(7), res(2), shape(1), res(UNKNOWN)]).labels(), ["<3s 5m–20m 1h–", "720p resolution unknown", "portrait"]);
+        // the sides' ratio, upright or not
+        let aspect = |w, h| Group::Aspect.label(Group::Aspect.row(&known(true, None, Some((w, h)))).unwrap());
+        for (w, h, want) in [(1440, 1080, "4:3"), (1080, 1440, "4:3"), (1308, 980, "4:3"), (1920, 1080, "16:9"), (1080, 1920, "16:9"), (1366, 768, "16:9"), (6000, 4000, "3:2"), (3024, 3024, "1:1"), (1170, 2532, "wider"), (1280, 1024, "other")] {
+            assert_eq!(aspect(w, h), want, "{w}×{h}");
+        }
+        assert_eq!(ticks(&[Facet::Media(Group::Aspect, 1), Facet::Media(Group::Aspect, 4)]).labels(), ["4:3 wider than 16:9"]);
         assert!(facet(&paths, &[5], &none, &medias).1.media_rows(Group::Resolution, &none).is_empty());
     }
 
@@ -1991,7 +2015,7 @@ mod tests {
         let read = |secs| Known { video: true, info: Some(crate::media::Media { secs: Some(secs), px: None }) };
         let unread = |video| Known { video, info: None };
         let medias = Medias::from([(0, read(5.0)), (1, read(50.0)), (2, unread(true)), (3, unread(true)), (4, unread(false))]);
-        let (mov, short) = (Facet::Ext("mov".into()), Facet::Media(Group::Length, 0));
+        let (mov, short) = (Facet::Ext("mov".into()), Facet::Media(Group::Length, 1));
         let (hits, sum) = facet(&paths, &[0, 1, 2, 3, 4], &ticks(&[mov.clone(), short]), &medias);
         assert_eq!(hits, [0]);
         // the mp4 may be short, a photo can't

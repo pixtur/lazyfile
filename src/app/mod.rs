@@ -1504,9 +1504,13 @@ impl App {
 
     /// The rows shown here (the filter's matches, if one is typed) swap: selected ones
     /// unselected, the others selected. What's selected in other folders stays.
+    /// In a search: its hits.
     pub fn invert_selection(&mut self) {
-        let rows: Vec<PathBuf> =
-            (0..self.view.len()).filter(|&r| self.filter.is_empty() || self.is_match(r)).filter_map(|r| self.row(r).map(|e| e.path.clone())).collect();
+        let hits: Option<Vec<PathBuf>> = self.search().map(|s| (0..s.hits.len()).filter_map(|k| s.path_at(k)).collect());
+        let searching = hits.is_some();
+        let rows: Vec<PathBuf> = hits.unwrap_or_else(|| {
+            (0..self.view.len()).filter(|&r| self.filter.is_empty() || self.is_match(r)).filter_map(|r| self.row(r).map(|e| e.path.clone())).collect()
+        });
         let (mut on, mut off) = (0, 0);
         for p in rows {
             if self.selection.remove(&p) {
@@ -1516,7 +1520,9 @@ impl App {
                 on += 1;
             }
         }
-        let elsewhere = if self.selection_elsewhere() { " (the selection in other folders stays)" } else { "" };
+        let elsewhere = if searching && self.selection.len() > on {
+            " (what is selected besides the hits stays)"
+        } else if !searching && self.selection_elsewhere() { " (the selection in other folders stays)" } else { "" };
         self.info(format!("Inverted: {on} selected, {off} unselected{elsewhere}"));
     }
 

@@ -57,7 +57,7 @@ pub const ACTIONS: &[Action] = &[
     a("bookmark", "W", "W", "Bookmark the focused folder (on a file: this one)"),
     a("select", "space", "", "Toggle select and move down"),
     a("select_all", "A", "a", "Select all matches (again: none)"),
-    a("invert_selection", "", "", "Invert the selection here: the selected rows (of the matches) unselected, the others selected; elsewhere it stays"),
+    a("invert_selection", "", "", "Invert the selection here: the selected rows (of the matches, in a search its hits) unselected, the others selected; elsewhere it stays"),
     a("collect", "", "", "Add the selection (or a search's hits, or the command output's paths) to the collection"),
     a("collection", "", "", "Open the collection: the paths collected (it lasts until dropped)"),
     a("uncollect", "X", "X", "Take the selection (or the focused row) out of this collection: the files stay"),

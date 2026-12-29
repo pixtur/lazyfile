@@ -11,12 +11,14 @@
 - **Search filters to tick**: the sidebar of the search filters by several extensions and
   sizes at once, and by date (years, and the months of a year). `Tab` `Tab` goes there with
   the keys, `Space` ticks, `Backspace` clears; `:search_filters` opens the search there.
-  Photos and videos also by length, resolution and orientation: read in the background once
+  Photos and videos also by length, resolution, aspect (4:3, 16:9, …) and orientation: read in the background once
   the filters are open, and kept in `~/.cache/lazyfile/media`.
   `Tab` in the search now goes name → inside files → filters → name; `Shift+Tab` back.
 - Reading a picture wide, `PgUp` `PgDn` go a page of files back or on, `Home` `End` to the
   first and last file (they did nothing). In a PDF or video, `Home` `End` go to its start and
   end, not just one step.
+- `:invert_selection` in a search inverts among its hits, and the search stays. It inverted the
+  rows of the folder behind it.
 - Previews in the search show as fast as in the list: the files around are prepared ahead
   there too. Going through videos is quicker everywhere: the next file is prepared before the
   next position in the same video, and a finished preview shows up to 0.1 s sooner.

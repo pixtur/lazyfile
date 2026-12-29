@@ -423,9 +423,9 @@ impl App {
                         };
                         // (a command runs on the list: a parked mode is left)
                         // (but `collect` from a search collects its hits, and the search comes back;
-                        // `search_filters` goes to its filters)
+                        // `search_filters` goes to its filters, `invert_selection` inverts among its hits)
                         let mut back_to_search = None;
-                        if matches!(action.name, "collect" | "replace_collection" | "search_filters")
+                        if matches!(action.name, "collect" | "replace_collection" | "search_filters" | "invert_selection")
                             && let Some((m, shown)) = self.mode_parked.take()
                             && let Mode::Search(s) = *m
                         {
