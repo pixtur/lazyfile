@@ -7492,3 +7492,37 @@ fn messages_stay_clear_of_pictures() {
         assert!(toast.right() <= list.right() + 1, "{toast:?} {list:?}");
     }
 }
+
+#[test]
+fn enter_opens_the_file_being_read_and_goes_on_reading() {
+    let (_d, mut app, r) = reading_pictures(Config::default());
+    let opened = |app: &mut App| app.message.take().is_some_and(|(m, err, _)| !err && m.starts_with("Opened ") && m.ends_with("photo-002.jpg"));
+    app.on_key(key(KeyCode::Enter));
+    assert!(opened(&mut app) && app.reading && shown(&app) == "photo-002.jpg");
+    // in the search, too
+    app.reading = false;
+    app.on_key(ch('/'));
+    type_text(&mut app, "photo-002");
+    wait_search(&mut app);
+    let t = Instant::now();
+    while app.search().unwrap().hits.len() != 1 && t.elapsed() < Duration::from_secs(5) {
+        app.tick();
+        if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(5)) {
+            app.on_msg(m);
+        }
+    }
+    app.on_key(key(KeyCode::Right));
+    assert!(app.reading);
+    app.on_key(key(KeyCode::Enter));
+    assert!(opened(&mut app) && app.reading && app.search().is_some());
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(key(KeyCode::Esc));
+    // on a folder: into it, nothing to read there
+    std::fs::create_dir(r.join("more")).unwrap();
+    app.reload();
+    app.go_to_item(&r.join("more"));
+    app.reading = true;
+    app.on_key(key(KeyCode::Enter));
+    settle(&mut app);
+    assert!(!app.reading && app.cwd == r.join("more"));
+}

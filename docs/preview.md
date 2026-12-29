@@ -72,6 +72,7 @@ are built in (not JPEG-LS), so going through a series is as quick as through pho
 | `/` | find in the text as you type, from the top line shown; `↓` `↑` next / previous, `Enter` done, then `n` `N` (`F3` `Shift+F3`) step, `Esc` closes; each match is a tick in the scrollbar |
 | `→` | edit it (quick edit) |
 | `Ctrl+G` `Ctrl+C` `P` `O` `E` | drag it, onto the clipboard, its path, its app, the editor: still reading |
+| `Enter` | open it with its app, still reading (a folder or an archive: into it) |
 | `←` `Esc` | back to the list |
 
 As in the list, what is selected goes, if anything is; else the file you see. Any other key

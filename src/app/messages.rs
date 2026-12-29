@@ -667,6 +667,8 @@ impl App {
             // editor): done as in the list, still reading
             KeyCode::Char('g' | 'c') if k.modifiers == KeyModifiers::CONTROL => return false,
             KeyCode::Char('P' | 'O' | 'E') if !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) && matches!(self.mode, Mode::Normal) => return false,
+            // Enter: opened with its app, still reading (into a folder or an archive: not)
+            KeyCode::Enter if self.preview_entry().is_some_and(|e| !e.is_dir && (matches!(self.mode, Mode::Search(_)) || !(super::is_archive(&e) || crate::collection::is_collection(&e.path)))) => return false,
             // what sorts: done as in the list, then on with the next file
             _ if self.sorts(&k) => {
                 let folder = matches!(self.mode, Mode::Normal).then(|| self.cwd.clone());
