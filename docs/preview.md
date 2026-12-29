@@ -61,13 +61,13 @@ are built in (not JPEG-LS), so going through a series is as quick as through pho
 | Key | |
 |---|---|
 | `↑` `↓` (vim: `k` `j`) | the previous / next file, still reading, whatever kind it is |
-| `Shift+↑` `Shift+↓` (vim: `K` `J`) `PgUp` `PgDn` `Home` `End` | move within the file: scroll (PDF: pages; video: positions). A picture has nothing to scroll: `PgUp` `PgDn` go a page of files back or on, `Home` `End` to the first and last |
+| `Shift+↑` `Shift+↓` (vim: `K` `J`) `PgUp` `PgDn` `Home` `End` | move within the file: scroll (PDF: pages; video: positions). On a picture or a video `PgUp` `PgDn` go a page of files back or on; on a picture `Home` `End` go to the first and last file |
 | `Space` `Insert` | select it (or not) and go on to the next file |
 | `D` `Del` (`Shift+Del`) | to the trash (for good, asked first), and on with the next file |
 | `M` `C` (`F6` `F5`) | move, copy: pick where in the jump list (or type a bookmark's number), then on with the next file; with two panels straight to the other one |
 | `N` (`F7`) | a new folder with what is selected moved into it (nothing selected: an empty one); the name is typed over the list, the picture stays |
 | `U` `Y` (`Ctrl+Z` `Ctrl+Y`) | undo, redo |
-| `ctrl-d` `ctrl-u` | half a page (vim) |
+| `ctrl-d` `ctrl-u` | half a page (vim), as `PgDn` `PgUp` |
 | `Alt+Z` (vim: `w`) | wrap long lines or not |
 | `/` | find in the text as you type, from the top line shown; `↓` `↑` next / previous, `Enter` done, then `n` `N` (`F3` `Shift+F3`) step, `Esc` closes; each match is a tick in the scrollbar |
 | `→` | edit it (quick edit) |

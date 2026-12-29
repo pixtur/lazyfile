@@ -26,8 +26,9 @@
   the filters are open, and kept in `~/.cache/lazyfile/media`.
   When they don't fit, a scrollbar shows in the gap before the list.
   `Tab` in the search now goes name → inside files → filters → name; `Shift+Tab` back.
-- Reading a picture wide, `PgUp` `PgDn` go a page of files back or on, `Home` `End` to the
-  first and last file (they did nothing). In a PDF or video, `Home` `End` go to its start and
+- Reading a picture or a video wide, `PgUp` `PgDn` go a page of files back or on (in a video
+  they did the same as `Shift+↑↓`: seek). On a picture `Home` `End` go to the first and last
+  file (they did nothing). In a PDF or video, `Home` `End` go to its start and
   end, not just one step.
 - Trashing selected files in a search leaves the cursor on its file (or the next one left). It
   jumped down by as many rows as had gone above it. With a quick filter in the list, trashing

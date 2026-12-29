@@ -614,6 +614,12 @@ impl App {
         self.preview_entry().is_some_and(|e| e.kind == crate::theme::Kind::Image && !pages(&e.path))
     }
 
+    /// PgUp and PgDn go a page of files back or on: a picture has nothing to scroll, and in a
+    /// video Shift+↑↓ seek.
+    pub(super) fn paging_files(&self) -> bool {
+        self.reading_picture() || self.preview_entry().is_some_and(|e| e.kind == crate::theme::Kind::Video)
+    }
+
     /// Keys while reading a file. Returns false for keys that end reading (and then
     /// do what they do in the list).
     pub(super) fn on_reading_key(&mut self, k: KeyEvent) -> bool {
@@ -625,8 +631,9 @@ impl App {
             KeyCode::Up | KeyCode::Down if !shift => {
                 self.read_file(if k.code == KeyCode::Up { -1 } else { 1 });
             }
-            // a picture has nothing to scroll: by pages through the files, as in the list
-            KeyCode::PageUp | KeyCode::PageDown | KeyCode::Home | KeyCode::End if self.reading_picture() => {
+            // by pages through the files, as in the list (in a video Home and End are its own
+            // start and end)
+            KeyCode::PageUp | KeyCode::PageDown | KeyCode::Home | KeyCode::End if self.reading_picture() || (self.paging_files() && matches!(k.code, KeyCode::PageUp | KeyCode::PageDown)) => {
                 let list = (self.hits.list.height as isize - 1).max(1);
                 self.read_file(match k.code {
                     KeyCode::PageUp => -list,

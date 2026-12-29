@@ -7008,6 +7008,31 @@ fn page_keys_go_through_the_pictures_being_read() {
 }
 
 #[test]
+fn page_keys_go_through_videos_and_shift_arrows_seek() {
+    let (_d, mut app, r) = reading_pictures(Config::default());
+    for i in 1..=5 {
+        std::fs::rename(r.join(format!("photo-00{i}.jpg")), r.join(format!("clip-00{i}.mov"))).unwrap();
+    }
+    app.reload();
+    settle(&mut app);
+    app.go_to_item(&r.join("clip-002.mov"));
+    app.reading = true;
+    app.hits.list.height = 3;
+    let path = r.join("clip-002.mov");
+    app.preview = Some(std::sync::Arc::new(crate::preview::Preview { path: path.clone(), encoded: None, modified: None, facts: vec![], body: crate::preview::Body::None, stats: None, page: 0, pages: Some(9), line_map: None, seconds: None, hex: None }));
+    app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT));
+    let at = app.preview_offset(&path);
+    assert!(at > 0 && shown(&app) == "clip-002.mov");
+    app.on_key(key(KeyCode::PageDown));
+    assert!(app.reading && shown(&app) == "clip-004.mov", "{}", shown(&app));
+    app.on_key(key(KeyCode::PageUp));
+    assert!(app.reading && shown(&app) == "clip-002.mov");
+    // its own start and end
+    app.on_key(key(KeyCode::End));
+    assert!(app.reading && shown(&app) == "clip-002.mov");
+}
+
+#[test]
 fn home_and_end_go_all_the_way_in_a_file_with_pages() {
     let (_d, mut app, _) = reading_pictures(Config::default());
     let path = app.preview_entry().unwrap().path;

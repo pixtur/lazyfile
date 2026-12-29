@@ -983,11 +983,12 @@ impl App {
         })
     }
 
-    /// Half a page down or up: the cursor in the list, the text while reading a file.
+    /// Half a page down or up: the cursor in the list, the text while reading a file
+    /// (a picture or a video: on through the files).
     fn half_page(&mut self, down: bool) {
         let rows = if self.reading { self.hits.preview.height } else { self.hits.list.height };
         let d = (rows as isize / 2).max(1) * if down { 1 } else { -1 };
-        if self.reading && self.reading_picture() {
+        if self.reading && self.paging_files() {
             // (half a page of files: the list's height)
             self.read_file((self.hits.list.height as isize / 2).max(1) * d.signum());
         } else if self.reading {
