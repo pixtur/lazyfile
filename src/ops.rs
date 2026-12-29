@@ -262,15 +262,30 @@ impl Request {
 
 /// The trash, behind a trait so tests never touch the user's real trash.
 pub trait TrashBin: Send + Sync {
+    /// A batch starts: what was read of the trash before may be out of date.
+    fn start(&self) {}
     fn trash(&self, p: &Path) -> Result<()>;
     /// Take the most recently trashed item that came from `original` back out.
     fn restore(&self, original: &Path) -> Result<()>;
 }
 
-pub struct SystemTrash;
+#[derive(Default)]
+pub struct SystemTrash {
+    /// The trash as listed for the running batch, by where the items came from. Listing
+    /// reads a file for every item in every trash: once for a batch, not once for each
+    /// item restored. Listed again after something was trashed.
+    #[cfg(any(windows, all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))))]
+    listed: std::sync::Mutex<Option<std::collections::HashMap<PathBuf, Vec<trash::TrashItem>>>>,
+}
 
 impl TrashBin for SystemTrash {
+    #[cfg(any(windows, all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))))]
+    fn start(&self) {
+        *self.listed.lock().unwrap() = None;
+    }
+
     fn trash(&self, p: &Path) -> Result<()> {
+        self.start();
         trash::delete(p).map_err(|e| match &e {
             // the OS's words, not the debug form
             #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
@@ -284,12 +299,20 @@ impl TrashBin for SystemTrash {
 
     #[cfg(any(windows, all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))))]
     fn restore(&self, original: &Path) -> Result<()> {
-        let items = trash::os_limited::list().map_err(|e| anyhow!("trash: {e}"))?;
-        let item = items
-            .into_iter()
-            .filter(|i| i.original_path() == original)
-            .max_by_key(|i| i.time_deleted)
+        let mut listed = self.listed.lock().unwrap();
+        if listed.is_none() {
+            let mut by_path: std::collections::HashMap<PathBuf, Vec<trash::TrashItem>> = Default::default();
+            for i in trash::os_limited::list().map_err(|e| anyhow!("trash: {e}"))? {
+                by_path.entry(i.original_path()).or_default().push(i);
+            }
+            *listed = Some(by_path);
+        }
+        let item = listed
+            .as_mut()
+            .and_then(|l| l.remove(original))
+            .and_then(|items| items.into_iter().max_by_key(|i| i.time_deleted))
             .ok_or_else(|| anyhow!("{} is no longer in the trash", original.display()))?;
+        drop(listed);
         trash::os_limited::restore_all([item]).map_err(|e| anyhow!("restore: {e}"))
     }
 
@@ -420,6 +443,7 @@ pub struct Ctx<'a> {
 pub fn run(req: Request, ctx: &mut Ctx) -> (Batch, Option<String>) {
     let label = req.label();
     let mut batch = Batch::new(label.clone());
+    ctx.trash.start();
     ctx.journal.write("start", &label, &serde_json::Value::Null);
     SKIPPED.with(|n| n.set(0));
     BAD_NAMES.with(|b| b.borrow_mut().clear());
@@ -737,7 +761,8 @@ pub fn partial_copy(batch: &Batch, error: Option<&str>) -> Option<PathBuf> {
 
 /// `paths` without those inside another of them.
 fn outermost(paths: &[PathBuf]) -> impl Iterator<Item = &PathBuf> {
-    paths.iter().filter(|p| !paths.iter().any(|q| q != *p && p.starts_with(q)))
+    let all: std::collections::HashSet<&Path> = paths.iter().map(PathBuf::as_path).collect();
+    paths.iter().filter(move |p| !p.ancestors().skip(1).any(|a| all.contains(a)))
 }
 
 /// The folder an item goes into: `dest`, or with its folders kept from `under` on
@@ -2119,6 +2144,13 @@ mod tests {
         // undo: the copy goes, the old file comes back from the trash
         t.ok(Request::Undo(b));
         assert_eq!(t.read("d/f.txt"), "old");
+    }
+
+    #[test]
+    fn outermost_leaves_out_what_is_inside_another() {
+        let p: Vec<PathBuf> = ["a/b/c.txt", "a/b", "a/bc", "d/e.txt", "a/b/x/y"].iter().map(PathBuf::from).collect();
+        let left: Vec<&PathBuf> = outermost(&p).collect();
+        assert_eq!(left, [Path::new("a/b"), Path::new("a/bc"), Path::new("d/e.txt")]);
     }
 
     #[test]

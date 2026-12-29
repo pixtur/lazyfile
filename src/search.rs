@@ -904,9 +904,10 @@ impl Search {
 
     /// Items went to the trash (folders: with all inside): their rows go at once.
     pub fn removed(&mut self, gone: &[PathBuf]) {
+        let gone: HashSet<&Path> = gone.iter().map(PathBuf::as_path).collect();
         for (i, item) in self.paths.iter().enumerate() {
             let full = self.root.join(&item.0);
-            if gone.iter().any(|g| full.starts_with(g)) {
+            if full.ancestors().any(|a| gone.contains(a)) {
                 self.gone.insert(i);
             }
         }
@@ -1908,6 +1909,18 @@ mod tests {
         assert!(rounds >= 3, "{rounds} slices");
         assert_eq!(s.ranked, rank_text(&s.paths, "photo-12"), "the same as all at once");
         drop(rx);
+    }
+
+    #[test]
+    fn thousands_of_rows_go_at_once_folders_with_what_is_inside() {
+        let d = tempfile::tempdir().unwrap();
+        let seed: Vec<Item> = (0..300_000).map(|i| (format!("dir{}/sub/photo-{i:06}.jpg", i % 500), false, 1, 0)).collect();
+        let mut s = Search::start(d.path().to_path_buf(), true, 1_000_000, &skip_default(), seed.clone(), |_, _, _| {});
+        // 4000 files of other folders, and one folder with all in it
+        let mut gone: Vec<PathBuf> = seed.iter().filter(|it| !it.0.starts_with("dir7/")).take(4000).map(|it| d.path().join(&it.0)).collect();
+        gone.push(d.path().join("dir7"));
+        s.removed(&gone);
+        assert_eq!(s.gone.len(), 4000 + 600);
     }
 
     #[test]

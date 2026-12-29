@@ -112,7 +112,7 @@ pub struct Env {
 
 impl Env {
     pub fn system() -> Env {
-        Env { trash: Arc::new(ops::SystemTrash), journal: ops::Journal::default_path(), undo: ops::undo_path(), bookmarks: crate::bookmarks::Bookmarks::default_path(), sizes: crate::sizes::Sizes::default_cache(), index_dir: dirs::cache_dir().map(|d| d.join("lazyfile").join("index")), watch: true, config: Some(crate::config::path()), session: crate::session::Session::default_path(), folders: crate::folders::FolderIndex::default_path(), hashes: crate::dupes::HashIndex::default_path(), thumbs: dirs::cache_dir().map(|d| d.join("lazyfile").join("thumbs")), collections: dirs::state_dir().or_else(dirs::data_local_dir).map(|d| d.join("lazyfile").join("collections")) }
+        Env { trash: Arc::new(ops::SystemTrash::default()), journal: ops::Journal::default_path(), undo: ops::undo_path(), bookmarks: crate::bookmarks::Bookmarks::default_path(), sizes: crate::sizes::Sizes::default_cache(), index_dir: dirs::cache_dir().map(|d| d.join("lazyfile").join("index")), watch: true, config: Some(crate::config::path()), session: crate::session::Session::default_path(), folders: crate::folders::FolderIndex::default_path(), hashes: crate::dupes::HashIndex::default_path(), thumbs: dirs::cache_dir().map(|d| d.join("lazyfile").join("thumbs")), collections: dirs::state_dir().or_else(dirs::data_local_dir).map(|d| d.join("lazyfile").join("collections")) }
     }
 }
 
@@ -1470,7 +1470,8 @@ impl App {
 
     /// Two of `paths` where one is inside the other (the inner one, the outer one).
     pub fn nested(paths: &[PathBuf]) -> Option<(&PathBuf, &PathBuf)> {
-        paths.iter().find_map(|p| paths.iter().find(|q| *q != p && p.starts_with(q)).map(|q| (p, q)))
+        let all: HashMap<&Path, &PathBuf> = paths.iter().map(|p| (p.as_path(), p)).collect();
+        paths.iter().find_map(|p| p.ancestors().skip(1).filter_map(|a| all.get(a)).last().map(|q| (p, *q)))
     }
 
     fn select_range(&mut self, a: usize, b: usize, on: bool) {

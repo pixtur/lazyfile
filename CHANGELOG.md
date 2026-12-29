@@ -30,6 +30,8 @@
   they did the same as `Shift+↑↓`: seek). On a picture `Home` `End` go to the first and last
   file (they did nothing). In a PDF or video, `Home` `End` go to its start and
   end, not just one step.
+- Undoing the trashing of many files is much faster: the trash is read once, not again for
+  every file. Trashing thousands of files from a big search no longer freezes the list.
 - Trashing selected files in a search leaves the cursor on its file (or the next one left). It
   jumped down by as many rows as had gone above it. With a quick filter in the list, trashing
   the focused file goes on to one that matches, not to the file beside it.
