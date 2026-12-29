@@ -34,6 +34,10 @@
   the focused file goes on to one that matches, not to the file beside it.
 - Konsole: messages show over the list while there's a preview. Its pictures covered them.
 - `Enter` while reading a file wide opens it with its app and stays in the wide preview.
+- **Fixed: good HEIC photos shown as broken** ("can't decode") after going through a few
+  thousand. Each was unpacked to a temporary JPEG that was never removed, until the
+  temporary folder (`$XDG_RUNTIME_DIR`) was full. Now 40 are kept at most (200 MB), one cut
+  off isn't used, and a full folder is named as the reason.
 - After deleting, the focus always goes to the next file (at the end: the one before). It went
   to the one above after moving up.
 - `:invert_selection` in a search inverts among its hits, and the search stays. It inverted the

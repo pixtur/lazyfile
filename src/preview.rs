@@ -739,10 +739,8 @@ fn heif(path: &Path) -> Result<DynamicImage, String> {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     (path, meta.len(), meta.modified().ok()).hash(&mut h);
     let dir = crate::private::dir("heif")?;
-    let out = dir.join(format!("{:016x}.jpg", h.finish()));
-    if !out.is_file() {
-        // written under another name first: a decode cut off never passes for a picture
-        let part = out.with_extension("part.jpg");
+    // the tools have turned it already: the pixels are read as they are
+    through_file(&dir.join(format!("{:016x}.jpg", h.finish())), &|part| {
         let src = path.as_os_str();
         let tries: [(&str, Vec<&std::ffi::OsStr>); 3] = [
             ("heif-dec", vec!["-q".as_ref(), "85".as_ref(), src, part.as_os_str()]),
@@ -752,17 +750,69 @@ fn heif(path: &Path) -> Result<DynamicImage, String> {
         let mut last = String::from("needs heif-dec (libheif) or ImageMagick");
         for (tool, args) in tries {
             match limited(std::process::Command::new(tool).args(&args)) {
-                Ok(o) if o.status.success() && part.is_file() && std::fs::rename(&part, &out).is_ok() => break,
+                Ok(o) if o.status.success() && part.is_file() => return Ok(()),
                 Ok(o) => last = String::from_utf8_lossy(&o.stderr).trim().lines().last().unwrap_or("failed").to_string(),
                 Err(_) => {}
             }
         }
-        if !out.is_file() {
-            return Err(last);
+        Err(last)
+    })
+}
+
+/// Unpacked photos kept at most, and their size together: the folder is in memory on most
+/// systems, and other programs need it too.
+const UNPACKED: usize = 40;
+const UNPACKED_BYTES: u64 = 200 * 1024 * 1024;
+
+/// The picture in the JPEG `out`, which `make` writes (to the path it's given) if it isn't
+/// there yet. One cut off (no room left) never passes for the picture, now or later.
+fn through_file(out: &Path, make: &dyn Fn(&Path) -> Result<(), String>) -> Result<DynamicImage, String> {
+    static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    // (gone in between, or damaged: made again)
+    if whole_jpeg(out)
+        && let Ok(img) = image::open(out)
+    {
+        return Ok(img);
+    }
+    let dir = out.parent().ok_or("no folder")?;
+    let _ = std::fs::remove_file(out);
+    trim(dir, UNPACKED, UNPACKED_BYTES);
+    // a name of its own: the preview and the thumbnail may be made at the same time
+    let part = out.with_extension(format!("{}-{}.part.jpg", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+    let img = make(&part).and_then(|()| {
+        if !whole_jpeg(&part) {
+            return Err(format!("the temporary folder is full ({}); the file itself may be fine", dir.display()));
+        }
+        image::open(&part).map_err(|e| e.to_string())
+    });
+    if img.is_err() || std::fs::rename(&part, out).is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    img
+}
+
+/// A JPEG that was written to its end.
+fn whole_jpeg(p: &Path) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut end = [0; 2];
+    std::fs::File::open(p).is_ok_and(|mut f| f.seek(SeekFrom::End(-2)).is_ok() && f.read_exact(&mut end).is_ok()) && end == [0xff, 0xd9]
+}
+
+/// Remove the oldest files in lazyfile's own `dir` until at most `n` with `bytes` are left.
+fn trim(dir: &Path, n: usize, bytes: u64) {
+    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let mut files: Vec<(SystemTime, u64, PathBuf)> = rd.flatten().filter_map(|e| Some((e.metadata().ok().filter(|m| m.is_file())?, e.path()))).filter_map(|(m, p)| Some((m.modified().ok()?, m.len(), p))).collect();
+    files.sort();
+    let (mut left, mut total) = (files.len(), files.iter().map(|f| f.1).sum::<u64>());
+    for (_, len, p) in files {
+        if left <= n && total <= bytes {
+            break;
+        }
+        if std::fs::remove_file(p).is_ok() {
+            left -= 1;
+            total -= len;
         }
     }
-    // the tools have turned it already: read the pixels as they are
-    image::open(&out).map_err(|e| e.to_string())
 }
 
 fn shrink(img: DynamicImage) -> DynamicImage {
@@ -873,7 +923,20 @@ pub fn limited(cmd: &mut Command) -> std::io::Result<std::process::Output> {
 /// A file for one picture (its own name: several workers make them at once).
 fn tmp_png(tag: &str) -> PathBuf {
     static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let dir = crate::private::dir("frames").unwrap_or_else(|_| std::env::temp_dir());
+    static TIDY: std::sync::Once = std::sync::Once::new();
+    let dir = match crate::private::dir("frames") {
+        Ok(d) => {
+            // what a tool that failed, or a lazyfile that was killed, left behind
+            TIDY.call_once(|| {
+                let old = |e: &std::fs::DirEntry| e.metadata().ok().filter(|m| m.is_file()).and_then(|m| m.modified().ok()?.elapsed().ok()).is_some_and(|a| a.as_secs() > 600);
+                for e in std::fs::read_dir(&d).into_iter().flatten().flatten().filter(old) {
+                    let _ = std::fs::remove_file(e.path());
+                }
+            });
+            d
+        }
+        Err(_) => std::env::temp_dir(),
+    };
     dir.join(format!("{}-{}-{tag}.png", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)))
 }
 
@@ -939,7 +1002,7 @@ fn pdf_page(path: &Path, page: u32, side: u32) -> Option<DynamicImage> {
     let stem = out.with_extension("");
     let (n, side) = ((page + 1).to_string(), side.to_string());
     let ok = limited(Command::new("pdftoppm").args(["-png", "-f", &n, "-l", &n, "-singlefile", "-scale-to", &side]).arg(path).arg(&stem)).is_ok_and(|o| o.status.success());
-    if ok { load_png(&out) } else { None }
+    load_png(&out).filter(|_| ok)
 }
 
 /// Duration, codecs, size… from ffprobe; returns the duration in seconds.
@@ -1028,7 +1091,7 @@ fn video_frame(path: &Path, times: &[String], (w, h): (u32, u32)) -> Option<Dyna
                 .arg(&out),
         )
         .is_ok_and(|o| o.status.success());
-        if ok { load_png(&out) } else { None }
+        load_png(&out).filter(|_| ok)
     })
 }
 
@@ -1168,6 +1231,35 @@ pub(crate) mod tests {
         }
         out.push_str("trailer << /Root 1 0 R >>\n%%EOF\n");
         out
+    }
+
+    #[test]
+    fn a_photo_cut_off_on_the_way_is_not_taken_for_broken() {
+        let d = tempfile::tempdir().unwrap();
+        let out = d.path().join("0123.jpg");
+        let mut whole = std::io::Cursor::new(Vec::new());
+        DynamicImage::new_rgb8(64, 48).write_to(&mut whole, image::ImageFormat::Jpeg).unwrap();
+        let whole = whole.into_inner();
+        // no room: said, and nothing kept
+        let e = through_file(&out, &|p| std::fs::write(p, &whole[..whole.len() / 2]).map_err(|e| e.to_string())).unwrap_err();
+        assert!(e.contains("temporary folder is full"), "{e}");
+        assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 0);
+        // one an earlier version left there cut off: made again
+        std::fs::write(&out, &whole[..whole.len() / 2]).unwrap();
+        assert_eq!(through_file(&out, &|p| std::fs::write(p, &whole).map_err(|e| e.to_string())).unwrap().width(), 64);
+        // then it's kept
+        assert!(through_file(&out, &|_| panic!("made again")).is_ok());
+        // and the oldest go: room for the next
+        for i in 0..100 {
+            let p = d.path().join(format!("{i}.jpg"));
+            std::fs::write(&p, [0; 10]).unwrap();
+            std::fs::File::options().write(true).open(&p).unwrap().set_modified(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(i)).unwrap();
+        }
+        through_file(&d.path().join("next.jpg"), &|p| std::fs::write(p, &whole).map_err(|e| e.to_string())).unwrap();
+        assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), UNPACKED + 1);
+        assert!(out.exists() && d.path().join("99.jpg").exists() && !d.path().join("5.jpg").exists());
+        trim(d.path(), UNPACKED, 30);
+        assert!(std::fs::read_dir(d.path()).unwrap().map(|e| e.unwrap().metadata().unwrap().len()).sum::<u64>() <= 30);
     }
 
     #[test]
