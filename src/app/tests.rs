@@ -7551,3 +7551,81 @@ fn enter_opens_the_file_being_read_and_goes_on_reading() {
     settle(&mut app);
     assert!(!app.reading && app.cwd == r.join("more"));
 }
+
+#[test]
+fn renaming_while_reading_goes_on_reading() {
+    let (_d, mut app, r) = reading_pictures(Config::default());
+    let clear = KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL);
+    app.on_key(ch('R'));
+    app.tick();
+    assert!(app.reading && matches!(app.mode, Mode::Input { kind: InputKind::Rename, .. }), "named while the picture stays");
+    app.on_key(clear);
+    type_text(&mut app, "typed");
+    for w in [50, 70, 90, 99, 120, 200] {
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, 30)).unwrap();
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        let text: String = term.backend().buffer().content.iter().map(|c| c.symbol()).collect();
+        assert!(text.contains("typed"), "{w} columns");
+    }
+    app.on_key(key(KeyCode::Esc));
+    assert!(app.reading && shown(&app) == "photo-002.jpg", "cancelled");
+    // the file goes elsewhere in the list: still the one read
+    app.on_key(key(KeyCode::F(2)));
+    app.on_key(clear);
+    type_text(&mut app, "zoo");
+    app.on_key(key(KeyCode::Enter));
+    settle(&mut app);
+    app.reload();
+    assert!(r.join("zoo.jpg").exists() && !r.join("photo-002.jpg").exists());
+    assert!(app.reading && shown(&app) == "zoo.jpg", "{}", shown(&app));
+    app.on_key(ch('U'));
+    settle(&mut app);
+    assert!(app.reading && r.join("photo-002.jpg").exists());
+    // a folder, come to with the arrows
+    std::fs::create_dir(r.join("more")).unwrap();
+    app.reload();
+    app.go_to_item(&r.join("more"));
+    app.reading = true;
+    app.on_key(ch('R'));
+    app.on_key(clear);
+    type_text(&mut app, "best");
+    app.on_key(key(KeyCode::Enter));
+    settle(&mut app);
+    assert!(app.reading && r.join("best").is_dir() && shown(&app) == "best");
+    // several: the dialog has the list's place, then on reading
+    app.go_to_item(&r.join("photo-003.jpg"));
+    app.reading = true;
+    app.selection.extend([r.join("photo-004.jpg"), r.join("photo-005.jpg")]);
+    app.on_key(ch('R'));
+    assert!(matches!(app.mode, Mode::MultiRename(_)) && !app.reading);
+    app.on_key(key(KeyCode::Esc));
+    assert!(app.reading && shown(&app) == "photo-003.jpg");
+}
+
+#[test]
+fn renaming_while_reading_in_the_search() {
+    let (_d, mut app, r) = reading_pictures(Config::default());
+    app.reading = false;
+    app.on_key(ch('/'));
+    type_text(&mut app, "photo-003");
+    wait_search(&mut app);
+    let t = Instant::now();
+    while app.search().unwrap().hits.len() != 1 && t.elapsed() < Duration::from_secs(5) {
+        app.tick();
+        if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(5)) {
+            app.on_msg(m);
+        }
+    }
+    app.on_key(key(KeyCode::Right));
+    assert!(app.reading);
+    app.on_key(ch('R'));
+    assert!(app.reading && matches!(app.mode, Mode::Input { kind: InputKind::Rename, .. }));
+    app.on_key(key(KeyCode::Esc));
+    assert!(app.reading && matches!(app.mode, Mode::Search(_)));
+    app.on_key(ch('R'));
+    type_text(&mut app, "-b");
+    app.on_key(key(KeyCode::Enter));
+    settle(&mut app);
+    assert!(app.reading && r.join("photo-003-b.jpg").exists());
+    assert_eq!(app.search().and_then(|s| s.focused()), Some(r.join("photo-003-b.jpg")));
+}

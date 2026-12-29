@@ -690,15 +690,15 @@ impl App {
         true
     }
 
-    /// Trash, move, copy, a new folder, undo and redo: the keys that act on the file being read and go on.
+    /// Trash, move, copy, rename, a new folder, undo and redo: the keys that act on the file being read and go on.
     fn sorts(&self, k: &KeyEvent) -> bool {
         let normal = matches!(self.mode, Mode::Normal);
         let typing = matches!(&self.mode, Mode::Search(s) if s.in_grep);
         match k.code {
             KeyCode::Char('z' | 'y') if k.modifiers == KeyModifiers::CONTROL => normal,
             KeyCode::Char('N') => normal && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT),
-            KeyCode::Char('D' | 'M' | 'C' | 'U' | 'Y') => !typing && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT),
-            KeyCode::Delete | KeyCode::F(5..=8) => normal,
+            KeyCode::Char('D' | 'M' | 'C' | 'R' | 'U' | 'Y') => !typing && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT),
+            KeyCode::Delete | KeyCode::F(2 | 5..=8) => normal,
             _ => false,
         }
     }
@@ -716,8 +716,8 @@ impl App {
             Mode::Search(_) => folder.is_none(),
             // a yes or no is asked in the footer: the picture it is about stays
             Mode::Confirm { .. } => return,
-            // the new folder's name is typed over the list: the picture stays, too
-            Mode::Input { kind: InputKind::NewFolder | InputKind::GroupFolder, .. } => return,
+            // a name is typed over the list or in its row: the picture stays, too
+            Mode::Input { kind: InputKind::NewFolder | InputKind::GroupFolder | InputKind::Rename, .. } => return,
             // the others take the list's place, which needs its width
             _ => return self.reading = false,
         };

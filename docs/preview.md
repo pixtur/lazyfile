@@ -65,6 +65,7 @@ are built in (not JPEG-LS), so going through a series is as quick as through pho
 | `Space` `Insert` | select it (or not) and go on to the next file |
 | `D` `Del` (`Shift+Del`) | to the trash (for good, asked first), and on with the next file |
 | `M` `C` (`F6` `F5`) | move, copy: pick where in the jump list (or type a bookmark's number), then on with the next file; with two panels straight to the other one |
+| `R` (`F2`) | rename it: the name is typed in its row, the picture stays; several selected: the rename dialog, then back to reading |
 | `N` (`F7`) | a new folder with what is selected moved into it (nothing selected: an empty one); the name is typed over the list, the picture stays |
 | `U` `Y` (`Ctrl+Z` `Ctrl+Y`) | undo, redo |
 | `ctrl-d` `ctrl-u` | half a page (vim), as `PgDn` `PgUp` |

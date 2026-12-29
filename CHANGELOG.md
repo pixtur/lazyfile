@@ -34,6 +34,8 @@
   jumped down by as many rows as had gone above it. With a quick filter in the list, trashing
   the focused file goes on to one that matches, not to the file beside it.
 - Konsole: messages show over the list while there's a preview. Its pictures covered them.
+- `R` (`F2`) while reading a file wide renames it and stays in the wide preview, also in the
+  search.
 - `Enter` while reading a file wide opens it with its app and stays in the wide preview.
 - **Fixed: good HEIC photos shown as broken** ("can't decode") after going through a few
   thousand. Each was unpacked to a temporary JPEG that was never removed, until the
