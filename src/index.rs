@@ -204,7 +204,7 @@ impl Index {
                 queue.push_back(child);
             }
             for f in d.files.iter().filter(|f| !skip(&f.name)) {
-                out.push((crate::search::slashed(&sub.join(&f.name)), false, f.size, 0));
+                out.push((crate::search::slashed(&sub.join(&f.name)), false, f.size, f.mtime));
             }
             if out.len() >= max {
                 out.truncate(max);
@@ -223,7 +223,7 @@ impl Index {
             for (r, d) in &self.dirs {
                 if r.starts_with(rel) {
                     for f in &d.files {
-                        st.add(&f.name, f.size);
+                        st.add(&f.name, f.size, f.mtime);
                     }
                 }
             }
@@ -234,7 +234,7 @@ impl Index {
         while let Some(r) = stack.pop() {
             let Some(d) = self.dirs.get(&r) else { continue };
             for f in &d.files {
-                st.add(&f.name, f.size);
+                st.add(&f.name, f.size, f.mtime);
             }
             stack.extend(d.subdirs.iter().map(|s| r.join(s)));
         }

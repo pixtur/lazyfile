@@ -1,8 +1,9 @@
-//! When the search's hits were modified, as a bar on a calendar: braille dots over years,
+//! When the files below a folder were modified, as a bar on a calendar: braille dots over years,
 //! over months when they all fit, or over the days of a single month.
 use super::*;
 use super::stats::Click;
 use crate::search::{DAYS, When};
+use std::collections::BTreeMap;
 
 const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /// Columns a month needs for its two letters.
@@ -11,11 +12,12 @@ const MONTH_MIN: usize = 2;
 const YEAR_MIN: usize = 5;
 
 /// The bar of `days` (files per day, [`DAYS`] a month, since January 1970), dots as high as
-/// the most files at one place; and how many months it covers, from which.
-fn dots(days: &[u32], from: usize, months: usize, width: usize) -> String {
+/// the most files at one place; over `months` months from `from`.
+fn dots(days: &BTreeMap<u32, u32>, from: usize, months: usize, width: usize) -> String {
     let (n, all) = (width * 2, months * DAYS);
     let mut counts = vec![0u32; n];
-    for (i, &c) in days[from * DAYS..(from + months) * DAYS].iter().enumerate().filter(|(_, c)| **c > 0) {
+    for (&i, &c) in days.range((from * DAYS) as u32..((from + months) * DAYS) as u32) {
+        let i = i as usize - from * DAYS;
         // (a day wider than a dot fills all of its dots)
         let (a, b) = (i * n / all, (i + 1) * n / all);
         for x in &mut counts[a..b.max(a + 1)] {
@@ -50,16 +52,14 @@ fn axis(labels: &[(usize, String)], width: usize) -> String {
     row.into_iter().collect()
 }
 
-/// The bar and its calendar in `width` columns; a click on a year or month ticks it.
-/// Nothing without dates.
-pub(super) fn calendar(days: &[u32], width: usize) -> (Vec<Line<'static>>, Vec<Click>) {
-    let first = days.iter().position(|&n| n > 0);
-    let last = days.iter().rposition(|&n| n > 0);
-    let (Some(first), Some(last)) = (first, last) else { return Default::default() };
+/// The bar and its calendar in `width` columns; a click on a year or month is its
+/// filter in the search. Nothing without dates.
+pub(super) fn calendar(days: &BTreeMap<u32, u32>, width: usize) -> (Vec<Line<'static>>, Vec<Click>) {
+    let (Some((&first, _)), Some((&last, _))) = (days.first_key_value(), days.last_key_value()) else { return Default::default() };
     if width < YEAR_MIN {
         return Default::default();
     }
-    let (mut from, mut to) = (first / DAYS, last / DAYS + 1);
+    let (mut from, mut to) = (first as usize / DAYS, last as usize / DAYS + 1);
     let by_month = (to - from) * MONTH_MIN <= width;
     if !by_month {
         // whole years
@@ -97,7 +97,7 @@ pub(super) fn calendar(days: &[u32], width: usize) -> (Vec<Line<'static>>, Vec<C
         };
         lines.push(line);
     }
-    // (a single month is as near as it gets)
+    // (a single month: that is every file)
     let mut clicks: Vec<Click> = Vec::new();
     let mut click = |rows: std::ops::Range<u16>, a: usize, b: usize, w: When| {
         clicks.extend(rows.filter(|_| b > a).map(|r| (r, Some((a as u16, (b - a) as u16)), Facet::Date(w))));
@@ -118,12 +118,8 @@ pub(super) fn calendar(days: &[u32], width: usize) -> (Vec<Line<'static>>, Vec<C
 mod tests {
     use super::*;
 
-    fn days(at: &[(usize, usize, usize, u32)]) -> Vec<u32> {
-        let mut v = vec![0; 100 * 12 * DAYS];
-        for &(y, m, d, n) in at {
-            v[((y - 1970) * 12 + m - 1) * DAYS + d - 1] = n;
-        }
-        v
+    fn days(at: &[(usize, usize, usize, u32)]) -> BTreeMap<u32, u32> {
+        at.iter().map(|&(y, m, d, n)| ((((y - 1970) * 12 + m - 1) * DAYS + d - 1) as u32, n)).collect()
     }
 
     fn text(at: &[(usize, usize, usize, u32)], width: usize) -> Vec<String> {
@@ -167,7 +163,7 @@ mod tests {
     }
 
     #[test]
-    fn a_click_zooms_in() {
+    fn a_click_is_a_year_or_a_month() {
         let (_, clicks) = calendar(&days(&[(2022, 3, 1, 1), (2024, 12, 31, 4)]), 30);
         assert!(clicks.contains(&(0, Some((10, 10)), Facet::Date(When::Year(2023)))));
         let (_, clicks) = calendar(&days(&[(2025, 11, 3, 2), (2026, 2, 9, 1)]), 24);

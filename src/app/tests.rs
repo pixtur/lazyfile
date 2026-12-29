@@ -6883,3 +6883,36 @@ fn the_filters_are_ticked_with_the_keys() {
     app.on_key(key(KeyCode::Down));
     assert!(matches!(&app.mode, Mode::Search(s) if s.in_filters && s.filter_at.is_some()));
 }
+
+#[test]
+fn click_a_year_in_a_folder_preview_searches_it() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    // (noon on day 200 of 2022, 2023 and 2024)
+    for (k, name) in ["a.txt", "b.txt", "c.txt"].iter().enumerate() {
+        let p = r.join("src").join(name);
+        std::fs::write(&p, "x").unwrap();
+        let secs = 1_640_995_200 + (k as u64 * 365 + 200) * 86_400 + 43_200;
+        std::fs::File::options().write(true).open(&p).unwrap().set_modified(std::time::UNIX_EPOCH + Duration::from_secs(secs)).unwrap();
+    }
+    app.go_to_item(&r.join("src"));
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 40)).unwrap();
+    let year = Facet::Date(crate::search::When::Year(2023));
+    let t = Instant::now();
+    let rect = loop {
+        app.tick();
+        while let Ok(m) = app.rx.try_recv() {
+            app.on_msg(m);
+        }
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        if let Some((r, _)) = app.hits.preview_facets.iter().find(|(_, f)| *f == year) {
+            break *r;
+        }
+        assert!(t.elapsed() < Duration::from_secs(5), "no dates in the folder preview");
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    app.on_mouse(MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: rect.x + 1, row: rect.y, modifiers: KeyModifiers::NONE });
+    wait_search(&mut app);
+    let Mode::Search(s) = &app.mode else { panic!("searching") };
+    assert_eq!((s.hits.len(), s.focused()), (1, Some(r.join("src/b.txt"))));
+}

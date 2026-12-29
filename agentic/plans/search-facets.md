@@ -17,7 +17,8 @@
 - [x] Several ticks per group: extension, size, modified date
 - [x] Keyboard focus in the sidebar, checkboxes, counts
 - [x] `:search_filters`, footer hints, docs, changelog, tests
-- [x] A calendar bar of the hits' dates: years, months or days, whichever fits; a click zooms in
+- [x] Date rows with four thin bars (quarters, weeks), like the sizes
+- [x] A calendar bar in a folder's preview: years, months or days; a click searches those files
 
 ## Stage 2: photos and videos
 - [ ] Background scan, only of photos and videos, only once the filters are opened
@@ -38,9 +39,10 @@
   set there, a `Facet`, its rows in `Search::filter_rows` and lines in `ui/stats.rs`.
 - A year or some of its months, never both: a year ticked with one of its months as OR
   would make the month do nothing.
-- The listing reads the dates with the sizes (one stat). Paths from a drive's index have
-  none until the listing confirms them: *unknown* until then.
-- The calendar bar counts the hits that pass every filter, dates too (unlike the rows'
-  counts): ticking a year zooms it in, while the rows keep the whole range in view. Its
-  scale isn't bent for outliers: one photo dated 1980 stretches it (untick or tick a year).
+- The listing reads the dates with the sizes (one stat); a drive's index has them
+  too.
+- The calendar bar was in the search first: it said the same as the date rows below it. So
+  the rows got its resolution, and it went to the folder preview (`sizes::Stats::days`),
+  where nothing showed dates. Its scale isn't bent for outliers: one photo dated 1980
+  stretches it.
 - Commands for files are off in the filters: the hit they'd act on isn't where the keys are.

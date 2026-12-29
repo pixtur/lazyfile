@@ -35,8 +35,8 @@ pub struct Summary {
     pub fine: Vec<usize>,
     /// Files by the month they were modified in (see [`month_of`]), last those without a date.
     months: Vec<usize>,
-    /// The files that pass every filter by day ([`DAYS`] a month).
-    pub days: Vec<u32>,
+    /// The same without the last, each month in four (see [`Summary::date_steps`]).
+    weeks: Vec<usize>,
 }
 
 pub const SIZE_BUCKETS: usize = 9;
@@ -115,7 +115,7 @@ pub enum When {
     Year(usize),
     /// Since January 1970.
     Month(usize),
-    /// No date known (folders of an index not checked yet, broken dates).
+    /// No date known (a broken one).
     Unknown,
 }
 
@@ -258,6 +258,18 @@ impl Summary {
         out
     }
 
+    /// A date row's files in four steps, newest first as the rows are: the quarters of a
+    /// year, about the weeks of a month; without a date, evenly.
+    pub fn date_steps(&self, w: When) -> [usize; FINE_STEPS] {
+        let mut steps = match w {
+            When::Year(y) => std::array::from_fn(|q| (0..3).map(|m| self.months.get((y - 1970) * 12 + q * 3 + m).copied().unwrap_or(0)).sum()),
+            When::Month(m) => std::array::from_fn(|q| self.weeks.get(m * FINE_STEPS + q).copied().unwrap_or(0)),
+            When::Unknown => [self.months.get(MONTHS).copied().unwrap_or(0).div_ceil(FINE_STEPS); FINE_STEPS],
+        };
+        steps.reverse();
+        steps
+    }
+
     /// The size buckets listed: from the smallest to the biggest with files or a tick.
     pub fn size_rows(&self, ticked: &Filters) -> std::ops::Range<usize> {
         size_rows(&self.sizes, Some(ticked))
@@ -276,7 +288,7 @@ pub fn size_rows(sizes: &[usize; SIZE_BUCKETS], ticked: Option<&Filters>) -> std
 /// filter weren't set: the extensions within the ticked sizes and dates, the sizes within
 /// the ticked extensions and dates, … Folders drop out while a filter is set.
 pub fn facet(paths: &[Item], ranked: &[usize], ticked: &Filters) -> (Vec<usize>, Summary) {
-    let mut sum = Summary { fine: vec![0; SIZE_FINE], months: vec![0; MONTHS + 1], days: vec![0; MONTHS * DAYS], ..Default::default() };
+    let mut sum = Summary { fine: vec![0; SIZE_FINE], months: vec![0; MONTHS + 1], weeks: vec![0; MONTHS * FINE_STEPS], ..Default::default() };
     let mut exts: HashMap<std::borrow::Cow<'_, str>, (usize, u64)> = HashMap::new();
     let filtering = !ticked.is_empty();
     let months = ticked.months();
@@ -308,12 +320,12 @@ pub fn facet(paths: &[Item], ranked: &[usize], ticked: &Filters) -> (Vec<usize>,
         }
         if ext_ok && size_ok {
             sum.months[month] += 1;
+            if let Some((m, d)) = day {
+                sum.weeks[m * FINE_STEPS + d * FINE_STEPS / DAYS] += 1;
+            }
         }
         if ext_ok && size_ok && date_ok {
             sum.files += 1;
-            if let Some((m, d)) = day {
-                sum.days[m * DAYS + d] += 1;
-            }
             sum.bytes += bytes;
             if filtering {
                 hits.push(i);
@@ -1684,6 +1696,11 @@ mod tests {
         assert_eq!(sum.date_rows(&t), [(When::Year(2024), 0), (march, 0), (When::Year(2023), 1)]);
         assert!(sum.exts.contains(&("png".into(), 0, 0)));
         assert_eq!(t.labels(), [".png", "2024-03"]);
+        // in four: December in the newest quarter; the 31st, the 1st at their month's ends
+        let (_, sum) = facet(&paths, &all, &Filters::default());
+        assert_eq!(sum.date_steps(When::Year(2023)), [1, 0, 0, 0]);
+        assert_eq!(sum.date_steps(When::Year(2024)), [0, 0, 1, 1]);
+        assert_eq!((sum.date_steps(march), sum.date_steps(When::Month((2024 - 1970) * 12 + 3))), ([1, 0, 0, 0], [0, 0, 0, 1]));
         // one year only: its months at once
         let (_, sum) = facet(&paths, &[0, 1], &Filters::default());
         assert_eq!(sum.date_rows(&Filters::default()).len(), 3);

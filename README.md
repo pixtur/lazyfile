@@ -18,7 +18,7 @@ commands, and undo for everything.
 - **Fast. Very.** Folders open instantly, even big ones; slow work (sizes, previews,
   copies) runs in the background and the UI never waits on the disk.
 - **Instant folder stats.** Every subfolder's total size, live as it's counted, plus
-  file types and a size histogram for the focused folder.
+  file types, dates and a size histogram for the focused folder.
 - **File actions with undo.** Move, copy, rename, trash: all journaled, all undoable
   with `U`, even after a restart.
 - **Integrated preview** for images, videos (with seek bar), PDFs, Markdown, source code

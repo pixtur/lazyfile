@@ -17,7 +17,7 @@ flash: the neighbours are prepared ahead.
 | Video | a frame and a seek bar; the wheel scrubs | `ffmpeg` (`ffprobe` for the facts) |
 | DICOM | the picture in the file's own window, modality, body part, study, series, bit depth, compression; several frames turn like pages (patient names and IDs are never shown) | |
 | Archives | contents, sizes, how much is packed; `→` goes into one ([Archives](../README.md#archives)) | |
-| Folders | total size, file count, extensions and a size histogram (click one to search for those files) | |
+| Folders | total size, file count, when the files were modified (a calendar bar: years, months or the days of one month, whichever fits), extensions and a size histogram (click any of them to search for those files) | |
 | Binary | a hex dump of the first 1 KB, 16 bytes a row where the pane is wide enough (else 8) | |
 
 Images use kitty graphics, sixel or iTerm2, Konsole's directly, otherwise half blocks.

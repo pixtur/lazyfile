@@ -11,7 +11,7 @@
 //! - Never follows symlinks, stays on one file system, counts hard links once, and
 //!   skips network and pseudo file systems unless asked.
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -40,10 +40,16 @@ pub struct Stats {
     pub sizes: [u64; crate::search::SIZE_BUCKETS],
     /// The same in four steps per bucket (see `search::size_fine`).
     pub fine: Vec<u64>,
+    /// Files by the day they were modified on (`search::DAYS` a month, see
+    /// `search::month_of`); those without a date aren't in it.
+    pub days: BTreeMap<u32, u32>,
 }
 
 impl Stats {
-    pub(crate) fn add(&mut self, name: &str, bytes: u64) {
+    pub(crate) fn add(&mut self, name: &str, bytes: u64, modified: i64) {
+        if let Some((m, d)) = crate::search::month_of(modified) {
+            *self.days.entry((m * crate::search::DAYS + d) as u32).or_default() += 1;
+        }
         let e = crate::search::extension(name);
         match self.exts.get_mut(e.as_ref()) {
             Some(c) => {
@@ -71,6 +77,9 @@ impl Stats {
         self.fine.resize(crate::search::SIZE_FINE, 0);
         for (a, b) in self.fine.iter_mut().zip(&o.fine) {
             *a += b;
+        }
+        for (d, n) in &o.days {
+            *self.days.entry(*d).or_default() += n;
         }
     }
 
@@ -567,7 +576,7 @@ impl Scan<'_> {
                     bytes += m.len();
                     files += 1;
                     if let Some(s) = stats.as_deref_mut() {
-                        s.add(&e.file_name().to_string_lossy(), m.len());
+                        s.add(&e.file_name().to_string_lossy(), m.len(), dir_mtime(&m));
                     }
                 }
             }
@@ -706,6 +715,7 @@ mod tests {
         assert_eq!(s2.files(&drive.join("photos")), Some(2));
         let st = s2.stats(&drive.join("photos")).expect("stats from the index");
         assert_eq!(st.sizes.iter().sum::<u64>(), 2);
+        assert_eq!(st.days.values().sum::<u32>(), 2, "and when they were modified");
         assert!(s2.index_age(&drive.join("photos")).is_some());
         assert!(s2.index_age(&d.path().join("elsewhere")).is_none());
         // a third session, with a file gone: the scan corrects the index

@@ -197,8 +197,21 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
         let view = StatsView { exts: &exts, sizes, fine: Some(&fine), ticked: None, cursor: None, all_exts: false, more: false, ext_offset: 0 };
         // the room it needs, leaving a few rows for the folder's contents
         let room = (area.height as usize).saturating_sub(lines.len() + 6);
-        let (more, clicks) = stats_lines(&view, width, room);
-        // a click on an extension or size searches this folder for those files
+        // when they were modified, above; it gives way first in a low window
+        let (cal, mut clicks) = calendar::calendar(&st.days, width);
+        let mut more = Vec::new();
+        if !cal.is_empty() && room >= cal.len() + 2 + 12 {
+            more.extend([Line::raw(""), section_title("Dates", width as u16, None)]);
+            more.extend(cal);
+            clicks.iter_mut().for_each(|c| c.0 += 2);
+        } else {
+            clicks.clear();
+        }
+        let below = more.len() as u16;
+        let (stats, stats_clicks) = stats_lines(&view, width, room - more.len());
+        more.extend(stats);
+        clicks.extend(stats_clicks.into_iter().map(|(r, x, f)| (r + below, x, f)));
+        // a click on a date, an extension or a size searches this folder for those files
         let top = lines.len() as u16;
         for (row, span, facet) in clicks {
             let (x, w) = span.map(|(x, w)| (area.x + x, w)).unwrap_or((area.x, area.width));

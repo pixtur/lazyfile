@@ -11,9 +11,10 @@
 - **Search filters to tick**: the sidebar of the search filters by several extensions and
   sizes at once, and by date (years, and the months of a year). `Tab` `Tab` goes there with
   the keys, `Space` ticks, `Backspace` clears; `:search_filters` opens the search there.
-  A calendar bar of braille dots shows how the hits spread over years, months or the days
-  of a month; a click in it zooms in.
   `Tab` in the search now goes name → inside files → filters → name; `Shift+Tab` back.
+- **When the files below a folder were modified**: its preview shows them as a calendar bar
+  above the extensions and sizes, over years, months or the days of one month, whichever
+  fits. Click a year or month to search the folder for those files.
 - **Changed keys: reading a file wide**, `↑` `↓` (vim: `k` `j`) always go to the previous /
   next file, and `Shift+↑↓` (vim: `K` `J`) move within it: scroll text, turn a PDF's
   pages, seek in a video. Before, it depended on the kind of file. `PgUp`, `PgDn` and the
