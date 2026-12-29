@@ -86,15 +86,16 @@ pub(super) fn calendar(days: &BTreeMap<u32, u32>, width: usize) -> (Vec<Line<'st
     // where years begin (the first one also in its middle)
     let years: Vec<(usize, usize)> = (from / 12..to.div_ceil(12)).map(|y| (at((y * 12).max(from)), 1970 + y)).collect();
     let mut lines = vec![Line::styled(dots(days, from, months, width), fg(TEAL))];
+    // (the months or days go above the dots, the years below)
     let quiet = fg(blend(TEXT, BASE, 0.3));
     if months == 1 {
         lines.push(years_line(&[(0, format!("{} {}", MONTHS[from % 12], years[0].1))], width));
-        lines.push(Line::styled(axis(&[1, 8, 15, 22, 29].map(|d| ((d - 1) * width / DAYS, d.to_string())), width), quiet));
+        lines.insert(0, Line::styled(axis(&[1, 8, 15, 22, 29].map(|d| ((d - 1) * width / DAYS, d.to_string())), width), quiet));
     } else if by_month {
         lines.push(years_line(&years.iter().map(|(x, y)| (*x, y.to_string())).collect::<Vec<_>>(), width));
         // (three letters where every month has room for them and a space)
         let letters = if width / months >= 4 { 3 } else { 2 };
-        lines.push(Line::styled(axis(&(from..to).map(|m| (at(m), MONTHS[m % 12][..letters].to_string())).collect::<Vec<_>>(), width), quiet));
+        lines.insert(0, Line::styled(axis(&(from..to).map(|m| (at(m), MONTHS[m % 12][..letters].to_string())).collect::<Vec<_>>(), width), quiet));
     } else {
         // every year, or every 2nd, 5th, … when they are too narrow
         let step = [1, 2, 5, 10, 20, 50, 100].into_iter().find(|s| s * 12 * width / months >= YEAR_MIN).unwrap_or(200);
@@ -106,10 +107,10 @@ pub(super) fn calendar(days: &BTreeMap<u32, u32>, width: usize) -> (Vec<Line<'st
         clicks.extend(rows.iter().filter(|_| b > a).map(|&r| (r, Some((a as u16, (b - a) as u16)), Facet::Date(w))));
     };
     if by_month && months > 1 {
-        (from..to).for_each(|m| click(&[0, 2], at(m), at(m + 1), When::Month(m)));
+        (from..to).for_each(|m| click(&[0, 1], at(m), at(m + 1), When::Month(m)));
     }
     if months > 1 {
-        let rows: &[u16] = if by_month { &[1] } else { &[0, 1] };
+        let rows: &[u16] = if by_month { &[2] } else { &[0, 1] };
         for (k, &(x, y)) in years.iter().enumerate() {
             click(rows, x, years.get(k + 1).map_or(width, |n| n.0), When::Year(y));
         }
@@ -144,18 +145,18 @@ mod tests {
         assert!(t[0].ends_with('⢸'), "the last day, the most: {:?}", t[0]);
         // a few months: their letters, the years below
         let t = text(&[(2025, 11, 3, 2), (2026, 2, 9, 1)], 24);
-        assert_eq!(t[2], "Nov   Dec   Jan   Feb   ");
-        assert_eq!(t[1], "2025 ▔▔▔▔▔▔ 2026 ▔▔▔▔▔▔▔");
+        assert_eq!(t[0], "Nov   Dec   Jan   Feb   ");
+        assert_eq!(t[2], "2025 ▔▔▔▔▔▔ 2026 ▔▔▔▔▔▔▔");
         let t = text(&[(2025, 1, 3, 2), (2026, 2, 9, 1)], 28);
-        assert_eq!(t[2], "JaFeMaApMaJuJuAuSeOcNoDeJaFe");
-        assert!(t[1].starts_with("2025 ▔") && t[1].ends_with("▔ 2026"), "{:?}", t[1]);
+        assert_eq!(t[0], "JaFeMaApMaJuJuAuSeOcNoDeJaFe");
+        assert!(t[2].starts_with("2025 ▔") && t[2].ends_with("▔ 2026"), "{:?}", t[2]);
         let t = text(&[(2025, 2, 3, 2), (2026, 1, 9, 1)], 24);
-        assert!(t[1].ends_with("▔ ▔▔"), "no room for 2026: {:?}", t[1]);
+        assert!(t[2].ends_with("▔ ▔▔"), "no room for 2026: {:?}", t[2]);
         // one month: its days
         let t = text(&[(2025, 6, 1, 1), (2025, 6, 30, 1)], 31);
-        assert_eq!(t[2], "1      8      15     22     29 ");
-        assert!(t[1].starts_with("Jun 2025 ▔"));
-        assert_eq!(t[0].chars().filter(|c| *c == '⣿').count(), 2, "a day fills its cell");
+        assert_eq!(t[0], "1      8      15     22     29 ");
+        assert!(t[2].starts_with("Jun 2025 ▔"));
+        assert_eq!(t[1].chars().filter(|c| *c == '⣿').count(), 2, "a day fills its cell");
         // decades: every 5th or 10th year
         let t = text(&[(1980, 1, 1, 1), (2026, 1, 1, 9)], 30);
         assert!(t[1].contains("1980") && t[1].contains("2000") && !t[1].contains("1981"), "{:?}", t[1]);
@@ -172,8 +173,8 @@ mod tests {
         let (_, clicks) = calendar(&days(&[(2022, 3, 1, 1), (2024, 12, 31, 4)]), 30);
         assert!(clicks.contains(&(0, Some((10, 10)), Facet::Date(When::Year(2023)))));
         let (_, clicks) = calendar(&days(&[(2025, 11, 3, 2), (2026, 2, 9, 1)]), 24);
-        assert!(clicks.contains(&(2, Some((6, 6)), Facet::Date(When::Month((2025 - 1970) * 12 + 11)))));
-        assert!(clicks.contains(&(1, Some((12, 12)), Facet::Date(When::Year(2026)))));
+        assert!(clicks.contains(&(0, Some((6, 6)), Facet::Date(When::Month((2025 - 1970) * 12 + 11)))));
+        assert!(clicks.contains(&(2, Some((12, 12)), Facet::Date(When::Year(2026)))));
         assert!(calendar(&days(&[(2025, 6, 1, 1)]), 30).1.is_empty());
     }
 }
