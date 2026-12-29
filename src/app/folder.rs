@@ -76,6 +76,7 @@ impl App {
             self.filtering = false;
             self.offset = 0;
             self.cursor = 0;
+            self.way = Default::default();
             self.anchor = None;
         }
         let from_top = std::mem::take(&mut self.from_top);
@@ -327,14 +328,17 @@ impl App {
                     let row = |n: &String| rows.get(n.as_str()).copied().filter(|&r| ok(r));
                     let after = self.last_view[k + 1..].iter().find_map(row);
                     let before = self.last_view[..k].iter().rev().find_map(row);
-                    if self.going_up { before.or(after) } else { after.or(before) }
+                    if self.way.up { before.or(after) } else { after.or(before) }
                 };
                 let matching = if self.filter.is_empty() { None } else { near(&|r| self.is_match(r)) };
                 matching.or_else(|| near(&|_| true)).unwrap_or(self.cursor)
             }
-            (None, None) if focus.is_some() && self.going_up => self.cursor.saturating_sub(1),
+            (None, None) if focus.is_some() && self.way.up => self.cursor.saturating_sub(1),
             (None, None) => self.cursor,
         };
+        if found.is_none() && old_at.is_some() {
+            self.way.gone_on();
+        }
         self.clamp_cursor();
         self.last_view = self.view.iter().map(|&i| self.entries[i].name.clone()).collect();
     }
@@ -469,12 +473,11 @@ impl App {
         if self.view.is_empty() {
             return;
         }
-        if delta != 0 {
-            self.going_up = delta < 0;
-        }
         let n = self.view.len() as isize;
         if self.filter.is_empty() || self.match_count() == 0 {
-            self.cursor = (self.cursor as isize + delta).clamp(0, n - 1) as usize;
+            let was = self.cursor as isize;
+            self.cursor = (was + delta).clamp(0, n - 1) as usize;
+            self.way.went(self.cursor as isize - was);
             return;
         }
         let step = delta.signum();
@@ -492,11 +495,15 @@ impl App {
             }
         }
         self.cursor = last_match as usize;
+        // (in matching files, not the rows between them)
+        self.way.went(step * (delta.abs() - left));
     }
 
     pub(super) fn cursor_to_end(&mut self, end: bool) {
         let rows: Vec<usize> = (0..self.view.len()).filter(|&r| self.filter.is_empty() || self.is_match(r)).collect();
         if let Some(&r) = if end { rows.last() } else { rows.first() } {
+            // (from an end there is only one way to go on)
+            self.way = super::Way::from_end(end);
             self.cursor = r;
         }
     }

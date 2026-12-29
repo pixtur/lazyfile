@@ -196,10 +196,10 @@ impl App {
                 let paths = if self.selection.is_empty() { s.focused().into_iter().collect() } else { self.ordered_selection() };
                 self.copy_paths_of(paths);
             }
-            KeyCode::Up => s.cursor = s.cursor.saturating_sub(1),
-            KeyCode::Down => s.cursor = (s.cursor + 1).min(s.hits.len().saturating_sub(1)),
-            KeyCode::PageUp => s.cursor = s.cursor.saturating_sub(page),
-            KeyCode::PageDown => s.cursor = (s.cursor + page).min(s.hits.len().saturating_sub(1)),
+            KeyCode::Up => s.move_cursor(-1),
+            KeyCode::Down => s.move_cursor(1),
+            KeyCode::PageUp => s.move_cursor(-(page as isize)),
+            KeyCode::PageDown => s.move_cursor(page as isize),
             // a space is text in the content field
             KeyCode::Char(' ') if s.in_grep => {
                 s.grep.on_key(k);
@@ -210,7 +210,7 @@ impl App {
                         self.selection.insert(p);
                     }
                     if let Mode::Search(s) = &mut self.mode {
-                        s.cursor = (s.cursor + 1).min(s.hits.len().saturating_sub(1));
+                        s.move_cursor(1);
                     }
                 }
             }
@@ -372,7 +372,9 @@ impl App {
         let near = |at: usize| {
             let n = if slow { 1 } else { AHEAD };
             let (down, up) = (move |k: usize| at.checked_add(k), move |k: usize| at.checked_sub(k));
-            let (on, back): (Vec<_>, Option<usize>) = if self.preview_up { ((1..=n).filter_map(up).collect(), down(1)) } else { ((1..=n).filter_map(down).collect(), up(1)) };
+            // (at the top: down)
+            let going_up = at > 0 && self.search().map_or(self.way, |s| s.way).last_up;
+            let (on, back): (Vec<_>, Option<usize>) = if going_up { ((1..=n).filter_map(up).collect(), down(1)) } else { ((1..=n).filter_map(down).collect(), up(1)) };
             on.into_iter().chain(back)
         };
         let mut files: Vec<crate::preview::Request> = match &self.mode {
@@ -587,7 +589,7 @@ impl App {
     /// While reading: `by` files on (or back).
     pub(super) fn read_file(&mut self, by: isize) {
         match &mut self.mode {
-            Mode::Search(s) => s.cursor = s.cursor.saturating_add_signed(by).min(s.hits.len().saturating_sub(1)),
+            Mode::Search(s) => s.move_cursor(by),
             _ => self.move_cursor(by),
         }
     }
@@ -630,7 +632,7 @@ impl App {
                         if !self.selection.remove(&p) {
                             self.selection.insert(p);
                         }
-                        s.cursor = (s.cursor + 1).min(s.hits.len().saturating_sub(1));
+                        s.move_cursor(1);
                     }
                 }
                 _ => {
@@ -883,12 +885,6 @@ impl App {
         {
             self.copies = None;
             let _ = d.send(crate::dupes::Job::Look(e.path.clone()));
-        }
-        // which way you go (at the top: down)
-        let row = self.search().map_or(self.cursor, |s| s.cursor);
-        if row != self.preview_row {
-            self.preview_up = row > 0 && row < self.preview_row;
-            self.preview_row = row;
         }
         let slow = self.slow_drive(&e.path);
         let prefetch = self.preview_ahead(&e, &main, slow);

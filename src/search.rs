@@ -562,6 +562,8 @@ pub struct Search {
     /// Keep that row in view (until the wheel scrolls the sidebar), and its first line shown.
     pub filter_follow: bool,
     pub side_offset: usize,
+    /// The way the cursor goes through the hits.
+    pub way: crate::app::Way,
     /// The photos and videos are read: since the filters were opened.
     pub media_on: bool,
     media: Medias,
@@ -698,6 +700,7 @@ impl Search {
             filter_at: None,
             filter_follow: false,
             side_offset: 0,
+            way: Default::default(),
             media_on: false,
             media: Medias::new(),
             media_left: 0,
@@ -875,22 +878,32 @@ impl Search {
         let (root, paths) = (&self.root, &self.paths);
         self.gone.retain(|&i| paths.get(i).is_some_and(|p| !root.join(&p.0).exists()));
         if self.gone.len() != before {
-            self.filter_in_place(false);
+            self.filter_in_place();
         }
     }
 
+    /// `by` rows down (or up).
+    pub fn move_cursor(&mut self, by: isize) {
+        let was = self.cursor;
+        self.cursor = was.saturating_add_signed(by).min(self.hits.len().saturating_sub(1));
+        self.way.went(self.cursor as isize - was as isize);
+    }
+
     /// [`Self::apply_filters`] after rows went or came back: on the same file as before. When
-    /// it went, on the next one left the way you were going (`up`), as in the list. At the
+    /// it went, on the next one left the way you were going, as in the list. At the
     /// same height on screen.
-    fn filter_in_place(&mut self, up: bool) {
+    fn filter_in_place(&mut self) {
         let was = self.cursor.min(self.hits.len());
         let left = |i: &&usize| !self.gone.contains(i);
         let on = self.hits.get(was).filter(left).or_else(|| {
             let after = self.hits[was..].iter().find(left);
             let before = self.hits[..was].iter().rev().find(left);
-            if up { before.or(after) } else { after.or(before) }
+            if self.way.up { before.or(after) } else { after.or(before) }
         });
         let on = on.copied();
+        if on != self.hits.get(was).copied() {
+            self.way.gone_on();
+        }
         self.apply_filters();
         if let Some(at) = on.and_then(|i| self.hits.iter().position(|&h| h == i)) {
             self.offset = (self.offset + at).saturating_sub(was);
@@ -899,15 +912,14 @@ impl Search {
     }
 
     /// Items went to the trash (folders: with all inside): their rows go at once.
-    /// `up`: you were going up.
-    pub fn removed(&mut self, gone: &[PathBuf], up: bool) {
+    pub fn removed(&mut self, gone: &[PathBuf]) {
         for (i, item) in self.paths.iter().enumerate() {
             let full = self.root.join(&item.0);
             if gone.iter().any(|g| full.starts_with(g)) {
                 self.gone.insert(i);
             }
         }
-        self.filter_in_place(up);
+        self.filter_in_place();
     }
 
     pub fn refresh(&mut self) {

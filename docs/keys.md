@@ -46,7 +46,7 @@ The table writes the commands as in the `commander` scheme (`S`, `M`, `R`, …);
 | `R` `F2` | Rename: the name is edited in its row (several items: the rename dialog) |
 | `N` `F7` | New folder (`a/b/c` makes nested folders). With a selection: a folder here, the selected items moved into it (named as their names begin; one undo) |
 | `T` | New file |
-| `D` `Del` `F8` | To the trash; the next item in the direction you were moving gets the focus (the one above after moving up), as in a photo app |
+| `D` `Del` `F8` | To the trash; the next item in the direction you were moving gets the focus (the one above after moving up), as in a photo app. A single step back, to delete that one after all, doesn't turn the direction round; two do |
 | `Shift+Del` | Delete for good (asks) |
 | `U` `Ctrl+Z` | Undo |
 | `Y` `Ctrl+Y` | Redo |
