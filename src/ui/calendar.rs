@@ -11,6 +11,9 @@ const MONTH_MIN: usize = 2;
 /// Columns a year needs: its number and a gap.
 const YEAR_MIN: usize = 5;
 
+/// A braille cell without dots.
+const EMPTY: char = '\u{2800}';
+
 /// The bar of `days` (files per day, [`DAYS`] a month, since January 1970), dots as high as
 /// the most files at one place; over `months` months from `from`.
 fn dots(days: &BTreeMap<u32, u32>, from: usize, months: usize, width: usize) -> String {
@@ -50,22 +53,13 @@ fn axis(labels: &[(usize, String)], width: usize) -> String {
     row.into_iter().collect()
 }
 
-/// The years: a faint line along the top of the row fills up to the next one, with a gap
-/// before it.
-fn years_line(labels: &[(usize, String)], width: usize) -> Line<'static> {
-    let mut spans: Vec<Span<'static>> = vec![Span::raw(" ".repeat(labels.first().map_or(width, |l| l.0)))];
-    for (k, (x, text)) in labels.iter().enumerate() {
-        let last = k + 1 == labels.len();
-        let room = labels.get(k + 1).map_or(width, |l| l.0) - x;
-        let text = if text.chars().count() <= room { format!("{text} ") } else { String::new() };
-        let used = text.chars().count();
-        // (text and its space may take all of it)
-        let gap = usize::from(!last && room > used);
-        spans.push(Span::styled(text.chars().take(room).collect::<String>(), fg(blend(TEXT, BASE, 0.65))));
-        spans.push(Span::styled("▔".repeat(room.saturating_sub(used + gap)), fg(blend(TEXT, BASE, 0.15))));
-        spans.push(Span::raw(" ".repeat(gap)));
-    }
-    Line::from(spans)
+/// The dots, on a faint line where there are none.
+fn dots_line(dots: &str) -> Line<'static> {
+    let chars: Vec<char> = dots.chars().collect();
+    let part = |run: &[char]| {
+        if run[0] == EMPTY { Span::styled("▁".repeat(run.len()), fg(blend(TEXT, BASE, 0.15))) } else { Span::styled(run.iter().collect::<String>(), fg(TEAL)) }
+    };
+    Line::from(chars.chunk_by(|a, b| (*a == EMPTY) == (*b == EMPTY)).map(part).collect::<Vec<_>>())
 }
 
 /// The bar and its calendar in `width` columns; a click on a year or month is its
@@ -85,21 +79,22 @@ pub(super) fn calendar(days: &BTreeMap<u32, u32>, width: usize) -> (Vec<Line<'st
     let at = |m: usize| (m - from) * width / months;
     // where years begin (the first one also in its middle)
     let years: Vec<(usize, usize)> = (from / 12..to.div_ceil(12)).map(|y| (at((y * 12).max(from)), 1970 + y)).collect();
-    let mut lines = vec![Line::styled(dots(days, from, months, width), fg(TEAL))];
+    let mut lines = vec![dots_line(&dots(days, from, months, width))];
     // (the months or days go above the dots, the years below)
+    let years_line = |labels: &[(usize, String)]| Line::styled(axis(labels, width), fg(blend(TEXT, BASE, 0.65)));
     let quiet = fg(blend(TEXT, BASE, 0.3));
     if months == 1 {
-        lines.push(years_line(&[(0, format!("{} {}", MONTHS[from % 12], years[0].1))], width));
+        lines.push(years_line(&[(0, format!("{} {}", MONTHS[from % 12], years[0].1))]));
         lines.insert(0, Line::styled(axis(&[1, 8, 15, 22, 29].map(|d| ((d - 1) * width / DAYS, d.to_string())), width), quiet));
     } else if by_month {
-        lines.push(years_line(&years.iter().map(|(x, y)| (*x, y.to_string())).collect::<Vec<_>>(), width));
+        lines.push(years_line(&years.iter().map(|(x, y)| (*x, y.to_string())).collect::<Vec<_>>()));
         // (three letters where every month has room for them and a space)
         let letters = if width / months >= 4 { 3 } else { 2 };
         lines.insert(0, Line::styled(axis(&(from..to).map(|m| (at(m), MONTHS[m % 12][..letters].to_string())).collect::<Vec<_>>(), width), quiet));
     } else {
         // every year, or every 2nd, 5th, … when they are too narrow
         let step = [1, 2, 5, 10, 20, 50, 100].into_iter().find(|s| s * 12 * width / months >= YEAR_MIN).unwrap_or(200);
-        lines.push(years_line(&years.iter().filter(|(_, y)| y % step == 0).map(|(x, y)| (*x, y.to_string())).collect::<Vec<_>>(), width));
+        lines.push(years_line(&years.iter().filter(|(_, y)| y % step == 0).map(|(x, y)| (*x, y.to_string())).collect::<Vec<_>>()));
     }
     // (a single month: that is every file)
     let mut clicks: Vec<Click> = Vec::new();
@@ -140,22 +135,22 @@ mod tests {
     fn the_scale_follows_the_dates() {
         // years: from the first January to the last December
         let t = text(&[(2022, 3, 1, 1), (2024, 12, 31, 4)], 30);
-        assert_eq!(t[1], "2022 ▔▔▔▔ 2023 ▔▔▔▔ 2024 ▔▔▔▔▔");
-        assert!(t[0].starts_with(' ') || t[0].starts_with('\u{2800}'));
+        assert_eq!(t[1], "2022      2023      2024      ");
+        assert!(t[0].starts_with('▁'), "nothing in January 2022: {:?}", t[0]);
         assert!(t[0].ends_with('⢸'), "the last day, the most: {:?}", t[0]);
         // a few months: their letters, the years below
         let t = text(&[(2025, 11, 3, 2), (2026, 2, 9, 1)], 24);
         assert_eq!(t[0], "Nov   Dec   Jan   Feb   ");
-        assert_eq!(t[2], "2025 ▔▔▔▔▔▔ 2026 ▔▔▔▔▔▔▔");
+        assert_eq!(t[2], "2025        2026        ");
         let t = text(&[(2025, 1, 3, 2), (2026, 2, 9, 1)], 28);
         assert_eq!(t[0], "JaFeMaApMaJuJuAuSeOcNoDeJaFe");
-        assert!(t[2].starts_with("2025 ▔") && t[2].ends_with("▔ 2026"), "{:?}", t[2]);
+        assert!(t[2].starts_with("2025  ") && t[2].ends_with("  2026"), "{:?}", t[2]);
         let t = text(&[(2025, 2, 3, 2), (2026, 1, 9, 1)], 24);
-        assert!(t[2].ends_with("▔ ▔▔"), "no room for 2026: {:?}", t[2]);
+        assert!(!t[2].contains("20 ") && t[2].trim_end() == "2025", "no room for 2026: {:?}", t[2]);
         // one month: its days
         let t = text(&[(2025, 6, 1, 1), (2025, 6, 30, 1)], 31);
         assert_eq!(t[0], "1      8      15     22     29 ");
-        assert!(t[2].starts_with("Jun 2025 ▔"));
+        assert!(t[2].starts_with("Jun 2025"));
         assert_eq!(t[1].chars().filter(|c| *c == '⣿').count(), 2, "a day fills its cell");
         // decades: every 5th or 10th year
         let t = text(&[(1980, 1, 1, 1), (2026, 1, 1, 9)], 30);
