@@ -1063,6 +1063,9 @@ pub struct App {
     pub preview_scroll: Option<(PathBuf, usize, usize)>,
     /// Reading a file: the preview is wide and ↑↓ scroll it (→ on a file, ← back).
     pub reading: bool,
+    /// Trash, move, … pressed while reading: read on (the next file) once that is answered.
+    /// The folder it was in (None: a search), and whether there were two panels.
+    pub(crate) read_on: Option<(Option<PathBuf>, bool)>,
     /// `/` while reading: what is looked for in the text.
     pub read_find: Option<ReadFind>,
     /// Two panels: the other list (the target), where M and C send things.
@@ -1179,6 +1182,7 @@ impl App {
             turn_from: None,
             preview_scroll: None,
             reading: false,
+            read_on: None,
             read_find: None,
             panel: None,
             archive: None,

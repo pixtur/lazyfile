@@ -64,12 +64,45 @@ pub struct Strip {
     pos: f32,
     last: Option<Instant>,
     folder: PathBuf,
+    /// The focused file in the last frame, its row, and how many rows there were.
+    was: Option<(PathBuf, usize, usize)>,
+    /// Where one just went (trashed, moved away), and how far it is still open: the rows
+    /// from there on slide up into it.
+    hole: (usize, f32),
 }
 
 impl Strip {
     /// Off the screen: next time it starts in place.
     pub fn leave(&mut self) {
         *self = Strip::default();
+    }
+
+    /// Before [`advance`](Self::advance): `path` has the focus, row `at` of `rows`. When the
+    /// one that had it is gone, its place closes.
+    pub fn focus(&mut self, path: &std::path::Path, at: usize, rows: usize, still: impl Fn(usize) -> bool) {
+        if let Some((old, k, n)) = &self.was
+            && old != path
+            && rows + 1 == *n
+            && at.abs_diff(*k) <= 1
+            && !still(*k)
+        {
+            self.hole = (*k, 1.0);
+        }
+        self.was = Some((path.to_path_buf(), at, rows));
+    }
+
+    pub fn focused_before(&self) -> Option<PathBuf> {
+        self.was.as_ref().map(|w| w.0.clone())
+    }
+
+    /// How many rows from the middle row `r` is now.
+    pub fn offset(&self, r: usize) -> f32 {
+        r as f32 - self.pos + if r >= self.hole.0 { self.hole.1 } else { 0.0 }
+    }
+
+    /// Nothing slides any more.
+    pub fn settled(&self, target: usize) -> bool {
+        self.pos == target as f32 && self.hole.1 == 0.0
     }
 
     /// Move towards row `target`; returns the row in the center now. `time`: how long a
@@ -81,12 +114,17 @@ impl Strip {
         match dt {
             // far away it jumps: a slide past fifty pictures says nothing
             Some(dt) if self.folder == folder && !time.is_zero() && (to - self.pos).abs() <= 8.0 => {
-                self.pos += (to - self.pos) * (1.0 - (-dt * 4.0 / time.as_secs_f32()).exp());
+                let k = 1.0 - (-dt * 4.0 / time.as_secs_f32()).exp();
+                self.pos += (to - self.pos) * k;
+                self.hole.1 *= 1.0 - k;
+                if self.hole.1 < 0.01 {
+                    self.hole.1 = 0.0;
+                }
                 if (to - self.pos).abs() < 0.01 {
                     self.pos = to;
                 }
             }
-            _ => self.pos = to,
+            _ => (self.pos, self.hole.1) = (to, 0.0),
         }
         self.folder = folder.to_path_buf();
         self.behind = (to - self.pos).abs() > 1.2;
@@ -180,6 +218,25 @@ mod tests {
             s.advance(f, 5, now, T);
         }
         assert!(!s.behind);
+    }
+
+    #[test]
+    fn the_place_of_one_that_went_closes() {
+        let (mut s, f) = (Strip::default(), Path::new("/p"));
+        let mut now = Instant::now();
+        s.focus(Path::new("/p/b"), 1, 4, |_| true);
+        s.advance(f, 1, now, T);
+        // b trashed: c takes its row, coming from below; a stays
+        s.focus(Path::new("/p/c"), 1, 3, |_| false);
+        assert_eq!((s.offset(0), s.offset(1), s.offset(2)), (-1.0, 1.0, 2.0));
+        for _ in 0..60 {
+            now += Duration::from_millis(16);
+            s.advance(f, 1, now, T);
+        }
+        assert!(s.settled(1) && s.offset(1) == 0.0);
+        // only moved on (another one went elsewhere): no hole
+        s.focus(Path::new("/p/d"), 2, 2, |_| true);
+        assert_eq!(s.hole.1, 0.0);
     }
 
     #[test]

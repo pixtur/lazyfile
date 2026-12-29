@@ -63,6 +63,9 @@ are built in (not JPEG-LS), so going through a series is as quick as through pho
 | `↑` `↓` (vim: `k` `j`) | the previous / next file, still reading, whatever kind it is |
 | `Shift+↑` `Shift+↓` (vim: `K` `J`) `PgUp` `PgDn` `Home` `End` | move within the file: scroll (PDF: pages; video: positions) |
 | `Space` `Insert` | select it (or not) and go on to the next file |
+| `D` `Del` (`Shift+Del`) | to the trash (for good, asked first), and on with the next file |
+| `M` `C` (`F6` `F5`) | move, copy: pick where in the jump list (or type a bookmark's number), then on with the next file; with two panels straight to the other one |
+| `U` `Y` (`Ctrl+Z` `Ctrl+Y`) | undo, redo |
 | `ctrl-d` `ctrl-u` | half a page (vim) |
 | `Alt+Z` (vim: `w`) | wrap long lines or not |
 | `/` | find in the text as you type, from the top line shown; `↓` `↑` next / previous, `Enter` done, then `n` `N` (`F3` `Shift+F3`) step, `Esc` closes; each match is a tick in the scrollbar |
@@ -70,7 +73,8 @@ are built in (not JPEG-LS), so going through a series is as quick as through pho
 | `Ctrl+G` `Ctrl+C` `P` `O` `E` | drag it, onto the clipboard, its path, its app, the editor: still reading |
 | `←` `Esc` | back to the list |
 
-Any other key leaves reading and does what it does in the list.
+As in the list, what is selected goes, if anything is; else the file you see. Any other key
+leaves reading and does what it does in the list.
 
 ### The picture strip
 

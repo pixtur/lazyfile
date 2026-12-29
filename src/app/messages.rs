@@ -12,6 +12,7 @@ impl App {
 
     /// Called every frame.
     pub fn tick(&mut self) {
+        self.go_on_reading();
         // the folder index walked again when stale (checked now and then)
         if self.folders_checked.is_some_and(|t| t.elapsed() > Duration::from_secs(600)) {
             self.start_folder_index();
@@ -537,12 +538,50 @@ impl App {
             // editor): done as in the list, still reading
             KeyCode::Char('g' | 'c') if k.modifiers == KeyModifiers::CONTROL => return false,
             KeyCode::Char('P' | 'O' | 'E') if !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) && matches!(self.mode, Mode::Normal) => return false,
+            // what sorts: done as in the list, then on with the next file
+            _ if self.sorts(&k) => {
+                let folder = matches!(self.mode, Mode::Normal).then(|| self.cwd.clone());
+                self.read_on = Some((folder, self.panel.is_some()));
+                return false;
+            }
             _ => {
                 self.reading = false;
                 return false;
             }
         }
         true
+    }
+
+    /// Trash, move, copy, undo and redo: the keys that act on the file being read and go on.
+    fn sorts(&self, k: &KeyEvent) -> bool {
+        let normal = matches!(self.mode, Mode::Normal);
+        let typing = matches!(&self.mode, Mode::Search(s) if s.in_grep);
+        match k.code {
+            KeyCode::Char('z' | 'y') if k.modifiers == KeyModifiers::CONTROL => normal,
+            KeyCode::Char('D' | 'M' | 'C' | 'U' | 'Y') => !typing && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT),
+            KeyCode::Delete | KeyCode::F(5 | 6 | 8) => normal,
+            _ => false,
+        }
+    }
+
+    /// Back to reading after a key that [`sorts`](Self::sorts), once the place to move to
+    /// is picked or the question answered (or cancelled). Not when that led elsewhere.
+    pub(super) fn go_on_reading(&mut self) {
+        // the last file gone: nothing left to read
+        if self.reading && matches!(self.mode, Mode::Normal) && self.loading.is_none() && self.view.is_empty() {
+            self.reading = false;
+        }
+        let Some((folder, two)) = &self.read_on else { return };
+        let same = match &self.mode {
+            Mode::Normal => folder.as_ref() == Some(&self.cwd) && *two == self.panel.is_some() && !self.view.is_empty(),
+            Mode::Search(_) => folder.is_none(),
+            // a yes or no is asked in the footer: the picture it is about stays
+            Mode::Confirm { .. } => return,
+            // the others take the list's place, which needs its width
+            _ => return self.reading = false,
+        };
+        self.read_on = None;
+        self.reading = same;
     }
 
     /// Quick edit of the file being read, from the top line shown.

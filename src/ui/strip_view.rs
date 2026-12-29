@@ -10,7 +10,7 @@ const SPACE: u16 = 2;
 /// is read in a list; returns what is left for the file.
 pub(super) fn draw_strip(f: &mut Frame, area: Rect, app: &mut App) -> Rect {
     let font = app.picker.as_ref().map(|p| (p.font_size().width.max(1), p.font_size().height.max(1)));
-    let on = app.cfg.picture_strip && app.reading && app.image_mode == ImageMode::Direct && matches!(app.mode, Mode::Normal) && app.archive.is_none() && area.width >= 60 && area.height >= 10;
+    let on = app.cfg.picture_strip && app.reading && app.image_mode == ImageMode::Direct && matches!(app.mode, Mode::Normal | Mode::Confirm { .. }) && app.search().is_none() && app.archive.is_none() && area.width >= 60 && area.height >= 10;
     let shows = app.focused().is_some_and(|e| thumbs::has_picture(e.kind));
     let (Some(font), true, true) = (font, shows, on) else {
         app.strip.leave();
@@ -24,6 +24,12 @@ pub(super) fn draw_strip(f: &mut Frame, area: Rect, app: &mut App) -> Rect {
     let (now, time) = (std::time::Instant::now(), app.cfg.layout_transition());
     let cursor = app.cursor;
     let folder = app.cwd.clone();
+    if let Some(e) = app.focused().cloned() {
+        // (whether the file focused before is still in the list, beside where it was)
+        let before = app.strip.focused_before();
+        let still = |k: usize| before.as_ref().is_some_and(|b| (k.saturating_sub(1)..=k + 1).any(|r| app.view.get(r).is_some_and(|&i| app.entries[i].path == *b)));
+        app.strip.focus(&e.path, cursor, app.view.len(), still);
+    }
     let pos = app.strip.advance(&folder, cursor, now, time);
     let square = (cells.side, cells.side);
     // the highlight stays in the middle, the cells slide through it
@@ -33,7 +39,7 @@ pub(super) fn draw_strip(f: &mut Frame, area: Rect, app: &mut App) -> Rect {
     let first = (pos.floor() as usize).saturating_sub(around);
     for r in first..first + 2 * around + 2 {
         let Some(item) = app.row(r) else { break };
-        let y = cells.y(r as f32 - pos);
+        let y = cells.y(app.strip.offset(r));
         let bottom = y + cells.side as i32;
         if bottom <= cells.top as i32 || y >= cells.bottom as i32 {
             continue;
@@ -70,7 +76,7 @@ pub(super) fn draw_strip(f: &mut Frame, area: Rect, app: &mut App) -> Rect {
     app.strip.active = true;
     ask(app, room);
     // (also while thumbnails are on their way: they fade in the moment they come)
-    app.strip.moving = pos != cursor as f32 || fading || app.thumbs.pending();
+    app.strip.moving = !app.strip.settled(cursor) || fading || app.thumbs.pending();
     left
 }
 

@@ -54,6 +54,11 @@ pub fn paste_runs(events: Vec<Event>) -> Vec<Event> {
 
 impl App {
     pub fn on_key(&mut self, k: KeyEvent) {
+        self.handle_key(k);
+        self.go_on_reading();
+    }
+
+    fn handle_key(&mut self, k: KeyEvent) {
         // a key brings the cursor back into view
         self.follow = true;
         if let Mode::Search(s) = &mut self.mode {
@@ -172,7 +177,7 @@ impl App {
             _ => return false,
         };
         let window = Duration::from_millis(self.cfg.keyboard_guard_ms);
-        if window.is_zero() || self.reading {
+        if window.is_zero() {
             return false;
         }
         let now = Instant::now();

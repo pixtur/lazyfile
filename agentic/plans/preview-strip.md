@@ -51,8 +51,9 @@ A new 24 MP JPEG takes about 230 ms: decode 77, shrink 84, fit 16, PNG 3, send 5
       thumbnails fade in once read. Off-screen: 60 fps for a step, 40 to 60
       with the key held.
 - [ ] 4b. The strip in searches and collections shown as one.
-- [ ] 5. Selecting, trashing and moving while reading: the preview stays, the next picture
-      slides in.
+- [x] 5. Selecting, trashing and moving while reading: the preview stays, the next picture
+      slides in (`App::sorts`, `App::go_on_reading`). While the place to move to is picked the
+      list shows it, so the wide preview gives way for that moment (as `M` in the list).
 - [ ] Later: the focused clip plays, silently ([video-playback.md](video-playback.md)).
 
 ## Open questions

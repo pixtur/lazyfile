@@ -327,6 +327,7 @@ pub const NOTES: &[Note] = &[
     n("↑↓", "Previous / next file, still reading", Area::Reading),
     n("⇧↑↓ PgUp PgDn", "Scroll; turn pages (PDF); seek (video)", Area::Reading),
     n("space", "Select it and go on to the next file", Area::Reading),
+    n("⇧D ⇧M ⇧C ⇧U", "Trash, move, copy, undo, and on with the next file", Area::Reading),
     n("→", "Quick edit (ctrl-s saves, esc done)", Area::Reading),
     n("← esc", "Back to the list", Area::Reading),
     n("click", "Focus (double: open); narrow list: switch", Area::Mouse),

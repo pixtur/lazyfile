@@ -326,8 +326,8 @@ fn draw_all(f: &mut Frame, app: &mut App) {
         draw_multi_rename(f, if docked { list_full } else { main }, docked, app);
     }
     draw_toast(f, main, app);
-    // a directly placed image would cover popups
-    if !matches!(app.mode, Mode::Normal | Mode::Search(_)) {
+    // a directly placed image would cover popups (a yes or no is asked in the footer)
+    if !matches!(app.mode, Mode::Normal | Mode::Search(_) | Mode::Confirm { .. }) {
         app.image_slot = None;
     }
     if !app.strip.active {

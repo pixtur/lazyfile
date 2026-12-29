@@ -6683,3 +6683,134 @@ fn the_strip_shows_the_pictures_around_the_one_being_read() {
     draw(&mut app);
     assert!(!app.strip.active);
 }
+
+/// Five pictures (empty files will do), the second being read.
+fn reading_pictures(cfg: Config) -> (tempfile::TempDir, App, PathBuf) {
+    let (d, mut app) = fixture_with(cfg);
+    let r = root(&d).join("pics");
+    std::fs::create_dir_all(&r).unwrap();
+    std::fs::create_dir_all(root(&d).join("sorted")).unwrap();
+    for i in 1..=5 {
+        std::fs::write(r.join(format!("photo-00{i}.jpg")), format!("{i}")).unwrap();
+    }
+    app.go_to(&r);
+    settle(&mut app);
+    app.go_to_item(&r.join("photo-002.jpg"));
+    app.on_key(key(KeyCode::Right));
+    assert!(app.reading);
+    (d, app, r)
+}
+
+fn shown(app: &App) -> &str {
+    app.focused().map_or("", |e| &e.name)
+}
+
+#[test]
+fn trashing_while_reading_goes_on_with_the_next() {
+    let (_d, mut app, r) = reading_pictures(Config::default());
+    app.on_key(ch('D'));
+    settle(&mut app);
+    app.reload();
+    assert!(!r.join("photo-002.jpg").exists() && r.join("photo-003.jpg").exists());
+    assert!(app.reading && shown(&app) == "photo-003.jpg", "{}", shown(&app));
+    // going up: on with the one before
+    app.on_key(key(KeyCode::Down));
+    app.on_key(key(KeyCode::Up));
+    app.on_key(key(KeyCode::Delete));
+    settle(&mut app);
+    app.reload();
+    assert!(app.reading && shown(&app) == "photo-001.jpg");
+    // undone, both, still reading
+    for _ in 0..2 {
+        app.on_key(ch('U'));
+        settle(&mut app);
+    }
+    app.reload();
+    assert!(app.reading && r.join("photo-002.jpg").exists() && r.join("photo-003.jpg").exists());
+    // for good: asked, the picture staying; any other key: nothing happened
+    let name = shown(&app).to_string();
+    app.on_key(KeyEvent::new(KeyCode::Delete, KeyModifiers::SHIFT));
+    app.tick();
+    assert!(app.reading && matches!(app.mode, Mode::Confirm { .. }));
+    app.on_key(key(KeyCode::Esc));
+    assert!(app.reading && matches!(app.mode, Mode::Normal) && r.join(&name).exists());
+    // all of them: nothing left to read
+    app.on_key(ch('A'));
+    assert!(!app.reading, "A ends reading");
+    app.on_key(key(KeyCode::Right));
+    app.on_key(ch('D'));
+    if matches!(app.mode, Mode::Confirm { .. }) {
+        app.on_key(ch('y'));
+    }
+    settle(&mut app);
+    app.reload();
+    app.tick();
+    assert!(app.view.is_empty() && !app.reading);
+}
+
+#[test]
+fn moving_while_reading_goes_on_with_the_next() {
+    let (d, mut app, r) = reading_pictures(Config::default());
+    let sorted = root(&d).join("sorted");
+    app.bookmarks.add(&sorted);
+    app.bookmarks.set_key(0, Some(3));
+    // M and a bookmark's number: moved, the next one shows
+    app.on_key(ch('M'));
+    app.tick();
+    assert!(matches!(app.mode, Mode::History(_)) && !app.reading, "the list shows where it would go");
+    app.on_key(ch('3'));
+    settle(&mut app);
+    app.reload();
+    assert!(sorted.join("photo-002.jpg").exists() && !r.join("photo-002.jpg").exists());
+    assert!(app.reading && shown(&app) == "photo-003.jpg");
+    // looked around in the picker, then cancelled: back on the same one
+    app.on_key(ch('M'));
+    app.on_key(key(KeyCode::Down));
+    app.on_key(key(KeyCode::Esc));
+    assert!(app.reading && app.cwd == r && shown(&app) == "photo-003.jpg" && r.join("photo-003.jpg").exists());
+    // a name taken there: asked first, then on
+    std::fs::write(sorted.join("photo-003.jpg"), "another").unwrap();
+    app.on_key(ch('M'));
+    app.on_key(ch('3'));
+    app.tick();
+    assert!(matches!(app.mode, Mode::Conflict { .. }) && !app.reading);
+    app.on_key(key(KeyCode::Esc));
+    assert!(app.reading && r.join("photo-003.jpg").exists());
+    // two panels: straight into the other one, still reading
+    app.reading = false;
+    app.open_panel(&sorted);
+    app.on_key(key(KeyCode::Down));
+    app.on_key(key(KeyCode::Right));
+    assert!(app.reading && shown(&app) == "photo-004.jpg");
+    app.on_key(ch('M'));
+    settle(&mut app);
+    app.reload();
+    assert!(app.reading && sorted.join("photo-004.jpg").exists() && shown(&app) == "photo-005.jpg");
+}
+
+#[test]
+fn trashing_a_hit_while_reading_it_stays_in_the_search() {
+    let (_d, mut app, r) = reading_pictures(Config::default());
+    app.on_key(key(KeyCode::Left));
+    app.on_key(ch('/'));
+    type_text(&mut app, "photo");
+    wait_search(&mut app);
+    let hit = |app: &App| if let Mode::Search(s) = &app.mode { s.focused() } else { None };
+    let first = hit(&app).unwrap();
+    app.on_key(key(KeyCode::Right));
+    assert!(app.reading);
+    app.on_key(ch('D'));
+    settle(&mut app);
+    assert!(app.reading && matches!(app.mode, Mode::Search(_)) && !first.exists());
+    assert!(hit(&app).is_some_and(|p| p != first && p.starts_with(&r)));
+}
+
+#[test]
+fn the_keyboard_guard_holds_while_reading_too() {
+    let (_d, mut app, r) = reading_pictures(Config { keyboard_guard_ms: 500, ..Config::default() });
+    app.on_key(ch('D'));
+    app.on_key(ch('M'));
+    assert!(matches!(app.mode, Mode::Normal) && app.reading && app.message.as_ref().is_some_and(|m| m.0.contains("keyboard_guard_ms")));
+    settle(&mut app);
+    assert!(!r.join("photo-002.jpg").exists());
+}

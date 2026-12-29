@@ -451,10 +451,10 @@ pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
     } else if app.reading && matches!(app.mode, Mode::Normal | Mode::Search(_)) {
         // what ⇧↑↓ do depends on what's shown: scroll text, turn pages, seek in a video
         match app.preview.as_ref().and_then(|p| p.pages.map(|_| crate::theme::kind_of(&p.path.to_string_lossy(), false))) {
-            Some(crate::theme::Kind::Video) => &[("↑↓", "other file"), ("⇧↑↓ pgup pgdn", "seek"), ("space", "select"), ("←", "back to the list"), ("enter", "open")],
-            Some(_) => &[("↑↓", "other file"), ("⇧↑↓ pgup pgdn", "turn pages"), ("space", "select"), ("←", "back to the list"), ("enter", "open")],
-            None if app.cfg.external_editor() => &[("↑↓", "other file"), ("⇧↑↓ pgup pgdn", "scroll"), ("space", "select"), ("→ E", "$EDITOR"), ("alt-z", "wrap"), ("←", "back to the list"), ("enter", "open")],
-            None => &[("↑↓", "other file"), ("⇧↑↓ pgup pgdn", "scroll"), ("space", "select"), ("→", "edit"), ("E", "$EDITOR"), ("alt-z", "wrap"), ("←", "back to the list"), ("enter", "open")],
+            Some(crate::theme::Kind::Video) => &[("↑↓", "other file"), ("⇧↑↓ pgup pgdn", "seek"), ("space", "select"), ("⇧D", "trash"), ("⇧M", "move"), ("←", "back to the list"), ("enter", "open")],
+            Some(_) => &[("↑↓", "other file"), ("⇧↑↓ pgup pgdn", "turn pages"), ("space", "select"), ("⇧D", "trash"), ("⇧M", "move"), ("←", "back to the list"), ("enter", "open")],
+            None if app.cfg.external_editor() => &[("↑↓", "other file"), ("⇧↑↓ pgup pgdn", "scroll"), ("space", "select"), ("⇧D", "trash"), ("⇧M", "move"), ("→ E", "$EDITOR"), ("alt-z", "wrap"), ("←", "back to the list"), ("enter", "open")],
+            None => &[("↑↓", "other file"), ("⇧↑↓ pgup pgdn", "scroll"), ("space", "select"), ("⇧D", "trash"), ("⇧M", "move"), ("→", "edit"), ("E", "$EDITOR"), ("alt-z", "wrap"), ("←", "back to the list"), ("enter", "open")],
         }
     } else if let Mode::Compare(_) = app.mode {
         match &app.mode {

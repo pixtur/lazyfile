@@ -13,6 +13,11 @@
   pages, seek in a video. Before, it depended on the kind of file. `PgUp`, `PgDn` and the
   wheel still scroll; `Space` selects the file and goes on to the next, as in the list. The same in `:compare`: `↑↓` the next pair, `Shift+↑↓`
   scroll its differences.
+- **Sorting while reading**: `D` (`Del`), `M`, `C`, `U` and `Y` no longer close the wide
+  preview: the file goes, and the next one shows. `M` and `C` open the jump list to pick
+  where (`M` and a bookmark's number is enough); then you're back with the next file. With
+  two panels they go straight to the other one. The keyboard guard now holds while reading
+  too.
 - Konsole: photos show faster (at preview size around 20 ms from picture to screen instead
   of 50). They are sent as JPEG; transparent pictures, screenshots and text stay PNG.
 - Small pictures fill the preview: enlarged smoothly, at most 4× (a 512 px CT slice
