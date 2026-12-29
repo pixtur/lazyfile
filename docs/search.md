@@ -57,9 +57,12 @@ straight there, also from the list).
 - Each date row has four thin bars, the newest on top: the quarters of a year, about the
   weeks of a month.
 - **Photos and videos** have groups of their own: *length*, *resolution*, *orientation*.
-  They are read in the background once you go to the filters (or click *read length,
-  resolution*); the counts fill in, and the top says how many are left. What was read is
+  They are read in the background once you go to the filters (or click *read media
+  details*); the counts fill in, and the top says how many are left. What was read is
   kept in `~/.cache/lazyfile/media`, so the next time is quick.
+  - Only files that the ticked extensions, sizes and dates leave are read. In a big folder,
+    tick those first (`.mov`, below 1 MB). Then a count like `≤12` in another row means that
+    its files weren't read: at most that many. Tick the row to read them.
   - Resolutions go by either side, so an upright 1080p video is 1080p too. A label is where
     its row begins (*720p*: up to 1080p), as with the sizes.
   - *unknown*: couldn't be read. JPEG, HEIC, MP4 and MOV need no tool; other videos (MKV,

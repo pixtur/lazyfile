@@ -18,6 +18,11 @@ fn on_row(line: Line<'static>, ticked: bool, cursor: bool) -> Line<'static> {
     }
 }
 
+/// A row's count; `≤` when files it has weren't read (see `Summary::at_most`).
+fn count_text(n: usize, at_most: bool) -> String {
+    format!("{}{n}", if at_most { "≤" } else { "" })
+}
+
 /// (row, columns or the whole row, what a click does)
 pub(super) type Click = (u16, Option<(u16, u16)>, Facet);
 
@@ -31,6 +36,8 @@ pub(super) struct StatsView<'a> {
     /// the keys are on.
     pub(super) ticked: Option<&'a Filters>,
     pub(super) cursor: Option<&'a Facet>,
+    /// ... and which counts are limits.
+    pub(super) at_most: &'a dyn Fn(&Facet) -> bool,
     /// List every extension, not only the most common.
     pub(super) all_exts: bool,
     /// Offer "show N more" / "show less".
@@ -121,13 +128,13 @@ pub(super) fn ext_lines(v: &StatsView, width: usize, height: usize, total: std::
     // all listed: scrolled by the wheel
     let from = if v.all_exts { v.ext_offset.min(v.exts.len().saturating_sub(limit)) } else { 0 };
     let rows: Vec<usize> = (0..v.exts.len()).filter(|k| (from..from + limit).contains(k) || (!v.all_exts && v.ticked.is_some_and(|t| t.exts.contains(&v.exts[*k].0)))).collect();
-    let count_w = rows.iter().map(|&k| v.exts[k].1.to_string().width()).max().unwrap_or(1);
+    let count_w = rows.iter().map(|&k| count_text(v.exts[k].1, (v.at_most)(&Facet::Ext(v.exts[k].0.clone()))).width()).max().unwrap_or(1);
     for k in rows.iter().copied() {
         let e = &v.exts[k];
         let facet = Facet::Ext(e.0.clone());
         let active = v.ticked.is_some_and(|t| t.has(&facet));
         let pct = format!("{:>3}%", (e.1 * 100 + ext_total / 2) / total);
-        let count = format!("{:>count_w$}", e.1);
+        let count = format!("{:>count_w$}", count_text(e.1, (v.at_most)(&facet)));
         let room = width.saturating_sub(2 + pct.width() + 1 + count.width() + 1);
         let name = trunc(&label(&e.0), room);
         let pad = width.saturating_sub(2 + name.width() + pct.width() + 1 + count.width());
@@ -190,12 +197,12 @@ pub(super) fn size_lines(v: &StatsView, width: usize) -> (Vec<Line<'static>>, Ve
     const N: usize = crate::search::FINE_STEPS;
     let fine = v.fine.filter(|f| f.len() == v.sizes.len() * N && (0..v.sizes.len()).all(|b| f[b * N..b * N + N].iter().sum::<usize>() == v.sizes[b]));
     let fine_max = fine.map_or(1, |f| f.iter().copied().max().unwrap_or(1).max(1));
-    let count_w = v.sizes.iter().map(|&n| n.to_string().width()).max().unwrap_or(1);
+    let count_w = v.sizes.iter().enumerate().map(|(b, &n)| count_text(n, (v.at_most)(&Facet::Size(b))).width()).max().unwrap_or(1);
     for b in crate::search::size_rows(&v.sizes, v.ticked) {
         let n = v.sizes[b];
         let facet = Facet::Size(b);
         let active = v.ticked.is_some_and(|t| t.has(&facet));
-        let count = format!("{:>count_w$}", n);
+        let count = format!("{:>count_w$}", count_text(n, (v.at_most)(&facet)));
         let bar_w = width.saturating_sub(lead + 1 + count_w);
         // dotted (braille), two steps per column: lighter than solid blocks
         let bar = match fine {
@@ -259,7 +266,7 @@ fn date_lines(sum: &crate::search::Summary, rows: &[(When, usize)], ticked: &Fil
     // (years and months each at their own scale)
     let most = |month: bool| rows.iter().filter(|r| matches!(r.0, When::Month(_)) == month).flat_map(|r| sum.date_steps(r.0)).max().unwrap_or(1).max(1);
     let (years, months) = (most(false), most(true));
-    let count_w = rows.iter().map(|r| r.1.to_string().width()).max().unwrap_or(1);
+    let count_w = rows.iter().map(|r| count_text(r.1, sum.at_most(&Facet::Date(r.0))).width()).max().unwrap_or(1);
     for &(w, n) in rows {
         let facet = Facet::Date(w);
         let month = matches!(w, When::Month(_));
@@ -274,7 +281,7 @@ fn date_lines(sum: &crate::search::Summary, rows: &[(When, usize)], ticked: &Fil
             Span::styled(label, if active { fg(PEACH).bold() } else { fg(blend(TEXT, BASE, 0.6)) }),
             Span::styled(bar, fg(blend(TEAL, BASE, if month { 0.45 } else { 0.7 }))),
             Span::raw(" ".repeat(pad)),
-            Span::styled(format!("{n:>count_w$}"), fg(TEXT)),
+            Span::styled(format!("{:>count_w$}", count_text(n, sum.at_most(&facet))), fg(TEXT)),
         ]);
         clicks.push((lines.len() as u16, None, facet.clone()));
         lines.push(on_row(line, active, cursor == Some(&facet)));
@@ -315,7 +322,7 @@ pub(super) fn draw_search_summary(f: &mut Frame, area: Rect, app: &mut App) -> u
     let mut lines = vec![section_title(if s.in_filters { "Filters" } else { "Matches" }, area.width, None)];
     lines.push(Line::from(vec![Span::styled(sum.files.to_string(), fg(TEXT).bold()), Span::styled(" files · ", dim(0.6)), Span::styled(human_size(sum.bytes), fg(TEXT).bold())]));
     if s.media_on && s.media_left > 0 {
-        lines.push(Line::styled(format!("reading media: {} left", s.media_left), fg(blend(PEACH, BASE, 0.8))));
+        lines.push(Line::styled(format!("reading media details… {}", s.media_left), fg(blend(PEACH, BASE, 0.8))));
     } else if s.ticked.is_empty() {
         lines.push(Line::from(vec![Span::styled(sum.dirs.to_string(), fg(TEXT).bold()), Span::styled(" folders", dim(0.6))]));
     } else {
@@ -329,6 +336,7 @@ pub(super) fn draw_search_summary(f: &mut Frame, area: Rect, app: &mut App) -> u
             fine: Some(&sum.fine),
             ticked: Some(&s.ticked),
             cursor,
+            at_most: &|f| sum.at_most(f),
             all_exts: s.all_exts,
             more: true,
             ext_offset: s.ext_offset,
@@ -338,7 +346,7 @@ pub(super) fn draw_search_summary(f: &mut Frame, area: Rect, app: &mut App) -> u
         ext_rows = exts.1.iter().filter(|c| c.1.is_none() && matches!(c.2, Facet::Ext(_))).count();
         let mut parts = vec![exts, size_lines(&view, width)];
         if !s.media_on && s.has_media() {
-            parts.push((vec![Line::styled("read length, resolution", fg(blend(PEACH, BASE, 0.8)))], vec![(0, None, Facet::ReadMedia)]));
+            parts.push((vec![Line::styled("read media details", fg(blend(PEACH, BASE, 0.8)))], vec![(0, None, Facet::ReadMedia)]));
         }
         parts.extend(Group::ALL.map(|g| media_lines(sum, g, &s.ticked, cursor, width)));
         parts.push(date_lines(sum, &dates, &s.ticked, cursor, width));

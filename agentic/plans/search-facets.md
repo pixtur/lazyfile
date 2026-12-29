@@ -55,6 +55,9 @@
 - `media::Reader`: four workers, the name query's hits only; a changed query replaces what
   waits. Answers come in batches, the hits are counted again at most four times a second (less
   often when that takes long).
+- Only what the ticked extensions, sizes and dates leave is read (no photos while a length is
+  ticked). The rows of what is left out then count an upper limit, shown as `≤12`: 0 would be
+  wrong and hide the row, and reading everything for those counts is what this avoids.
 - What isn't read yet doesn't pass a ticked group and isn't counted; *unknown* is only what
   couldn't be read. It isn't cached, so installing ffprobe helps at once.
 - A group's counts: a file counts where no other group leaves it out (`facet`).

@@ -194,7 +194,7 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
             *a = b as usize;
         }
         let fine: Vec<usize> = st.fine.iter().map(|&b| b as usize).collect();
-        let view = StatsView { exts: &exts, sizes, fine: Some(&fine), ticked: None, cursor: None, all_exts: false, more: false, ext_offset: 0 };
+        let view = StatsView { exts: &exts, sizes, fine: Some(&fine), ticked: None, cursor: None, at_most: &|_| false, all_exts: false, more: false, ext_offset: 0 };
         // the room it needs, leaving a few rows for the folder's contents
         let room = (area.height as usize).saturating_sub(lines.len() + 6);
         // when they were modified, above; it gives way first in a low window
@@ -223,7 +223,7 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
     if let Some(p) = &preview
         && let Some((exts, sizes)) = &p.stats
     {
-        let view = StatsView { exts, sizes: *sizes, fine: None, ticked: None, cursor: None, all_exts: false, more: false, ext_offset: 0 };
+        let view = StatsView { exts, sizes: *sizes, fine: None, ticked: None, cursor: None, at_most: &|_| false, all_exts: false, more: false, ext_offset: 0 };
         let room = (area.height as usize).saturating_sub(lines.len() + 6);
         lines.extend(stats_lines(&view, width, room).0);
     }

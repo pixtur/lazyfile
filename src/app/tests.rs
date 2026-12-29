@@ -7062,3 +7062,38 @@ fn a_new_folder_for_the_selection_while_reading() {
     settle(&mut app);
     assert!(!app.reading && shown(&app) == "rest" && r.join("rest/photo-005.jpg").exists());
 }
+
+#[test]
+fn only_what_the_other_filters_leave_is_read() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    for (name, secs) in [("clip-001.mov", 5), ("clip-002.mov", 700), ("clip-003.mp4", 6), ("clip-004.mp4", 800)] {
+        std::fs::write(r.join(name), crate::media::tests::clip(secs, 640, 360, false)).unwrap();
+    }
+    app.on_key(ch('/'));
+    wait_search_done(&mut app);
+    let read = |app: &mut App, want: usize| {
+        let t = Instant::now();
+        while app.search().unwrap().media_left > 0 || app.search().unwrap().hits.len() != want {
+            app.tick();
+            if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(5)) {
+                app.on_msg(m);
+            }
+            assert!(t.elapsed() < Duration::from_secs(5), "{} hits", app.search().unwrap().hits.len());
+        }
+    };
+    let (mov, mp4, short) = (Facet::Ext("mov".into()), Facet::Ext("mp4".into()), Facet::Media(crate::search::Group::Length, 0));
+    app.search_mut().unwrap().tick(&mov);
+    app.on_key(key(KeyCode::BackTab));
+    app.tick();
+    assert_eq!(app.search().unwrap().media_left, 2, "the mov only");
+    app.search_mut().unwrap().tick(&short);
+    read(&mut app, 1);
+    // the mp4 weren't read: at most both are short
+    assert!(app.search().unwrap().summary.at_most(&mp4));
+    assert!(screen_text(&mut app).contains("≤2"));
+    // ticked: now they are
+    app.search_mut().unwrap().tick(&mp4);
+    read(&mut app, 2);
+    assert!(!app.search().unwrap().summary.at_most(&mp4) && !screen_text(&mut app).contains('≤'));
+}
