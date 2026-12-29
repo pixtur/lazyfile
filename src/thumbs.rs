@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Instant, SystemTime};
 
-use crate::preview::Encode;
+use crate::preview::{Encode, Part};
 use crate::theme::Kind;
 
 /// Long side in pixels of what the cache keeps: any window's strip is made from that.
@@ -19,8 +19,9 @@ const MAX: usize = 300;
 /// The cache folder may grow to this size; then the oldest go until it's at three quarters.
 const CACHE_MAX: u64 = 200 * 1024 * 1024;
 
-/// A file as it was when its thumbnail was made, and the thumbnail's longest side.
-pub type Key = (PathBuf, Option<SystemTime>, u32);
+/// A file as it was when its thumbnail was made, the thumbnail's longest side, and which
+/// part of the file it shows, if only one.
+pub type Key = (PathBuf, Option<SystemTime>, u32, Option<(u32, (u32, u32))>);
 
 pub struct Thumb {
     /// Its number, never used twice: what the terminal knows it by.
@@ -49,11 +50,13 @@ pub struct Want {
     pub side: u32,
     /// May be kept in the cache folder (not what is on a stick or a phone).
     pub keep: bool,
+    /// Of this position in a video, not of the file as such (never kept in the cache).
+    pub part: Option<Part>,
 }
 
 impl Want {
-    fn key(&self) -> Key {
-        (self.path.clone(), self.modified, self.side)
+    pub fn key(&self) -> Key {
+        (self.path.clone(), self.modified, self.side, self.part.map(|p| (p.step, p.fit)))
     }
 }
 
@@ -156,6 +159,14 @@ fn work(queue: &(Mutex<Queue>, Condvar), cache: Option<&Path>, out: impl Fn(Key,
 }
 
 fn make(w: &Want, cache: Option<&Path>) -> Option<Thumb> {
+    if let Some(part) = &w.part {
+        let img = crate::preview::part(&w.path, part)?;
+        // (a small video isn't enlarged)
+        let (fw, fh) = part.fit;
+        let img = if img.width() > fw || img.height() > fh { img.resize(fw, fh, image::imageops::FilterType::Triangle) } else { img };
+        let px = (img.width(), img.height());
+        return Some(Thumb::new(crate::preview::encode(&img, w.encode, 1)?, px));
+    }
     let file = cache.filter(|_| w.keep).map(|d| cache_file(d, w));
     let kept = file.as_ref().and_then(|f| std::fs::read(f).ok()).and_then(|b| image::load_from_memory(&b).ok());
     let img = match kept {
@@ -234,7 +245,7 @@ mod tests {
     use super::*;
 
     fn want(p: &Path, keep: bool) -> Want {
-        Want { path: p.to_path_buf(), modified: None, size: 1, kind: Kind::Image, encode: Encode::PngOrJpeg, side: 96, keep }
+        Want { path: p.to_path_buf(), modified: None, size: 1, kind: Kind::Image, encode: Encode::PngOrJpeg, side: 96, keep, part: None }
     }
 
     #[test]
@@ -294,8 +305,8 @@ mod tests {
             let (k, got) = rx.recv_timeout(std::time::Duration::from_secs(10)).unwrap();
             t.arrived(k, got);
         }
-        assert!(t.get(&(f.clone(), None, 96)).is_some_and(|x| x.0.is_some()));
-        assert!(t.get(&(no.clone(), None, 96)).is_some_and(|x| x.0.is_none()), "known to have none");
+        assert!(t.get(&(f.clone(), None, 96, None)).is_some_and(|x| x.0.is_some()));
+        assert!(t.get(&(no.clone(), None, 96, None)).is_some_and(|x| x.0.is_none()), "known to have none");
         t.ask(vec![want(&f, false), want(&no, false)], out);
         assert!(t.queue.0.lock().unwrap().waiting.is_empty());
     }

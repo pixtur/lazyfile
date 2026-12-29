@@ -51,7 +51,7 @@ pub(super) fn draw_strip(f: &mut Frame, area: Rect, app: &mut App) -> Rect {
         if app.selection.contains(&item.path) && card.height > 0 {
             f.render_widget(Paragraph::new(vec![Line::styled("▌", fg(YELLOW)); card.height as usize]), Rect { x: area.x, width: 1, ..card });
         }
-        if let Some((Some(t), came)) = app.thumbs.get(&(item.path.clone(), item.modified, room)) {
+        if let Some((Some(t), came)) = app.thumbs.get(&(item.path.clone(), item.modified, room, None)) {
             places.extend(cells.place(Pic::Cell, r as u32 + 1, square, y, 0));
             places.extend(cells.place(Pic::Thumb(t.clone()), 1, t.px, y, 2));
             let k = if time.is_zero() { 1.0 } else { now.saturating_duration_since(*came).as_secs_f32() / time.as_secs_f32() };
@@ -93,7 +93,7 @@ fn ask(app: &mut App, side: u32) {
         let prev = if d > 0 && d <= before { app.cursor.checked_sub(d) } else { None };
         for e in [next, prev].into_iter().flatten().filter_map(|r| app.row(r)) {
             if thumbs::has_picture(e.kind) && !e.is_dir && !e.broken {
-                wants.push(Want { path: e.path.clone(), modified: e.modified, size: e.size, kind: e.kind, encode, side, keep });
+                wants.push(Want { path: e.path.clone(), modified: e.modified, size: e.size, kind: e.kind, encode, side, keep, part: None });
             }
         }
     }

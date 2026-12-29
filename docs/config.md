@@ -23,6 +23,7 @@ scan_network = false      # also count folders on network and FUSE mounts
 preview_max_bytes = 262144
 preview_enlarge = 4       # small pictures enlarged to fill the preview, at most this many times (1: never, 0: no limit)
 picture_strip = true      # reading a picture, video or PDF: the files around it as thumbnails beside it (Konsole)
+film_strip = true         # reading a video: positions in it as thumbnails below it (Konsole)
 image_protocol = "auto"   # "kitty-direct", "kitty", "sixel", "iterm2", "halfblocks", "none"
 size_format = "magnitude" # or "bytes"
 search_max_entries = 2000000   # paths the search lists at most

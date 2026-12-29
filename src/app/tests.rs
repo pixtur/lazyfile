@@ -2179,6 +2179,7 @@ fn the_picture_before_stays_while_the_next_is_made() {
         page: 0,
         pages: None,
         line_map: None,
+        seconds: None,
         hex: None,
     }));
     let picker = ratatui_image::picker::Picker::halfblocks();
@@ -2219,6 +2220,7 @@ fn scrolling_a_pdf_turns_pages() {
         pages: Some(3),
         hex: None,
         line_map: None,
+        seconds: None,
     }));
     app.on_key(key(KeyCode::Right));
     assert!(app.reading);
@@ -6672,7 +6674,7 @@ fn the_strip_shows_the_pictures_around_the_one_being_read() {
     use crate::strip::Pic;
     let thumbs: Vec<_> = app.strip.places.iter().filter_map(|p| if let Pic::Thumb(t) = &p.pic { Some((t.n, p.clone())) } else { None }).collect();
     let on = app.strip.places.iter().find(|p| matches!(p.pic, Pic::Active)).unwrap().clone();
-    let me = app.focused().map(|e| (e.path.clone(), e.modified, on.w - 2 * crate::strip::INSET)).unwrap();
+    let me = app.focused().map(|e| (e.path.clone(), e.modified, on.w - 2 * crate::strip::INSET, None)).unwrap();
     let n = app.thumbs.get(&me).and_then(|x| x.0.as_ref()).map(|x| x.n).unwrap();
     let mine = thumbs.iter().find(|t| t.0 == n).unwrap().1.clone();
     assert!(on.w == on.h && mine.x >= on.x && mine.y > on.y && mine.y + mine.h < on.y + on.h, "a square, the picture inside");
@@ -7011,7 +7013,7 @@ fn page_keys_go_through_the_pictures_being_read() {
 fn home_and_end_go_all_the_way_in_a_file_with_pages() {
     let (_d, mut app, _) = reading_pictures(Config::default());
     let path = app.preview_entry().unwrap().path;
-    app.preview = Some(std::sync::Arc::new(crate::preview::Preview { path: path.clone(), encoded: None, modified: None, facts: vec![], body: crate::preview::Body::None, stats: None, page: 0, pages: Some(9), line_map: None, hex: None }));
+    app.preview = Some(std::sync::Arc::new(crate::preview::Preview { path: path.clone(), encoded: None, modified: None, facts: vec![], body: crate::preview::Body::None, stats: None, page: 0, pages: Some(9), line_map: None, seconds: None, hex: None }));
     for (code, at) in [(KeyCode::PageDown, 1), (KeyCode::End, 8), (KeyCode::PageUp, 7), (KeyCode::Home, 0)] {
         app.on_key(key(code));
         assert_eq!(app.preview_offset(&path), at, "{code:?}");
@@ -7331,4 +7333,86 @@ fn one_step_back_to_delete_does_not_turn_the_direction_round() {
             assert_eq!(on, want, "{keys:?}, searching: {searching}, filter: {filter}");
         }
     }
+}
+
+#[test]
+fn a_video_has_a_film_strip_the_keys_go_along() {
+    if !crate::preview::have("ffmpeg") || !crate::preview::have("ffprobe") {
+        return; // ffmpeg is optional
+    }
+    let (d, mut app) = fixture();
+    let r = root(&d).join("clips");
+    std::fs::create_dir_all(&r).unwrap();
+    for (n, s) in [(1, 2), (2, 6)] {
+        let made = std::process::Command::new("ffmpeg").args(["-v", "error", "-f", "lavfi", "-i", &format!("testsrc=duration={s}:size=64x48:rate=10"), "-pix_fmt", "yuv420p"]).arg(r.join(format!("clip-00{n}.mp4"))).output();
+        if !made.is_ok_and(|o| o.status.success()) {
+            return;
+        }
+    }
+    app.image_mode = ImageMode::Direct;
+    app.picker = Some(ratatui_image::picker::Picker::halfblocks());
+    app.go_to(&r);
+    settle(&mut app);
+    let term = std::cell::RefCell::new(ratatui::Terminal::new(ratatui::backend::TestBackend::new(200, 60)).unwrap());
+    let draw = |app: &mut App| {
+        app.ask_preview();
+        while let Ok(m) = app.rx.try_recv() {
+            app.on_msg(m);
+        }
+        let mut term = term.borrow_mut();
+        term.draw(|f| crate::ui::draw(f, app)).unwrap();
+        term.backend().buffer().content().iter().map(|c| c.symbol()).collect::<String>()
+    };
+    use crate::strip::Pic;
+    let shift = |c| KeyEvent::new(c, KeyModifiers::SHIFT);
+    let thumbs = |app: &App| app.film.places.iter().filter(|p| matches!(p.pic, Pic::Thumb(_))).count();
+    let wait = |app: &mut App, ready: &dyn Fn(&App) -> bool| {
+        let t = Instant::now();
+        while !ready(app) && t.elapsed() < Duration::from_secs(20) {
+            draw(app);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(ready(app));
+        draw(app)
+    };
+    let active = |app: &App| app.film.places.iter().find(|p| matches!(p.pic, Pic::Active)).map(|p| p.x).unwrap();
+    app.go_to_item(&r.join("clip-001.mp4"));
+    wait(&mut app, &|a| a.image_slot.is_some());
+    assert!(!app.film.active, "only in the wide preview");
+    // two seconds: the first and the last frame
+    app.on_key(key(KeyCode::Right));
+    let text = wait(&mut app, &|a| thumbs(a) == 2);
+    assert!(text.contains("▪ ▪") && text.contains(" / 0:02") && !text.contains("●━") && !text.contains("●─"), "the time over the strip, no seek bar");
+    let (_, large) = app.image_slot.clone().unwrap();
+    assert!(app.film.places.iter().all(|p| p.y >= large.bottom() as u32 * app.picker.as_ref().unwrap().font_size().height as u32), "below the picture");
+    let first = active(&app);
+    app.on_key(shift(KeyCode::Down));
+    assert_eq!(app.preview_offset(&r.join("clip-001.mp4")), 49);
+    draw(&mut app);
+    assert!(active(&app) > first, "the highlight goes at once");
+    app.on_key(shift(KeyCode::Down));
+    app.on_key(shift(KeyCode::Up));
+    assert_eq!(app.preview_offset(&r.join("clip-001.mp4")), 0);
+    // six seconds: more of them; the wheel goes in finer steps
+    app.on_key(key(KeyCode::Down));
+    wait(&mut app, &|a| a.film.active && thumbs(a) >= 8);
+    let p = r.join("clip-002.mp4");
+    app.scroll_preview_by(3);
+    assert_eq!(app.preview_offset(&p), 1);
+    app.on_key(shift(KeyCode::Down));
+    app.on_key(shift(KeyCode::Down));
+    assert!(app.preview_offset(&p) > 3);
+    // the same in the search
+    app.on_key(key(KeyCode::Esc));
+    draw(&mut app);
+    assert!(!app.film.active && app.film.places.is_empty());
+    app.on_key(ch('/'));
+    wait_search(&mut app);
+    wait(&mut app, &|a| a.search().is_some_and(|s| s.hits.len() == 2) && a.preview.is_some());
+    app.on_key(key(KeyCode::Right));
+    wait(&mut app, &|a| a.film.active && thumbs(a) >= 2);
+    // switched off: the seek bar
+    app.cfg.film_strip = false;
+    let text = draw(&mut app);
+    assert!(!app.film.active && text.contains("●"));
 }

@@ -8,6 +8,11 @@
   ahead) and kept in `~/.cache/lazyfile/thumbs` (200 MB at most; none for files on sticks,
   phones and network drives). `picture_strip = false` turns it off, `transitions = false`
   only the movement.
+- **The film strip** (Konsole): reading a video wide, a row of thumbnails below it shows
+  positions from start to end (under 3 s: the first and the last frame), the current one
+  highlighted with its time. `Shift+↑↓` go from one to the next, the wheel in finer steps.
+  Also in the search. `film_strip = false` brings the seek bar back. Videos of under a
+  second can be gone through, too.
 - **Search filters to tick**: the sidebar of the search filters by several extensions and
   sizes at once, and by date (years, and the months of a year). `Tab` `Tab` goes there with
   the keys, `Space` ticks, `Backspace` clears; `:search_filters` opens the search there.

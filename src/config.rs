@@ -27,6 +27,8 @@ pub struct Config {
     pub preview_enlarge: u32,
     /// Reading pictures: the files around the focused one as a strip of thumbnails.
     pub picture_strip: bool,
+    /// Reading a video: positions in it as a strip of thumbnails.
+    pub film_strip: bool,
     /// "auto", "kitty-direct" (Konsole), "kitty", "sixel", "iterm2", "halfblocks" or "none".
     pub image_protocol: String,
     /// Underline the first digit of each group of three in sizes (format "bytes").
@@ -115,6 +117,7 @@ impl Default for Config {
             preview_max_bytes: 256 * 1024,
             preview_enlarge: 4,
             picture_strip: true,
+            film_strip: true,
             image_protocol: "auto".into(),
             size_underline: true,
             size_bars: true,

@@ -42,6 +42,8 @@ pub struct Preview {
     pub pages: Option<u32>,
     /// Rendered text (Markdown): for each shown line, the source line it starts at.
     pub line_map: Option<Vec<usize>>,
+    /// A video with positions to go to: how long it is.
+    pub seconds: Option<f64>,
 }
 
 impl Preview {
@@ -249,7 +251,7 @@ fn make_safe(req: &Request) -> Preview {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| make(req))).unwrap_or_else(|e| {
         let why = e.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| e.downcast_ref::<String>().cloned()).unwrap_or_default();
         let facts = vec![("Preview".into(), format!("failed, a bug in lazyfile: {why}"))];
-        Preview { path: req.path.clone(), encoded: None, modified: req.modified, facts, body: Body::None, stats: None, page: req.page, pages: None, line_map: None, hex: None }
+        Preview { path: req.path.clone(), encoded: None, modified: req.modified, facts, body: Body::None, stats: None, page: req.page, pages: None, line_map: None, seconds: None, hex: None }
     })
 }
 
@@ -257,7 +259,7 @@ fn make_safe(req: &Request) -> Preview {
 const ARCHIVE_PEEK_MAX: u64 = 512 * 1024 * 1024;
 
 fn make(req: &Request) -> Preview {
-    let mut p = Preview { path: req.path.clone(), encoded: None, modified: req.modified, facts: Vec::new(), body: Body::None, stats: None, page: req.page, pages: None, line_map: None, hex: None };
+    let mut p = Preview { path: req.path.clone(), encoded: None, modified: req.modified, facts: Vec::new(), body: Body::None, stats: None, page: req.page, pages: None, line_map: None, seconds: None, hex: None };
     // a file inside an archive: unpacked to a temporary file, previewed as any file
     if !req.is_dir
         && !req.path.exists()
@@ -879,7 +881,7 @@ pub fn picture(path: &Path, kind: Kind) -> Option<DynamicImage> {
             if ext == "heic" || ext == "heif" { heif(path) } else { decode_upright(path) }.ok()?
         }
         Kind::Video | Kind::Pdf => {
-            let mut p = Preview { path: path.to_path_buf(), encoded: None, modified: None, facts: Vec::new(), body: Body::None, stats: None, page: 0, pages: None, line_map: None, hex: None };
+            let mut p = Preview { path: path.to_path_buf(), encoded: None, modified: None, facts: Vec::new(), body: Body::None, stats: None, page: 0, pages: None, line_map: None, seconds: None, hex: None };
             if kind == Kind::Video { video(path, 0, (512, 512), &mut p) } else { pdf(path, 0, &mut p) }
             match p.body {
                 Body::Image(img) => img,
@@ -963,18 +965,58 @@ fn media_facts(path: &Path, p: &mut Preview) -> Option<f64> {
 /// Positions a video can be scrubbed to (the wheel moves one, like PDF pages).
 pub const VIDEO_STEPS: u32 = 50;
 
-fn clock(s: f64) -> String {
+/// One picture out of a video, for the film strip.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Part {
+    /// Which position, of [`VIDEO_STEPS`], in a video so long.
+    pub step: u32,
+    pub seconds: f64,
+    /// Made to fit this many pixels.
+    pub fit: (u32, u32),
+}
+
+pub fn part(path: &Path, p: &Part) -> Option<DynamicImage> {
+    have("ffmpeg").then(|| video_frame(path, &frame_times(p.step, p.seconds), p.fit)).flatten()
+}
+
+pub fn clock(s: f64) -> String {
     let s = s.max(0.0) as u64;
     if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) }
 }
 
 /// Where step `step` of a video `duration` seconds long is: step 0 a little in (the first
 /// frame is often black), the last just before the end.
-fn video_time(step: u32, duration: f64) -> f64 {
+pub fn video_time(step: u32, duration: f64) -> f64 {
     if step == 0 {
         return 3.0f64.min(duration / 10.0);
     }
     (duration * step as f64 / (VIDEO_STEPS - 1) as f64).min((duration - 0.5).max(0.0))
+}
+
+/// Where to look for the frame of `step`: there, else earlier. (The last one of a clip of
+/// 3 seconds: nearly at its end, which half a second before may not be like at all.)
+fn frame_times(step: u32, duration: f64) -> Vec<String> {
+    let t = video_time(step, duration);
+    let end = (step == VIDEO_STEPS - 1 && duration < 3.0).then_some(duration - 0.1);
+    end.into_iter().chain([t]).map(|t| format!("{t:.2}")).chain(["0".to_string()]).collect()
+}
+
+/// The first of `times` that has a frame, made no larger than `fit` pixels.
+fn video_frame(path: &Path, times: &[String], (w, h): (u32, u32)) -> Option<DynamicImage> {
+    // (BMP: written and read in a third of the time a PNG takes)
+    let out = tmp_png("video").with_extension("bmp");
+    let scale = format!("scale='min({w},iw)':'min({h},ih)':force_original_aspect_ratio=decrease");
+    times.iter().find_map(|at| {
+        let ok = limited(
+            Command::new("ffmpeg")
+                .args(["-v", "error", "-y", "-protocol_whitelist", "file,pipe", "-ss", at.as_str(), "-i"])
+                .arg(path)
+                .args(["-frames:v", "1", "-vf", scale.as_str()])
+                .arg(&out),
+        )
+        .is_ok_and(|o| o.status.success());
+        if ok { load_png(&out) } else { None }
+    })
 }
 
 /// The frame is made no larger than `fit` pixels (the preview area; not known: moderate).
@@ -985,14 +1027,13 @@ fn video(path: &Path, step: u32, fit: (u32, u32), p: &mut Preview) {
         p.facts.push(("Preview".into(), "install ffmpeg for a picture".into()));
         return;
     }
-    // (BMP: written and read in a third of the time a PNG takes)
-    let out = tmp_png("video").with_extension("bmp");
     // scrubbing: where we are, as a little timeline
     let mut times = vec!["3".to_string(), "0".to_string()];
-    if let Some(d) = duration.filter(|d| *d > 1.0) {
+    if let Some(d) = duration.filter(|d| *d > 0.3) {
         let step = step.min(VIDEO_STEPS - 1);
         p.pages = Some(VIDEO_STEPS);
         p.page = step;
+        p.seconds = Some(d);
         let t = video_time(step, d);
         const BAR: usize = 24;
         let at = ((step as usize * (BAR - 1)) / (VIDEO_STEPS as usize - 1)).min(BAR - 1);
@@ -1000,24 +1041,11 @@ fn video(path: &Path, step: u32, fit: (u32, u32), p: &mut Preview) {
         // the seek bar shows the duration: no separate row (audio keeps it)
         p.facts.retain(|(k, _)| k != "Duration");
         p.facts.insert(0, ("At".into(), format!("{bar} {} / {}", clock(t), clock(d))));
-        times = vec![format!("{t:.2}"), "0".to_string()];
+        times = frame_times(step, d);
     }
-    let (w, h) = if fit.0 > 16 && fit.1 > 16 { (fit.0.min(MAX_PX), fit.1.min(MAX_PX)) } else { (1200, 1200) };
-    let scale = format!("scale='min({w},iw)':'min({h},ih)':force_original_aspect_ratio=decrease");
-    // the frame there; fall back to the first
-    for at in &times {
-        let ok = limited(
-            Command::new("ffmpeg")
-            .args(["-v", "error", "-y", "-protocol_whitelist", "file,pipe", "-ss", at.as_str(), "-i"])
-            .arg(path)
-            .args(["-frames:v", "1", "-vf", scale.as_str()])
-            .arg(&out)
-        )
-            .is_ok_and(|o| o.status.success());
-        if ok && let Some(img) = load_png(&out) {
-            p.body = Body::Image(img);
-            return;
-        }
+    let fit = if fit.0 > 16 && fit.1 > 16 { (fit.0.min(MAX_PX), fit.1.min(MAX_PX)) } else { (1200, 1200) };
+    if let Some(img) = video_frame(path, &times, fit) {
+        p.body = Body::Image(img);
     }
 }
 
@@ -1039,7 +1067,7 @@ mod tests {
         RUN.lock().unwrap().push((r.path.clone(), n));
         std::thread::sleep(std::time::Duration::from_millis(60));
         NOW.fetch_sub(1, SeqCst);
-        Preview { path: r.path.clone(), encoded: None, modified: None, facts: Vec::new(), body: Body::None, stats: None, page: 0, pages: None, line_map: None, hex: None }
+        Preview { path: r.path.clone(), encoded: None, modified: None, facts: Vec::new(), body: Body::None, stats: None, page: 0, pages: None, line_map: None, seconds: None, hex: None }
     }
 
     /// `LAZYFILE_PREVIEW=file cargo test time_preview -- --ignored --nocapture`
@@ -1202,7 +1230,7 @@ mod tests {
     fn small_pictures_fill_the_preview() {
         let shown = |w: u32, h: u32, max_px: (u32, u32), enlarge: u32| {
             let req = Request { max_px, enlarge, encode: Encode::No, ..req(Path::new("/x.png"), false) };
-            let p = Preview { path: req.path.clone(), encoded: None, modified: None, facts: Vec::new(), body: Body::Image(DynamicImage::new_rgb8(w, h)), stats: None, page: 0, pages: None, line_map: None, hex: None };
+            let p = Preview { path: req.path.clone(), encoded: None, modified: None, facts: Vec::new(), body: Body::Image(DynamicImage::new_rgb8(w, h)), stats: None, page: 0, pages: None, line_map: None, seconds: None, hex: None };
             match finish(&req, p).body {
                 Body::Image(img) => (img.width(), img.height()),
                 _ => panic!("a picture"),

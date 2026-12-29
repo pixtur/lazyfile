@@ -359,7 +359,7 @@ impl App {
 
     /// Reading several files of `p` at once is slower than one after the other: a stick, a
     /// phone, a network drive.
-    fn slow_drive(&self, p: &Path) -> bool {
+    pub fn slow_drive(&self, p: &Path) -> bool {
         let drive = self.drives.iter().filter(|d| p.starts_with(&d.root)).max_by_key(|d| d.root.as_os_str().len());
         drive.is_some_and(|d| !d.internal) || crate::sizes::is_remote(p)
     }
@@ -386,8 +386,12 @@ impl App {
             return files;
         }
         let page = |page: u32| crate::preview::Request { page, ..main.clone() };
-        let mut pages = vec![page(main.page + 1)];
-        pages.extend(main.page.checked_sub(1).map(page));
+        // (with the film strip: the thumbnails beside, which the keys go to)
+        let beside = |by: isize| match self.film.step(&e.path, main.page, by) {
+            Some(to) => Some(to).filter(|to| *to != main.page),
+            None => main.page.checked_add_signed(by as i32),
+        };
+        let mut pages: Vec<_> = [beside(1), beside(-1)].into_iter().flatten().map(page).collect();
         // a document being read: its pages are next; else on to the next file (positions in a
         // video are only gone through in the wide view, and there less often than files)
         if self.reading && e.kind != crate::theme::Kind::Video {
@@ -440,6 +444,16 @@ impl App {
         }
         self.scroll_preview_by(delta);
         true
+    }
+
+    /// The keys while reading: with the film strip on to the next thumbnail, else as
+    /// [`scroll_preview_by`](Self::scroll_preview_by).
+    pub(super) fn scroll_within(&mut self, delta: isize) {
+        let at = self.preview_entry().and_then(|e| Some((self.film.step(&e.path, self.preview_offset(&e.path) as u32, delta)?, e.path)));
+        match at {
+            Some((to, path)) => self.preview_scroll = Some((path, to as usize, 0)),
+            None => self.scroll_preview_by(delta),
+        }
     }
 
     /// Scroll the preview text by `delta` lines (clamped to its end).
@@ -621,10 +635,10 @@ impl App {
                     _ => isize::MAX / 2,
                 });
             }
-            KeyCode::Up => self.scroll_preview_by(-1),
-            KeyCode::Down => self.scroll_preview_by(1),
-            KeyCode::PageUp => self.scroll_preview_by(-page),
-            KeyCode::PageDown => self.scroll_preview_by(page),
+            KeyCode::Up => self.scroll_within(-1),
+            KeyCode::Down => self.scroll_within(1),
+            KeyCode::PageUp => self.scroll_within(-page),
+            KeyCode::PageDown => self.scroll_within(page),
             // Space: select it and go on to the next, as in the list
             KeyCode::Char(' ') | KeyCode::Insert if !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => match &mut self.mode {
                 Mode::Search(s) => {
@@ -915,7 +929,7 @@ impl App {
     }
 
     pub fn animating(&self) -> bool {
-        self.turn.as_ref().is_some_and(|t| t.start.elapsed() < self.turn_len()) || !self.flash.is_empty() || self.pending > 0 || self.lit.iter().any(|(_, t)| t.elapsed() < LIT_FOR) || matches!(&self.mode, Mode::Compare(c) if c.outcome.is_none()) || matches!(&self.mode, Mode::Search(s) if s.matching()) || self.anim.busy() || self.strip.moving
+        self.turn.as_ref().is_some_and(|t| t.start.elapsed() < self.turn_len()) || !self.flash.is_empty() || self.pending > 0 || self.lit.iter().any(|(_, t)| t.elapsed() < LIT_FOR) || matches!(&self.mode, Mode::Compare(c) if c.outcome.is_none()) || matches!(&self.mode, Mode::Search(s) if s.matching()) || self.anim.busy() || self.strip.moving || self.film.moving
     }
 
     /// The folder shown is on a phone or a network drive.
@@ -1213,6 +1227,7 @@ impl App {
                 }
             }
             Msg::Thumb(key, t) => self.thumbs.arrived(key, t),
+            Msg::Film(key, t) => self.film_thumbs.arrived(key, t),
             Msg::Preview(p) => {
                 // the shown entry (for a PDF: the page wanted now)
                 if self.preview_entry().is_some_and(|e| e.path == p.path && (!self.paged(&e) || self.preview_offset(&e.path) as u32 == p.page)) {

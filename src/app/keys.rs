@@ -991,7 +991,7 @@ impl App {
             // (half a page of files: the list's height)
             self.read_file((self.hits.list.height as isize / 2).max(1) * d.signum());
         } else if self.reading {
-            self.scroll_preview_by(d);
+            self.scroll_within(d);
         } else {
             self.move_cursor(d);
         }

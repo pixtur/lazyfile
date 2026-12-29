@@ -23,6 +23,7 @@ mod index;
 mod input;
 mod keymap;
 mod kitty;
+mod film;
 mod strip;
 mod media;
 mod thumbs;
@@ -335,7 +336,8 @@ fn draw_frame(terminal: &mut DefaultTerminal, app: &mut App, direct: &mut kitty:
             direct.sync(&mut std::io::stdout(), want, font)?;
         }
         let size = terminal.size()?;
-        if !direct.strip.sync(&mut std::io::stdout(), &app.strip.places, font, (size.width, size.height))? {
+        let places: Vec<strip::Place> = app.strip.places.iter().chain(&app.film.places).cloned().collect();
+        if !direct.strip.sync(&mut std::io::stdout(), &places, font, (size.width, size.height))? {
             app.strip.moving = true;
         }
     }

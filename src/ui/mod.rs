@@ -248,6 +248,7 @@ fn draw_all(f: &mut Frame, app: &mut App) {
     app.image_slot = None;
     app.strip.active = false;
     app.strip.places.clear();
+    app.film.active = false;
     f.render_widget(Block::default().style(Style::default().bg(BASE).fg(TEXT)), area);
     // the command line (`:`), once opened, sits above the footer
     let rows = Layout::vertical([Constraint::Min(1), Constraint::Length(u16::from(app.cmd_shown)), Constraint::Length(1)]).split(area);
@@ -264,6 +265,7 @@ fn draw_all(f: &mut Frame, app: &mut App) {
         draw_footer(f, footer, app);
         draw_toast(f, main, app);
         app.image_slot = None;
+        leave_film(app);
         app.anim.forget();
         return;
     }
@@ -331,12 +333,23 @@ fn draw_all(f: &mut Frame, app: &mut App) {
     let beside = app.reading && matches!(app.mode, Mode::Input { .. });
     if !beside && !matches!(app.mode, Mode::Normal | Mode::Search(_) | Mode::Confirm { .. }) {
         app.image_slot = None;
+        app.film.active = false;
+    }
+    if !app.film.active {
+        leave_film(app);
     }
     if !app.strip.active {
         app.strip.leave();
     }
 }
 
+/// The film strip is off the screen: nothing more is made for it.
+fn leave_film(app: &mut App) {
+    app.film = Default::default();
+    app.film_thumbs.ask(Vec::new(), |_, _| {});
+}
+
+mod film_view;
 mod strip_view;
 mod compare_view;
 mod calendar;

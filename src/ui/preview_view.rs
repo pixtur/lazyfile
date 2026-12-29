@@ -159,6 +159,7 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
         lines.push(kv(if e.broken { "Broken" } else { "Link to" }, target));
     }
     let preview = app.preview.clone().filter(|p| p.path == e.path);
+    let mut film = None;
     if let Some(p) = &preview {
         // beside the list (not reading): the length instead of the seek bar (scrubbing is
         // for the wide view); the same row several times once, counted (four audio tracks)
@@ -172,6 +173,12 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
                 Some((lk, lv, n)) if *lk == k && *lv == v => *n += 1,
                 _ => facts.push((k, v, 1)),
             }
+        }
+        // the film strip has the time: no seek bar
+        let rows = (area.height as usize).saturating_sub(lines.len() + facts.len()) as u16;
+        film = p.seconds.filter(|_| matches!(p.body, crate::preview::Body::Image(_)) && film_view::has_film(app, area.width, rows));
+        if film.is_some() {
+            facts.retain(|(k, ..)| k != "At");
         }
         for (k, v, n) in facts {
             lines.push(kv(&k, if n > 1 { format!("{n} × {v}") } else { v }));
@@ -236,6 +243,9 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
         return;
     }
     let Some(p) = preview else {
+        // the next video on its way: the strip stays with the picture until that's there
+        app.film.active = app.preview_waiting && e.kind == crate::theme::Kind::Video && !app.film.places.is_empty();
+        app.film_thumbs.ask(Vec::new(), |_, _| {});
         match before.and_then(|(path, _)| app.image_for(&path)) {
             Some(proto) => f.render_stateful_widget(ratatui_image::StatefulImage::default(), body, proto),
             None => f.render_widget(Paragraph::new(Line::styled("…", fg(OVERLAY0))), body),
@@ -359,7 +369,13 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
                 app.hits.preview = body;
                 false
             } => {}
-            ImageMode::Direct if p.encoded.is_some() => app.image_slot = Some((e.path.clone(), body)),
+            ImageMode::Direct if p.encoded.is_some() => {
+                let body = match film {
+                    Some(seconds) => film_view::draw_film(f, body, app, &e, seconds, (img.width(), img.height())),
+                    None => body,
+                };
+                app.image_slot = Some((e.path.clone(), body));
+            }
             ImageMode::Protocol if app.images.iter().any(|(q, _)| *q == e.path) => {
                 if let Some(proto) = app.image_for(&e.path) {
                     f.render_stateful_widget(ratatui_image::StatefulImage::default(), body, proto);

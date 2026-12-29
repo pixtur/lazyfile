@@ -14,7 +14,7 @@ the hits of a search, doesn't flash: the next three files the way you go are pre
 | HEIC/HEIF | as images | `heif-dec` or ImageMagick |
 | JPEG 2000 | as images | |
 | PDF | a page; the wheel turns pages | `pdftoppm` (`pdfinfo` for the title) |
-| Video | a frame and a seek bar; the wheel scrubs | `ffmpeg` (`ffprobe` for the facts) |
+| Video | a frame, read wide with [thumbnails](#the-film-strip) or a seek bar; the wheel scrubs | `ffmpeg` (`ffprobe` for the facts) |
 | DICOM | the picture in the file's own window, modality, body part, study, series, bit depth, compression; several frames turn like pages (patient names and IDs are never shown) | |
 | Archives | contents, sizes, how much is packed; `→` goes into one ([Archives](../README.md#archives)) | |
 | Folders | total size, file count, when the files were modified (a calendar bar: years, months or the days of one month, whichever fits), extensions and a size histogram (click any of them to search for those files) | |
@@ -93,6 +93,20 @@ along; the large picture follows when you stop.
   `~/.cache/lazyfile/thumbs`, 200 MB at most, the oldest go first. Nothing is kept of files
   on sticks, phones and network drives. The folder can be deleted at any time.
 - `picture_strip = false` turns it off. With `transitions = false` it shows without moving.
+
+### The film strip
+
+Reading a video wide, a row of thumbnails below it shows what happens in it, and that it is
+a video: 8 to 20 positions from start to end, as many as fit; under 3 seconds the first and
+the last frame. The current one is highlighted, its time above it. `Shift+↑` `Shift+↓` go
+from thumbnail to thumbnail, the wheel in finer steps, `Home` `End` to the ends. It shows in
+the search, too.
+
+- Terminals as for the picture strip; in the others, a seek bar among the facts says where
+  you are.
+- The thumbnails are made once you rest on a video for a moment, after the large picture
+  (on sticks, phones and network drives one at a time), and are kept in memory only.
+- `film_strip = false` turns it off: the seek bar is back.
 
 ## Quick edit
 
