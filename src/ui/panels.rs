@@ -319,17 +319,15 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
         // (focused: orange, as the command panel)
         None => PEACH,
     };
-    let line_c = blend(accent, BASE, 0.55);
-    // framed like the lists, the title (and the filter) in the top line
+    // no frame: the title on the line of the lists' top borders, lit while it has the keys
     let w0 = area.width.saturating_sub(6) as usize;
     // what Enter does (the list it acts for is the one whose frame is lit)
     let verb = h.send.as_ref().map_or_else(|| "Go to".to_string(), |s| s.title(&app.count_of(&s.sources)));
     let title = vec![Span::raw(" "), Span::styled(trunc(&verb, w0), fg(accent).bold()), Span::raw(" ")];
-    let block = panel_block(line_c).title(Line::from(title));
-    let framed = block.inner(area);
-    f.render_widget(block, area);
+    f.render_widget(Paragraph::new(Line::from(title)), Rect { height: area.height.min(1), ..area });
     app.hits.jump_eject.clear();
-    let inner = Rect { x: framed.x + 1, width: framed.width.saturating_sub(2), ..framed };
+    // (a column free at each side: the cursor's mark, the gap to the list)
+    let inner = Rect { x: area.x + 1, y: area.y + 1, width: area.width.saturating_sub(2), height: area.height.saturating_sub(1) };
     let w = inner.width as usize;
     // the search row: what's typed (it filters the rows, or is a path to go to)
     // (gone into a folder: under it, on the line its subfolders hang from)
@@ -352,7 +350,7 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
         f.render_widget(Paragraph::new(Line::styled("no match", fg(OVERLAY0))), area_rows);
         return;
     }
-    // the cursor's mark goes right beside the frame, as in the lists: what the rows say
+    // the cursor's mark goes in the free column, as in the lists: what the rows say
     // starts where the headings do (a folder gone into: its tree hangs there)
     let out = usize::from(!drilled);
     let area_rows = Rect { x: area_rows.x - out as u16, width: area_rows.width + out as u16, ..area_rows };
