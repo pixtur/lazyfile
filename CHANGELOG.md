@@ -41,6 +41,8 @@
   where it's both. While a copy is counted: `Copying 3 folders · counting… 999 files, 2.3G`.
 - **Copying from an indexed drive starts at once** instead of counting everything first:
   the total comes from the index (`~33%`) and is corrected on the way.
+- Fixed: items of a waiting job showed the spinner while another job worked on something of
+  the same name (a copy waiting behind a deletion looked as if it was being deleted).
 - The progress bar fills dot by dot, and the dot worked on blinks. While a large file is
   copied, the bottom row of dots shows how far that file is. The arrow before it,
   which looked like "refresh", is gone.

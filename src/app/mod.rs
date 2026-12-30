@@ -991,8 +991,10 @@ pub struct App {
     /// What queued operations trash or delete: not listed any more (what they fail to
     /// remove shows again when they end).
     pub(crate) leaving: HashSet<PathBuf>,
-    /// What the queued operations touch (both lanes), for the marks in the lists.
+    /// What the waiting operations touch (both lanes), for the marks in the lists.
     busy_paths: HashSet<PathBuf>,
+    /// What the running job touches: only these can show as worked on, whatever the names.
+    busy_running: HashSet<PathBuf>,
     /// Names the running batch is done with: no longer marked.
     busy_done: HashSet<String>,
     pub undo: Vec<Batch>,
@@ -1241,6 +1243,7 @@ impl App {
             jobs_done: 0,
             leaving: HashSet::new(),
             busy_paths: HashSet::new(),
+            busy_running: HashSet::new(),
             busy_done: HashSet::new(),
             undo: ops::load_undo(env.undo.as_deref()),
             redo: Vec::new(),

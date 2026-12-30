@@ -8156,3 +8156,37 @@ fn an_estimated_total_says_so_and_keeps_its_clock() {
     let s = screen(&mut app);
     assert!(s.contains(" 50% · ") && !s.contains("~50%"));
 }
+
+#[test]
+fn only_the_running_job_spins_a_waiting_one_with_the_same_name_does_not() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let (old, music) = (r.join("old/music"), r.join("music"));
+    for p in [&old, &music] {
+        std::fs::create_dir_all(p).unwrap();
+        std::fs::write(p.join("a.mp3"), "x").unwrap();
+    }
+    app.reload();
+    // old/music is being deleted, a copy of music waits
+    app.pending = 2;
+    app.lane_main.push_back(Queued { touches: Some(vec![old.clone()]), leaves: true, ..Default::default() });
+    app.lane_main.push_back(Queued { touches: Some(vec![music.clone(), r.join("src/music")]), ..Default::default() });
+    app.busy_changed();
+    let at = |label: &str, current: &str| Msg::Ops(ops::Event::Progress(ops::Progress { label: label.into(), done: 1, total: 10, current: current.into(), within: "a.mp3".into(), ..Default::default() }));
+    app.on_msg(at("Delete 2 folders", "music"));
+    assert_eq!((app.busy(&old), app.busy(&music), app.busy(&music.join("a.mp3"))), (Some(true), Some(false), Some(false)));
+    // done with old/music: the other still waits
+    app.on_msg(at("Delete 2 folders", "next"));
+    assert_eq!((app.busy(&old), app.busy(&music)), (None, Some(false)));
+    // its turn
+    app.on_msg(Msg::Ops(ops::Event::Done { batch: ops::Batch::new("Delete 2 folders"), error: None, kind: DoneKind::Do, names: None }));
+    assert_eq!(app.busy(&music), Some(false), "not begun yet");
+    app.on_msg(at("Copy 1 folder", "music"));
+    assert_eq!((app.busy(&old), app.busy(&music)), (None, Some(true)));
+    // in the running job and in one after it: done here, it waits for the other
+    app.lane_main.push_back(Queued { touches: Some(vec![music.clone()]), ..Default::default() });
+    app.busy_changed();
+    assert_eq!(app.busy(&music), Some(true));
+    app.on_msg(at("Copy 1 folder", "next"));
+    assert_eq!(app.busy(&music), Some(false));
+}

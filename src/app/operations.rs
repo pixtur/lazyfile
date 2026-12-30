@@ -1301,7 +1301,9 @@ impl App {
     pub(super) fn busy_changed(&mut self) {
         let queued = || self.lane_main.iter().chain(self.lane_quick.iter());
         let paths = |q: &Queued| q.touches.clone().unwrap_or_default();
-        self.busy_paths = queued().flat_map(paths).collect();
+        // (the running job's own count only as that: what a waiting one has too waits after it)
+        self.busy_running = self.lane_main.front().map(paths).unwrap_or_default().into_iter().collect();
+        self.busy_paths = queued().skip(usize::from(!self.lane_main.is_empty())).flat_map(paths).collect();
         let leaving: HashSet<PathBuf> = queued().filter(|q| q.leaves).flat_map(paths).collect();
         if leaving != self.leaving {
             self.leaving = leaving;
@@ -1313,11 +1315,17 @@ impl App {
     /// `Some(true)` it's being worked on now, `Some(false)` it waits; None: not (or done
     /// with already).
     pub fn busy(&self, path: &Path) -> Option<bool> {
-        if self.busy_paths.is_empty() {
+        if self.busy_paths.is_empty() && self.busy_running.is_empty() {
             return None;
         }
-        // the queued item it is, or is in (a copy's source, or its target filling up)
-        let item = path.ancestors().find(|a| self.busy_paths.contains(*a))?;
+        // (progress names its item only: it says nothing about a waiting job's items)
+        self.busy_in_running(path).or_else(|| path.ancestors().any(|a| self.busy_paths.contains(a)).then_some(false))
+    }
+
+    /// [`App::busy`], for the running job alone.
+    fn busy_in_running(&self, path: &Path) -> Option<bool> {
+        // its item this is, or is in (a copy's source, or its target filling up)
+        let item = path.ancestors().find(|a| self.busy_running.contains(*a))?;
         let name = item.file_name()?.to_string_lossy();
         if self.busy_done.contains(name.as_ref()) {
             return None;
