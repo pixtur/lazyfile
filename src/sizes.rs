@@ -1110,6 +1110,14 @@ mod tests {
         std::fs::create_dir(&a).unwrap();
         std::fs::write(a.join("f"), "12345").unwrap();
         let s = Sizes::start(true, false, None, Default::default(), || {});
+        // (its worker started and idle: starting, it would clear what is set below)
+        s.want(vec![d.path().to_path_buf()]);
+        let t = Instant::now();
+        while s.busy() {
+            assert!(t.elapsed() < Duration::from_secs(5), "idle");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        s.state.0.lock().unwrap().nodes.clear();
         let now = dir_mtime(&std::fs::metadata(&a).unwrap());
         // as if its count were running, begun at that date
         let counting = |mtime: i64| {
