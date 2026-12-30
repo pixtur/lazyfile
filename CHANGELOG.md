@@ -86,7 +86,8 @@ made room for two panels and a jump list.
   jump list a click on the star of a row does the same.
 - With the jump list open, a click on a row of the list beside it closes it and goes there; the
   wheel scrolls that list.
-- Jump list: no frame around it any more, and a bar as the cursor in its filter.
+- Jump list: no frame around it any more; what's typed stands behind the title, with a bar as
+  the cursor; the collection has an icon.
 - Jump list: the rows start right below their headings, recent and found folders without the
   empty number column.
 - What removes or stops something is bright under the mouse, not only on a red ground.

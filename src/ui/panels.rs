@@ -319,35 +319,32 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
         // (focused: orange, as the command panel)
         None => PEACH,
     };
-    // no frame: the title on the line of the lists' top borders, lit while it has the keys
-    let w0 = area.width.saturating_sub(6) as usize;
-    // what Enter does (the list it acts for is the one whose frame is lit)
-    let verb = h.send.as_ref().map_or_else(|| "Go to".to_string(), |s| s.title(&app.count_of(&s.sources)));
-    let title = vec![Span::raw(" "), Span::styled(trunc(&verb, w0), fg(accent).bold()), Span::raw(" ")];
-    f.render_widget(Paragraph::new(Line::from(title)), Rect { height: area.height.min(1), ..area });
     app.hits.jump_eject.clear();
     // (a column free at each side: the cursor's mark, the gap to the list)
     let inner = Rect { x: area.x + 1, y: area.y + 1, width: area.width.saturating_sub(2), height: area.height.saturating_sub(1) };
     let w = inner.width as usize;
-    // the search row: what's typed (it filters the rows, or is a path to go to)
-    // (gone into a folder: under it, on the line its subfolders hang from)
-    let drilled = rows.first().is_some_and(|r| r.kind == JumpKind::Drilled);
-    let tree_c = blend(accent, BASE, 0.45);
+    // no frame, a line free above. What Enter does (lit: this has the keys), and behind it
+    // what's typed: it filters the rows, or is a path to go to
+    let verb = h.send.as_ref().map_or_else(|| "Go to".to_string(), |s| s.title(&app.count_of(&s.sources)));
+    let verb = trunc(&verb, w.saturating_sub(16).max(5));
     let ic = icons();
-    let mut search = if drilled { vec![Span::styled("│ ", fg(tree_c))] } else { Vec::new() };
-    search.push(Span::styled(format!("{} ", ic.search), fg(accent)));
+    let mut top = vec![Span::styled(verb, fg(accent).bold()), Span::styled(format!(" {} ", ic.search), fg(accent))];
     if filter.is_empty() {
         // (the cursor before the hint's first character)
         let hint = fg(blend(OVERLAY0, BASE, 0.7)).italic();
-        search.push(Span::styled("a", super::footer::at_cursor(hint)));
-        search.push(Span::styled(" name, or a path", hint));
+        top.push(Span::styled("n", super::footer::at_cursor(hint)));
+        top.push(Span::styled("ame or path", hint));
     } else {
-        let room = w.saturating_sub(3 + ic.search.width());
-        search.push(Span::styled(trunc_start(&filter, room), fg(if rows.is_empty() { RED } else { TEXT }).bold()));
-        search.push(Span::styled(" ", super::footer::at_cursor(fg(TEXT))));
+        let room = w.saturating_sub(1 + top.iter().map(|s| s.width()).sum::<usize>());
+        top.push(Span::styled(trunc_start(&filter, room), fg(if rows.is_empty() { RED } else { TEXT }).bold()));
+        top.push(Span::styled(" ", super::footer::at_cursor(fg(TEXT))));
     }
-    f.render_widget(Paragraph::new(Line::from(search)), Rect { y: inner.y + drilled as u16, height: 1, ..inner });
-    let area_rows = Rect { y: inner.y + 2, height: inner.height.saturating_sub(2), ..inner };
+    f.render_widget(Paragraph::new(Line::from(top)), Rect { height: inner.height.min(1), ..inner });
+    // (gone into a folder: it first, its subfolders hang from it)
+    let drilled = rows.first().is_some_and(|r| r.kind == JumpKind::Drilled);
+    let tree_c = blend(accent, BASE, 0.45);
+    let above = 2 + drilled as u16;
+    let area_rows = Rect { y: inner.y + above, height: inner.height.saturating_sub(above), ..inner };
     if rows.is_empty() {
         f.render_widget(Paragraph::new(Line::styled("no match", fg(OVERLAY0))), area_rows);
         return;
@@ -356,8 +353,8 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
     // starts where the headings do (a folder gone into: its tree hangs there)
     let out = usize::from(!drilled);
     let area_rows = Rect { x: area_rows.x - out as u16, width: area_rows.width + out as u16, ..area_rows };
-    // the number column only when a bookmark has one
-    let gutter = if rows.iter().any(|r| r.key.is_some()) { 2 } else { 0 };
+    // the number column only when a bookmark has one (or for the collection's icon)
+    let gutter = if rows.iter().any(|r| r.key.is_some() || r.kind == JumpKind::Collection) { 2 } else { 0 };
     let section = |k: JumpKind| match k {
         JumpKind::Bookmark(_) => Some("bookmarks"),
         JumpKind::Drive => Some("drives"),
@@ -411,6 +408,7 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
                 Some(k) => Span::styled(format!("{k} "), fg(accent).bold()),
             // an external drive without a number: its icon there
                 None if r.kind == JumpKind::Drive && !icons().drive.is_empty() && app.drives.iter().any(|d| d.root == r.path && !d.internal) => Span::styled(format!("{} ", icons().drive), fg(if marked { TEXT } else { SUBTEXT })),
+                None if r.kind == JumpKind::Collection => Span::styled("≡ ", fg(if marked { TEXT } else { SUBTEXT })),
                 None => Span::raw("  "),
             });
         }
@@ -519,10 +517,10 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
         }
         lines.push((Some(i), Line::from(spans).style(Style::default().bg(bg))));
     }
-    // gone into a folder: it on the first line (the search under it), its subfolders below
+    // gone into a folder: it on the first line, its subfolders below
     if drilled && !lines.is_empty() {
         let (_, head) = lines.remove(0);
-        f.render_widget(Paragraph::new(head), Rect { height: 1, ..inner });
+        f.render_widget(Paragraph::new(head), Rect { y: inner.y + 2, height: 1, ..inner });
         if lines.is_empty() {
             let none = if filter.is_empty() { "no folders inside" } else { "no match" };
             f.render_widget(Paragraph::new(Line::from(vec![Span::styled("└─ ", fg(tree_c)), Span::styled(none, fg(OVERLAY0).italic())])), Rect { height: 1, ..area_rows });

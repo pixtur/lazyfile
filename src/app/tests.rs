@@ -2485,7 +2485,7 @@ fn history_back_forward_and_list() {
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
     let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
-    assert!(screen.contains(" Go to ") && screen.contains(" roo ") && screen.contains("root/"), "the title, the search row");
+    assert!(screen.contains(&format!(" Go to {} roo ", crate::theme::icons().search)) && screen.contains("root/"), "the title, what's typed behind it");
     // the matched letters are underlined in orange
     let buf = term.backend().buffer();
     // in the jump column (left of the file list)
@@ -4221,7 +4221,7 @@ fn the_jump_lists_filter_has_the_terminals_own_cursor() {
     };
     // before the hint; then behind what's typed, which starts in the same column
     let (before, after) = at(&mut app);
-    assert!(after.starts_with("a name, or a path"), "{before:?} {after:?}");
+    assert!(before.contains("Go to ") && after.starts_with("name or path"), "{before:?} {after:?}");
     type_text(&mut app, "ro");
     let (typed, _) = at(&mut app);
     assert_eq!(typed, format!("{before}ro"));
@@ -4731,7 +4731,7 @@ fn the_jump_list_opens_on_the_left_and_keeps_both_lists() {
     let (list, panel) = (app.hits.list, app.hits.panel);
     assert!(panel.width > 0, "the other list stays");
     assert!(list.x < panel.x, "left active, right the other list");
-    let row: String = (0..160).map(|x| term.backend().buffer()[(x, 0)].symbol().to_string()).collect();
+    let row: String = (0..160).map(|x| term.backend().buffer()[(x, 1)].symbol().to_string()).collect();
     let jump = row.find("Go to").map(|b| row[..b].chars().count()).expect("jump list drawn") as u16;
     assert!(jump < list.x && jump < panel.x, "left of both lists: {text}");
 }
@@ -5445,6 +5445,8 @@ fn the_collection_is_added_to_and_lasts_until_dropped() {
     let rows = app.jump_rows();
     assert_eq!(rows.iter().filter(|r| r.kind == JumpKind::Collection).count(), 1);
     assert!(rows.iter().find(|r| r.kind != JumpKind::Here).is_some_and(|row| row.kind == JumpKind::Collection && row.label.contains("3 paths")));
+    let text = screen(&mut app);
+    assert!(text.contains("≡ collection · 3 paths"), "{text}");
     assert!(!screen_text(&mut app).contains(".collection"), "no storage path on its row");
     app.on_key(key(KeyCode::Esc));
     // :collection opens it: each row its folder, then its name, as the search shows them
