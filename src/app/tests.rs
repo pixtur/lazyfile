@@ -6897,7 +6897,7 @@ fn the_filters_are_ticked_with_the_keys() {
 
 #[test]
 fn click_a_year_in_a_folder_preview_searches_it() {
-    let (d, mut app) = fixture();
+    let (d, _) = fixture();
     let r = root(&d);
     // (noon on day 200 of 2022, 2023 and 2024)
     for (k, name) in ["a.txt", "b.txt", "c.txt"].iter().enumerate() {
@@ -6906,6 +6906,8 @@ fn click_a_year_in_a_folder_preview_searches_it() {
         let secs = 1_640_995_200 + (k as u64 * 365 + 200) * 86_400 + 43_200;
         std::fs::File::options().write(true).open(&p).unwrap().set_modified(std::time::UNIX_EPOCH + Duration::from_secs(secs)).unwrap();
     }
+    // (started only now: dating a file doesn't change its folder, a count begun before stays)
+    let mut app = App::new(Config { show_hidden: false, ..Config::default() }, r.clone(), test_env(d.path()));
     app.go_to_item(&r.join("src"));
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 40)).unwrap();
     let year = Facet::Date(crate::search::When::Year(2023));

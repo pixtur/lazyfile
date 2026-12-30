@@ -633,6 +633,8 @@ made room for two panels and a jump list.
   false` turns the words off.
 - `:chmod` changes permissions of the selection (`644`, `+x`, `g-w`, `-R a+rX`),
   undoably; it asks first with `-R` and before taking your own access away.
+- Fixed: a folder that changed while it was being counted could keep its old size, and its
+  preview the old dates and types.
 
 ## [0.1.0] - 2026-12-15
 

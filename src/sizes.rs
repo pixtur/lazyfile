@@ -106,6 +106,8 @@ struct State {
     queue: Vec<PathBuf>,
     /// The root being scanned now.
     scanning: Option<PathBuf>,
+    /// Its date as that count began (None: not read yet).
+    scanning_mtime: Option<i64>,
     /// Folders asked for (shown in a list): these are saved.
     asked: HashSet<PathBuf>,
     /// What is known so far of folders waiting or being counted: at first the sum of
@@ -221,6 +223,9 @@ impl Sizes {
         let (m, cv) = &*self.state;
         let mut st = m.lock().unwrap();
         let fresh = |p: &PathBuf, mtime: Option<i64>, st: &State| st.nodes.get(p).is_some_and(|n| n.confirmed.is_some_and(|c| c.elapsed() < REUSE) && mtime == Some(n.mtime));
+        // being counted as it is now: nothing to ask for. (Changed since that began: counted
+        // again after it, or what came meanwhile would be missing)
+        let current = dirs.iter().any(|(p, t)| t.is_some() && *t == st.scanning_mtime && st.scanning.as_ref() == Some(p));
         let queue: Vec<PathBuf> = dirs.into_iter().filter(|(p, t)| !fresh(p, *t, &st)).map(|(p, _)| p).collect();
         for p in &queue {
             st.asked.insert(p.clone());
@@ -245,7 +250,7 @@ impl Sizes {
             self.generation.fetch_add(1, Ordering::Relaxed);
         }
         st.queue = queue;
-        if let Some(s) = st.scanning.clone() {
+        if current && let Some(s) = st.scanning.clone() {
             st.queue.retain(|p| *p != s);
         }
         cv.notify_all();
@@ -519,6 +524,7 @@ fn scanner(state: Arc<(Mutex<State>, Condvar)>, generation: Arc<AtomicU64>, scan
             let (m, cv) = &*state;
             let mut st = m.lock().unwrap();
             st.scanning = None;
+            st.scanning_mtime = None;
             while st.queue.is_empty() && st.background.is_empty() {
                 st.waiting = false;
                 st = cv.wait(st).unwrap();
@@ -553,7 +559,8 @@ fn scanner(state: Arc<(Mutex<State>, Condvar)>, generation: Arc<AtomicU64>, scan
         let Ok(meta) = std::fs::symlink_metadata(&root) else { continue };
         let mut seen = HashSet::new();
         let (index, resume) = {
-            let st = state.0.lock().unwrap();
+            let mut st = state.0.lock().unwrap();
+            st.scanning_mtime = Some(folder_mtime(&root, &meta));
             (st.indexes.iter().find(|i| root.starts_with(&i.root)).map(|i| i.attached), st.resuming.contains(&root))
         };
         let mut ctx = Scan { state: &state, generation: &generation, my_gen, pause: &pause, dev: dev_of(&meta), seen: &mut seen, index, resume, gave_way: false.into(), waited: false.into() };
@@ -1028,6 +1035,28 @@ mod tests {
         let s = Sizes::start(true, false, None, Default::default(), || {});
         s.want(vec![root.join("x")]);
         assert_eq!(wait(&s, &root.join("x")), Size::Exact(100));
+    }
+
+    #[test]
+    fn a_folder_that_changed_while_it_is_counted_is_counted_again() {
+        let d = tempfile::tempdir().unwrap();
+        let a = d.path().join("a");
+        std::fs::create_dir(&a).unwrap();
+        std::fs::write(a.join("f"), "12345").unwrap();
+        let s = Sizes::start(true, false, None, Default::default(), || {});
+        let now = dir_mtime(&std::fs::metadata(&a).unwrap());
+        // as if its count were running, begun at that date
+        let counting = |mtime: i64| {
+            let mut st = s.state.0.lock().unwrap();
+            st.scanning = Some(a.clone());
+            st.scanning_mtime = Some(mtime);
+        };
+        counting(now);
+        s.want(vec![a.clone()]);
+        assert!(s.state.0.lock().unwrap().queue.is_empty(), "unchanged: that count will do");
+        counting(now - 1000);
+        s.want(vec![a.clone()]);
+        assert_eq!(wait(&s, &a), Size::Exact(5));
     }
 
     #[test]
