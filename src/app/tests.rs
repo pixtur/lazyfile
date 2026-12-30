@@ -8454,3 +8454,18 @@ fn deleting_for_good_takes_the_key() {
     assert!(matches!(app.mode, Mode::Confirm { .. }) && text.contains("for good"), "{text}");
     assert_eq!(app.hits.areas.iter().filter(|(r, _)| r.y == 19).count(), 1, "only to cancel");
 }
+
+#[test]
+fn the_footer_names_the_jump_list_with_its_key() {
+    let (_d, mut app) = fixture();
+    let text = screen(&mut app);
+    assert!(text.contains("` go to"), "{text}");
+    let hint = area_of(&app, |c| matches!(c, OnClick::Key(k, _) if k.code == KeyCode::Char('`'))).unwrap();
+    mouse_at(&mut app, hint, PRESS);
+    assert!(matches!(app.mode, Mode::History(_)));
+    // another keyboard, another key
+    let (_d, mut app) = fixture();
+    app.jump_key = '^';
+    let text = screen(&mut app);
+    assert!(text.contains("^ go to"), "{text}");
+}

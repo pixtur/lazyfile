@@ -81,6 +81,10 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     if let Mode::Input { kind, .. } = &app.mode {
         hints = fit_prompt_keys(*kind, prompt_room(app)).1.into_iter().map(|(k, d)| (k.to_string(), d.to_string())).collect();
     }
+    // (the jump list's key differs by keyboard)
+    for (k, _) in hints.iter_mut().filter(|(k, _)| k == "`") {
+        *k = app.jump_key.to_string();
+    }
     // the jump list: what the focused row has of its own (a bookmark goes, a drive ejects)
     if matches!(app.mode, Mode::History(_)) {
         let own = match app.jump_focused().map(|r| r.kind) {
@@ -674,9 +678,9 @@ pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
     } else if !app.selection.is_empty() {
         &[("M", "move here"), ("C", "copy here"), ("esc", "clear selection"), (":", "commands")]
     } else if app.collection.is_some() {
-        &[("type", "filter"), ("X", "uncollect"), ("tab", "two panels"), (":", "commands")]
+        &[("type", "filter"), ("X", "uncollect"), ("`", "go to"), ("tab", "two panels"), (":", "commands")]
     } else {
-        &[("type", "filter"), ("→", "enter/read"), ("tab", "two panels"), (":", "commands")]
+        &[("type", "filter"), ("→", "enter/read"), ("`", "go to"), ("tab", "two panels"), (":", "commands")]
     }
 }
 
