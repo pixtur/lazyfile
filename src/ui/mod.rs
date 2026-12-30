@@ -243,6 +243,10 @@ fn light_hovered(f: &mut Frame, app: &App) {
             (false, true) => blend(Color::Rgb(255, 255, 255), ground, 0.3),
             (false, false) => blend(TEXT, ground, 0.08),
         };
+        // (what removes something is drawn faint: readable on the red)
+        if danger {
+            cell.fg = TEXT;
+        }
     }
 }
 

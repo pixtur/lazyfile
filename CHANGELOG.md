@@ -84,6 +84,7 @@ made room for two panels and a jump list.
 - A new bookmark (`W`, or `Ins` in the jump list) gets the next free number, and `W` on a
   bookmarked folder removes the bookmark again (once more: back, with its number). In the
   jump list each bookmark has a `×` to click.
+- What removes or stops something is bright under the mouse, not only on a red ground.
 - Search: a plain word after `|` hides whatever has it in its path, as a word before the `|`
   finds it (`cat*.jpg | docu` leaves out `Documents/`); before, only what had exactly that name.
 - The footer shows the file actions (select, copy, move, rename, trash, new folder) in the list,

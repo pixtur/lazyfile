@@ -4278,6 +4278,16 @@ fn a_bookmark_is_removed_by_its_cross() {
     let text = screen(&mut app);
     assert_eq!(text.matches(" ×").count(), 3, "{text}");
     let at = area_of(&app, |c| *c == OnClick::Unbookmark(dirs[0].clone())).expect("its cross");
+    // under the mouse it stands out from the red
+    let cross = |app: &mut App| {
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(180, 20)).unwrap();
+        term.draw(|f| crate::ui::draw(f, app)).unwrap();
+        let buf = term.backend().buffer();
+        at.positions().find(|p| buf[*p].symbol() == "×").map(|p| buf[p].fg).expect("in its area")
+    };
+    let faint = cross(&mut app);
+    mouse_at(&mut app, at, MouseEventKind::Moved);
+    assert!(faint != crate::theme::TEXT && cross(&mut app) == crate::theme::TEXT);
     mouse_at(&mut app, at, PRESS);
     assert_eq!(app.bookmarks.list.iter().map(|b| b.root.clone()).collect::<Vec<_>>(), dirs[1..]);
     assert!(matches!(app.mode, Mode::History(_)) && dirs[0].is_dir(), "only the bookmark; the list stays open");
