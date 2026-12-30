@@ -302,16 +302,30 @@ pub struct SystemTrash {
     /// item restored. Listed again after something was trashed.
     #[cfg(any(windows, all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))))]
     listed: std::sync::Mutex<Option<std::collections::HashMap<PathBuf, Vec<trash::TrashItem>>>>,
+    /// Folders of their own for big jobs on exFAT and FAT drives.
+    #[cfg(target_os = "linux")]
+    jobs: std::sync::Mutex<crate::job_trash::Jobs>,
 }
 
 impl TrashBin for SystemTrash {
     #[cfg(any(windows, all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))))]
     fn start(&self) {
         *self.listed.lock().unwrap() = None;
+        #[cfg(target_os = "linux")]
+        {
+            *self.jobs.lock().unwrap() = Default::default();
+        }
     }
 
     fn trash(&self, p: &Path) -> Result<()> {
-        self.start();
+        #[cfg(any(windows, all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))))]
+        {
+            *self.listed.lock().unwrap() = None;
+        }
+        #[cfg(target_os = "linux")]
+        if self.jobs.lock().unwrap().trash(p)? {
+            return Ok(());
+        }
         trash::delete(p).map_err(|e| match &e {
             // the OS's words, not the debug form
             #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
@@ -332,6 +346,15 @@ impl TrashBin for SystemTrash {
                 by_path.entry(i.original_path()).or_default().push(i);
             }
             *listed = Some(by_path);
+        }
+        // in a big job's folder: that one, unless a later one went to the standard trash
+        #[cfg(target_os = "linux")]
+        {
+            let later = listed.as_ref().and_then(|l| l.get(original)).and_then(|v| v.iter().map(|i| i.time_deleted).max());
+            let mut jobs = self.jobs.lock().unwrap();
+            if let Some(kept) = jobs.find(original).filter(|k| later.is_none_or(|t| k.time >= t)) {
+                return jobs.restore(&kept, original);
+            }
         }
         let item = listed
             .as_mut()

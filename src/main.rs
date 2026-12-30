@@ -30,6 +30,8 @@ mod thumbs;
 mod listing;
 mod ops;
 mod pack;
+#[cfg(target_os = "linux")]
+mod job_trash;
 mod pause;
 mod places;
 mod preview;

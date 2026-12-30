@@ -549,6 +549,10 @@ the prompt says why. The prompt's title checks the path as you type (no such fol
 read-only, the name taken). `Enter` keeps the originals, `Ctrl+T` moves them to the
 trash once the zip is checked. It is written and checked the same way; `U` undoes it. Two items with the same name (from a collection) can't go into one zip.
 
+On an exFAT or FAT drive, a job of more than a few items gets a folder of its own in the
+trash (Linux): adding to one big folder gets slow there. Undo puts every file back as always;
+other file managers show such a job as one folder, `lazyfile-<date>-<time>`.
+
 On an external drive, the trash is on that drive: the space comes back when the trash
 is emptied.
 

@@ -30,6 +30,9 @@
   they did the same as `Shift+↑↓`: seek). On a picture `Home` `End` go to the first and last
   file (they did nothing). In a PDF or video, `Home` `End` go to its start and
   end, not just one step.
+- **Trashing many files on exFAT and FAT drives** no longer fills one folder of the trash,
+  which got slower with every file: big jobs get folders of their own there. Undo works as
+  before; other file managers show such a job as one folder.
 - **Deleting and trashing don't keep you waiting**: the rows leave the lists as soon as it
   starts, the status bar shows how far it is, and Ctrl+C stops it also inside a folder that
   is deleted for good (it says how many files are gone). What stays shows again.

@@ -38,11 +38,15 @@
 ## Stage 4: enter guessed folders
 - [ ] Enter opens the indexed contents. If the folder is gone: back to the parent, row removed, `"2009" is no longer there`.
 
-## Stage 5: a trash that stays fast on exFAT (to be decided)
+## Stage 5: a trash that stays fast on exFAT (built)
 - Measured: trashing one file took under 5 ms with a nearly empty trash; in one job it went from 20 ms to over 100 ms per file as the trash grew from some 1,000 to 5,000 items. Looking up a name there is still quick (0.5 ms), so it is adding entries that gets slow; not proven in isolation yet.
 - Idea: on exFAT each job goes into folders of its own inside the trash, a few hundred files in each (one folder per job would only fill up again within a big job).
 - The trash format (freedesktop) knows items, not jobs: such a folder is one item for other file managers. They show and restore it as one folder, not file by file. Undo in lazyfile puts each file back where it was.
-- [ ] Measure adding entries in small and full folders on a test drive, then decide.
+- Decided: only on exFAT and FAT; that other file managers can't restore single files from it doesn't matter.
+- [x] After the first 10 items of a batch, a job folder: 500 items in each folder inside, and a list of where each came from, written before the item moves.
+- [x] Undo compares with the standard trash by time: the same path may be in both, and the later one is what was undone.
+- [x] Measured on an exFAT image (fast disk, so the absolute times are small): standard trash 0.1 ms per item when empty, 0.6 ms with 3,000 items in it; job folder 0.1 ms with the same full trash. Again with `LAZYFILE_EXFAT=<mount point> cargo test --profile fast timed -- --ignored --nocapture`.
+- [ ] Look at the speed on a real USB drive.
 
 ## File safety
 - A dimmed row is checked on disk before any operation is journaled.
