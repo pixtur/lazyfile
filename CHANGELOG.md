@@ -464,7 +464,7 @@ made room for two panels and a jump list.
   `:collection` (or its row at the top of the jump list) opens it like a folder, titled
   "≡ Collection", each row shown as its path, acting on the real files; the command panel
   lists its commands there. Leaving it, `Esc` and quitting keep it;
-  `:drop_collection` empties it after a question (`U` brings it back). `←` goes back to the
+  `:drop_collection` empties it after a question (`U` brings it back). `Esc` goes back to the
   folder it was opened from. `M` / `C` go to the other list (or ask where); `M` takes the
   moved rows out (undo brings them back), while files moved any other way stay listed at
   their new paths. `:uncollect` takes rows out without touching the files. Any
