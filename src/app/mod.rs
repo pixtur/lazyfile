@@ -13,6 +13,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
 
 mod folder;
+pub mod groups;
 mod history;
 mod keys;
 pub use keys::{CmdRow, paste_runs};
@@ -1022,6 +1023,10 @@ pub struct App {
     pub view: Vec<usize>,
     /// The names of `view` as last built: where the cursor was, after the entries change.
     last_view: Vec<String>,
+    /// A collection's rows by folder ([`groups`]); empty: not grouped.
+    pub groups: Vec<groups::Group>,
+    /// The folders of collapsed groups.
+    pub(crate) collapsed: HashSet<PathBuf>,
     /// In a collection: the folder all its rows are below (in the title, not on each row).
     pub collection_root: Option<PathBuf>,
     /// For each row of `view`: the filter's match ranges, or None if it doesn't match.
@@ -1500,6 +1505,8 @@ impl App {
             entries: Vec::new(),
             view: Vec::new(),
             last_view: Vec::new(),
+            groups: Vec::new(),
+            collapsed: HashSet::new(),
             collection_root: None,
             matches: Vec::new(),
             cursor: 0,
@@ -1644,6 +1651,9 @@ impl App {
     // ----- selection -----
 
     pub fn toggle_select(&mut self, r: usize) {
+        if self.group_at(r).is_some() {
+            return self.toggle_group(r);
+        }
         if let Some(e) = self.row(r) {
             let p = e.path.clone();
             if !self.selection.remove(&p) {
@@ -1679,8 +1689,12 @@ impl App {
             if !self.filter.is_empty() && !self.is_match(r) {
                 continue;
             }
-            if let Some(e) = self.row(r) {
-                let p = e.path.clone();
+            // (a collapsed folder line stands for its files; an open one's are rows themselves)
+            let paths = match self.group_at(r) {
+                Some(g) if self.is_collapsed(g) => self.files_of(g),
+                _ => self.row(r).map(|e| e.path.clone()).into_iter().collect(),
+            };
+            for p in paths {
                 if on {
                     self.selection.insert(p);
                 } else {
@@ -1692,8 +1706,7 @@ impl App {
 
     /// Select all visible matches; if all are selected already, unselect them.
     pub fn select_all(&mut self) {
-        let rows: Vec<PathBuf> =
-            (0..self.view.len()).filter(|&r| self.filter.is_empty() || self.is_match(r)).filter_map(|r| self.row(r).map(|e| e.path.clone())).collect();
+        let rows = self.listed_items();
         if rows.iter().all(|p| self.selection.contains(p)) {
             for p in rows {
                 self.selection.remove(&p);
@@ -1713,9 +1726,7 @@ impl App {
     pub fn invert_selection(&mut self) {
         let hits: Option<Vec<PathBuf>> = self.search().map(|s| (0..s.hits.len()).filter_map(|k| s.path_at(k)).collect());
         let searching = hits.is_some();
-        let rows: Vec<PathBuf> = hits.unwrap_or_else(|| {
-            (0..self.view.len()).filter(|&r| self.filter.is_empty() || self.is_match(r)).filter_map(|r| self.row(r).map(|e| e.path.clone())).collect()
-        });
+        let rows: Vec<PathBuf> = hits.unwrap_or_else(|| self.listed_items());
         let (mut on, mut off) = (0, 0);
         for p in rows {
             if self.selection.remove(&p) {
@@ -1736,6 +1747,9 @@ impl App {
     pub fn targets(&self) -> Vec<PathBuf> {
         if self.selection.is_empty() && self.cursor_unsettled() {
             return Vec::new();
+        }
+        if self.selection.is_empty() && let Some(g) = self.group_at(self.cursor) {
+            return self.files_of(g);
         }
         if self.selection.is_empty() { self.focused().map(|e| vec![e.path.clone()]).unwrap_or_default() } else { self.selection.iter().cloned().collect() }
     }

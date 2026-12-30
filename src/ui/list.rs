@@ -178,7 +178,14 @@ pub(super) fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
     if app.sizes.busy() {
         bottom.push((if app.sizes.paused() { "sizes paused" } else { "⟳ sizes" }.into(), OVERLAY0, 0));
     }
-    let count = if app.filter.is_empty() { format!("{}/{}", app.cursor + 1, app.view.len()) } else { format!("{} match", app.match_count()) };
+    let count = if app.filter.is_empty() {
+        match app.groups.len() {
+            0 => format!("{}/{}", app.cursor + 1, app.view.len()),
+            n => format!("{} in {n} folder{}", app.groups.iter().map(|g| g.rows.len()).sum::<usize>(), if n == 1 { "" } else { "s" }),
+        }
+    } else {
+        format!("{} match", if app.groups.is_empty() { app.match_count() } else { app.listed_items().len() })
+    };
     // the count changes with hidden files: lit with them
     if app.partly_listed() {
         let (all, left) = (app.entries.len(), app.unchecked.len());
@@ -257,11 +264,11 @@ pub(super) fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
             _ => None,
         }
     };
-    let max_size = app.view.iter().filter_map(|&i| size_of(&app.entries[i])).max().unwrap_or(0);
+    let max_size = (0..app.view.len()).filter_map(|r| app.row(r).map_or_else(|| app.group_at(r).map(|g| g.bytes), size_of)).max().unwrap_or(0);
     let size_w = if app.cfg.magnitude_sizes() { 9 } else { max_size.to_string().len().max(4) + 1 };
     let now = SystemTime::now();
     // dates are shaded by age relative to this folder: its newest item brightest
-    let ages = dates::age_range(app.view.iter().filter_map(|&i| app.entries[i].modified), now);
+    let ages = dates::age_range((0..app.view.len()).filter_map(|r| app.row(r)?.modified), now);
     // the list getting wider (Tab, leaving a file being read): the size and date fade in
     let fade = across(app).unwrap_or(1.0);
     let ctx = RowCtx { now, size_w, ages, fade, max_size: app.cfg.size_bars.then_some(max_size).filter(|&m| m > 0) };
@@ -270,7 +277,7 @@ pub(super) fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
     // each row's columns at the right (size, bar, date): they stay put in a transition
     let mut fixed_w = Vec::with_capacity(h);
     for r in app.offset..(app.offset + h).min(app.view.len()) {
-        let (line, fixed) = list_row(app, r, w, &ctx);
+        let (line, fixed) = if app.group_at(r).is_some() { group_row(app, r, w, &ctx) } else { list_row(app, r, w, &ctx) };
         lines.push(line);
         fixed_w.push(fixed);
     }
@@ -285,7 +292,7 @@ pub(super) fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
         }
     }
     // where the selection and the focused file's copies are in the whole list
-    let marks = list_marks(app, (0..app.view.len()).filter_map(|r| app.row(r)).map(|e| e.path.as_path()));
+    let marks = list_marks(app, (0..app.view.len()).map(|r| app.row(r).map_or(Path::new(""), |e| e.path.as_path())));
     scroll_ticks(f, list.x + list.width.saturating_sub(1), list, app.view.len(), &marks);
 }
 
@@ -916,6 +923,54 @@ pub(super) fn name_spans(name: &str, is_dir: bool, room: usize, style: Style, bg
     spans
 }
 
+/// A folder line of a grouped collection: open or collapsed, the folder, how many files (or
+/// how many of them are selected), their size.
+fn group_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'static>, usize) {
+    let g = app.group_at(r).expect("a folder line");
+    let n = g.rows.len();
+    let picked = g.rows.iter().filter(|&&i| app.selection.contains(&app.entries[i].path)).count();
+    let (selected, cursor) = (picked == n, r == app.cursor);
+    let quiet = cursor && matches!(app.mode, Mode::History(_)) && !app.reading;
+    let bg = match (selected, cursor) {
+        (true, true) => blend(YELLOW, BASE, if quiet { SELECT_TINT + 0.04 } else { 0.30 }),
+        (true, false) => blend(YELLOW, BASE, SELECT_TINT),
+        (false, true) if quiet => blend(LAVENDER, BASE, QUIET_CURSOR_TINT),
+        (false, true) => cursor_bg(),
+        (false, false) => BASE,
+    };
+    let dim = !app.filter.is_empty() && !app.is_match(r);
+    let shade = |c: Color| if dim { blend(c, BASE, 0.22) } else { c };
+    let cols = ctx.size_w + 2 + 16 + 1;
+    let right_w = if app.reading || w < cols + 24 { 0 } else { cols };
+    let files = format!("{n} file{}", if n == 1 { "" } else { "s" });
+    let note = if picked > 0 { format!("  {picked} of {n} selected") } else if g.gone { format!("  {files} (gone)") } else { format!("  {files}") };
+    let room = w.saturating_sub(right_w + 3);
+    // (narrow: the note goes before the name gets short)
+    let note = if room < note.width() + 12 { String::new() } else { note };
+    let room = room.saturating_sub(note.width());
+    let (above, last) = g.name.rsplit_once('/').map_or((String::new(), g.name.as_str()), |(a, l)| (format!("{a}/"), l));
+    let last = format!("{last}/");
+    let color = if g.gone { RED } else if selected { YELLOW } else { TEXT };
+    let mut spans = vec![row_mark(selected, cursor), Span::styled(if app.is_collapsed(g) { "▸ " } else { "▾ " }, fg(shade(if cursor { TEXT } else { OVERLAY0 })))];
+    let folder = if above.is_empty() { Vec::new() } else { crate::ui::folder_spans(&above, &last, room, fg(shade(blend(color, BASE, 0.6))), bg) };
+    let left = room.saturating_sub(folder.iter().map(|s| s.width()).sum());
+    spans.extend(folder);
+    spans.push(Span::styled(trunc_middle(&last, left), fg(shade(color)).bold()));
+    spans.push(Span::styled(note, if picked > 0 { fg(shade(YELLOW)) } else { fg(shade(blend(TEXT, bg, 0.4))).italic() }));
+    let used: usize = spans.iter().map(|s| s.width()).sum();
+    spans.push(Span::raw(" ".repeat(w.saturating_sub(used + right_w))));
+    if right_w > 0 {
+        let mut right = size_cell(&app.cfg, g.bytes, false, true, ctx.size_w, shade);
+        right.push(Span::raw(" ".repeat(19)));
+        fade_spans(&mut right, bg, ctx.fade);
+        spans.extend(right);
+    }
+    if cursor && !quiet {
+        lift_row(&mut spans);
+    }
+    (Line::from(spans).style(Style::default().bg(bg)), right_w)
+}
+
 /// A row of the list, and how wide its columns at the right are (size, bar, date).
 pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'static>, usize) {
     let now = ctx.now;
@@ -1048,7 +1103,12 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
     // then what's unusual about its permissions; the ones worth a second look in peach
     // in a collection: where each row is, before its name (rows come from anywhere), as
     // the search shows its hits: the folders shaded
-    let folder = app.collection.as_ref().and_then(|_| e.path.parent()).and_then(|p| {
+    // (grouped: the folder line above says it, the files are set in below it)
+    let indent = if app.groups.is_empty() { 0 } else { 2 };
+    if indent > 0 {
+        spans.insert(1, Span::raw("  "));
+    }
+    let folder = app.collection.as_ref().filter(|_| indent == 0).and_then(|_| e.path.parent()).and_then(|p| {
         // (below the folder they all share, which the title says)
         let shown = match app.collection_root.as_ref().and_then(|r| p.strip_prefix(r).ok()) {
             Some(rel) if rel.as_os_str().is_empty() => return None,
@@ -1067,7 +1127,7 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
     // nothing; where they are shows as teal dots and ticks in the lists)
     let copied = cursor && app.has_copies.contains(&e.path) && app.collection.is_none();
     // narrow: the notes go before the name gets short (at least 10 of its characters stay)
-    let room = w.saturating_sub(right_w + 1 + icon.width() + 1 + 1 + usize::from(app.enterable.contains_key(&e.path)) + 2 * usize::from(copied));
+    let room = w.saturating_sub(right_w + indent + 1 + icon.width() + 1 + 1 + usize::from(app.enterable.contains_key(&e.path)) + 2 * usize::from(copied));
     let name_w = e.name.width() + usize::from(e.is_dir);
     let hint_w = if hint_w > 0 && room < hint_w + name_w.min(10) {
         words.clear();
@@ -1075,7 +1135,7 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
     } else {
         hint_w
     };
-    let name_room = w.saturating_sub(right_w + 1 + icon.width() + 1 + 1 + hint_w + usize::from(app.enterable.contains_key(&e.path)) + 2 * usize::from(copied));
+    let name_room = w.saturating_sub(right_w + indent + 1 + icon.width() + 1 + 1 + hint_w + usize::from(app.enterable.contains_key(&e.path)) + 2 * usize::from(copied));
     // the folder gets what the name leaves, folded as the search folds its paths
     let folder = folder.map(|f| crate::ui::folder_spans(&f, &name, name_room, fg(shade(blend(name_color, BASE, 0.5))), bg)).unwrap_or_default();
     let name_room = name_room.saturating_sub(folder.iter().map(|s| s.width()).sum());

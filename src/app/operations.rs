@@ -412,7 +412,9 @@ impl App {
             self.mode = Mode::Confirm { question, request: Request::Trash { paths }, dont_ask: false };
             return;
         }
-        if !self.cfg.ask_trash(paths.len(), elsewhere > 0, folders > 0) {
+        // (from a folder line: always asked, as one key takes many)
+        let group = self.selection.is_empty() && self.group_at(self.cursor).is_some();
+        if !group && !self.cfg.ask_trash(paths.len(), elsewhere > 0, folders > 0) {
             self.send(Request::Trash { paths });
             return;
         }
@@ -931,7 +933,7 @@ impl App {
 
     /// The selection in list order (this folder), then others by path.
     pub fn ordered_selection(&self) -> Vec<PathBuf> {
-        let pos = |p: &PathBuf| self.view.iter().position(|&i| self.entries[i].path == *p);
+        let pos = |p: &PathBuf| self.entries.iter().position(|e| e.path == *p);
         let mut v: Vec<PathBuf> = self.selection.iter().cloned().collect();
         v.sort_by(|a, b| match (pos(a), pos(b)) {
             (Some(x), Some(y)) => x.cmp(&y),

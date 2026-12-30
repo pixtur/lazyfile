@@ -5077,14 +5077,14 @@ fn a_collection_of_the_selection_acts_on_the_real_files() {
     assert!(c.starts_with(d.path().join("side/collections")), "kept in the state folder");
     assert_eq!(app.cwd, c);
     assert!(app.selection.is_empty());
-    let shown: Vec<PathBuf> = app.view.iter().map(|&i| app.entries[i].path.clone()).collect();
+    let shown: Vec<PathBuf> = app.entries.iter().map(|e| e.path.clone()).collect();
     assert_eq!(shown.len(), 2);
     assert!(shown.contains(&r.join("alpha.txt")) && shown.contains(&r.join("src/main.rs")), "the real paths");
     // each row says where it is
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 12)).unwrap();
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
     let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
-    assert!(screen.contains("/root/ ") && screen.contains(" src/main.rs"), "{screen}");
+    assert!(screen.contains("/root/ ") && screen.contains("▾ src/"), "{screen}");
     // moved to a folder with the picker: the row leaves with the file
     let dest = r.join("sorted");
     std::fs::create_dir(&dest).unwrap();
@@ -5187,7 +5187,7 @@ fn the_collection_is_added_to_and_lasts_until_dropped() {
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 12)).unwrap();
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
     let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
-    assert!(screen.contains("root/ ") && screen.contains(" src/main.rs"), "{screen}");
+    assert!(screen.contains("root/ ") && screen.contains("▾ src/") && screen.contains("▾ ./"), "{screen}");
     assert!(!screen.contains("(in "), "{screen}");
     // its title: a flat tab, not where its file is kept
     assert!(screen.contains("≡ Collection") && !screen.contains("collection.collection"), "{screen}");
@@ -5197,6 +5197,7 @@ fn the_collection_is_added_to_and_lasts_until_dropped() {
     assert!(here.contains(&"uncollect") && here.contains(&"drop_collection"), "{here:?}");
     assert!(screen_text(&mut app).contains("X uncollect"), "the footer says so");
     // X takes the focused row out (the file stays)
+    app.cursor = 1;
     let first = app.focused().unwrap().path.clone();
     app.on_key(ch('X'));
     assert_eq!(crate::collection::count(&c), 2);
@@ -5484,7 +5485,7 @@ fn leaving_a_collection_goes_back_where_it_was_opened() {
     settle(&mut app);
     app.go_to(&c);
     settle(&mut app);
-    app.cursor = app.entries.iter().position(|e| e.name == "alpha.txt").unwrap();
+    app.cursor = (0..app.view.len()).find(|&k| app.row(k).is_some_and(|e| e.name == "alpha.txt")).unwrap();
     app.go_up();
     settle(&mut app);
     assert_eq!(app.cwd, r);
@@ -8817,8 +8818,13 @@ fn ctrl_c_stops_work_wherever_the_footer_says_so() {
     assert!(doing.0.stopped());
 }
 
+/// The rows of a collection: `[folder]` lines, then file names.
+fn group_rows(app: &App) -> Vec<String> {
+    (0..app.view.len()).map(|r| app.group_at(r).map_or_else(|| app.row(r).unwrap().name.clone(), |g| format!("[{}]", g.name))).collect()
+}
+
 #[test]
-fn a_collection_lists_folder_by_folder_says_what_is_in_a_snapshot_and_esc_leaves() {
+fn a_collection_lists_folder_by_folder_and_says_what_is_in_a_snapshot() {
     let (d, mut app) = fixture();
     let r = root(&d);
     for p in ["drive/b/01.mp3", "drive/b/02.mp3", "drive/a/01.mp3", "drive/a/10.mp3", "drive/a/deep/09.mp3", "drive/00.mp3"] {
@@ -8834,8 +8840,7 @@ fn a_collection_lists_folder_by_folder_says_what_is_in_a_snapshot_and_esc_leaves
     settle(&mut app);
     app.open_collection();
     settle(&mut app);
-    let rows = |app: &App| -> Vec<String> { app.view.iter().map(|&i| app.entries[i].path.strip_prefix(r.join("drive")).unwrap().to_string_lossy().replace('\\', "/")).collect() };
-    assert_eq!(rows(&app), ["a/deep/09.mp3", "a/01.mp3", "a/10.mp3", "b/01.mp3", "b/02.mp3", "old.ncdu.json/01.mp3", "00.mp3"]);
+    assert_eq!(group_rows(&app), ["[drive/a/deep]", "09.mp3", "[drive/a]", "01.mp3", "10.mp3", "[drive/b]", "01.mp3", "02.mp3", "[drive/old.ncdu.json]", "01.mp3", "[drive]", "00.mp3"].map(|s| s.replace("[drive/", "[").replace("[drive]", "[.]")));
     // the record in the snapshot: not gone, its size known
     let e = app.entries.iter().find(|e| e.path == snap.join("01.mp3")).unwrap();
     assert_eq!((e.broken, e.size, e.inside), (false, 12, Some("in a snapshot")));
@@ -8843,25 +8848,24 @@ fn a_collection_lists_folder_by_folder_says_what_is_in_a_snapshot_and_esc_leaves
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
     let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
     assert!(screen.contains("(in a snapshot)") && screen.contains("by path") && screen.contains("drive/ "), "{screen}");
-    assert!(screen.contains(" b/01.mp3") && !screen.contains("drive/b/01.mp3"), "the shared folder only in the title: {screen}");
+    assert!(screen.contains("▾ b/  2 files") && !screen.contains("drive/b/"), "the shared folder only in the title: {screen}");
     // the cursor goes on from the row taken out, not to another of the same name
-    app.cursor = 3;
+    app.cursor = 6;
     app.on_key(ch('X'));
     settle(&mut app);
     assert_eq!(app.focused().unwrap().path, r.join("drive/b/02.mp3"));
-    app.cursor = 5;
+    app.cursor = 8;
     app.reload();
     settle(&mut app);
-    assert_eq!(app.cursor, 5);
-    // Esc: the filter, the selection, then out
+    assert_eq!(app.cursor, 8);
+    // Esc: the filter, the selection; it doesn't leave. Backspace does
     app.set_filter("mp3".into());
     app.selection.insert(r.join("drive/00.mp3"));
-    for _ in 0..2 {
+    for _ in 0..4 {
         app.on_key(key(KeyCode::Esc));
-        assert!(app.collection.is_some());
     }
-    assert!(app.filter.is_empty() && app.selection.is_empty());
-    app.on_key(key(KeyCode::Esc));
+    assert!(app.filter.is_empty() && app.selection.is_empty() && app.collection.is_some());
+    app.on_key(key(KeyCode::Backspace));
     settle(&mut app);
     assert_eq!(app.cwd, r.join("src"));
     assert_eq!(crate::collection::count(&c), 6, "it keeps what it holds");
@@ -8913,4 +8917,163 @@ fn the_jump_list_says_which_drives_have_an_index_and_adds_one() {
     }
     let text = screen(&mut app);
     assert!(text.contains("ONE (indexed)"), "{text}");
+}
+
+/// A collection of two albums and a file elsewhere, opened.
+fn albums() -> (tempfile::TempDir, App, PathBuf) {
+    let (d, mut app) = fixture();
+    let r = root(&d).join("music");
+    let paths = ["Jazz/Blue/01.mp3", "Jazz/Blue/02.mp3", "Rap/Kiz/01.mp3", "Rap/Kiz/02.mp3", "Rap/Kiz/03.mp3", "Rap/Solo/01.mp3"].map(|p| r.join(p));
+    for p in &paths {
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, "song").unwrap();
+    }
+    // (in the album's folder, but not collected)
+    std::fs::write(r.join("Rap/Kiz/cover.jpg"), "not collected").unwrap();
+    let c = crate::collection::the(&d.path().join("side/collections"));
+    crate::collection::write(&c, &paths).unwrap();
+    app.open_collection();
+    settle(&mut app);
+    (d, app, r)
+}
+
+#[test]
+fn a_folder_line_selects_and_collapses_its_files() {
+    let (_d, mut app, r) = albums();
+    let all = ["[Jazz/Blue]", "01.mp3", "02.mp3", "[Rap/Kiz]", "01.mp3", "02.mp3", "03.mp3", "[Rap/Solo]", "01.mp3"];
+    assert_eq!(group_rows(&app), all);
+    let space = |app: &mut App| app.on_key(key(KeyCode::Char(' ')));
+    // space: all its files, and on to the next folder line; again: none
+    space(&mut app);
+    assert_eq!(app.selection.iter().cloned().collect::<Vec<_>>(), [r.join("Jazz/Blue/01.mp3"), r.join("Jazz/Blue/02.mp3")]);
+    assert_eq!(app.cursor, 3);
+    app.cursor = 0;
+    space(&mut app);
+    assert!(app.selection.is_empty());
+    // one selected: the line says so, also collapsed; the rest of it with space
+    app.cursor = 4;
+    space(&mut app);
+    app.on_key(key(KeyCode::Left));
+    assert_eq!(app.cursor, 3, "from a file to its folder line");
+    app.on_key(key(KeyCode::Left));
+    assert_eq!(group_rows(&app), ["[Jazz/Blue]", "01.mp3", "02.mp3", "[Rap/Kiz]", "[Rap/Solo]", "01.mp3"]);
+    assert_eq!(app.cursor, 3);
+    let text = screen(&mut app);
+    assert!(text.contains("▸ Rap/Kiz/  1 of 3 selected") && text.contains("6 in 3 folders"), "{text}");
+    space(&mut app);
+    assert_eq!(app.selection.len(), 3);
+    app.on_key(key(KeyCode::Esc));
+    // → opens it again, then goes to its first file
+    app.cursor = 3;
+    app.on_key(key(KeyCode::Right));
+    assert_eq!((group_rows(&app).len(), app.cursor), (all.len(), 3));
+    app.on_key(key(KeyCode::Right));
+    assert_eq!(app.cursor, 4);
+    // collapsed under the cursor (from one of its files): on its line
+    app.cursor = 5;
+    app.collapsed.insert(r.join("Rap/Kiz"));
+    app.rebuild(None);
+    assert_eq!(app.cursor, 3);
+    // Shift+↓ over a collapsed line takes its files
+    app.cursor = 2;
+    app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT));
+    assert_eq!(app.selection.len(), 4);
+    // another order: a flat list, nothing hidden; back: as it was
+    app.selection.clear();
+    app.sort.key = listing::SortKey::Size;
+    app.rebuild(None);
+    assert_eq!((app.view.len(), app.groups.len()), (6, 0));
+}
+
+#[test]
+fn shift_a_then_left_collapses_all() {
+    let (_d, mut app, _) = albums();
+    app.cursor = 5;
+    app.on_key(ch('A'));
+    assert_eq!(app.selection.len(), 6);
+    app.on_key(key(KeyCode::Left));
+    assert_eq!(group_rows(&app), ["[Jazz/Blue]", "[Rap/Kiz]", "[Rap/Solo]"]);
+    assert_eq!((app.cursor, app.selection.len()), (1, 6));
+    // once more: not out by accident
+    app.on_key(key(KeyCode::Left));
+    assert!(app.collection.is_some());
+    // A again: none, those in collapsed groups too
+    app.on_key(ch('A'));
+    assert!(app.selection.is_empty());
+    app.on_key(ch('A'));
+    app.on_key(key(KeyCode::Right));
+    assert_eq!(group_rows(&app).len(), 9, "→ opens all");
+    app.on_key(key(KeyCode::Esc));
+    assert!(app.selection.is_empty() && app.collection.is_some());
+}
+
+#[test]
+fn a_folder_line_is_its_collected_files_never_the_folder() {
+    let (d, mut app, r) = albums();
+    let c = crate::collection::the(&d.path().join("side/collections"));
+    app.cursor = 3;
+    assert!(app.focused().is_none());
+    assert_eq!(app.targets(), ["01.mp3", "02.mp3", "03.mp3"].map(|n| r.join("Rap/Kiz").join(n)));
+    // its preview is the folder
+    assert_eq!(app.preview_entry().unwrap().path, r.join("Rap/Kiz"));
+    // F2, quick edit, … don't take the folder for the item
+    app.on_key(key(KeyCode::F(2)));
+    assert!(!matches!(&app.mode, Mode::Input { target: Some(p), .. } if *p == r.join("Rap/Kiz")));
+    app.mode = Mode::Normal;
+    // D asks, and takes the files only
+    app.on_key(ch('D'));
+    let Mode::Confirm { question, request: Request::Trash { paths }, .. } = &app.mode else { panic!("no question") };
+    assert!(question.contains('3') && paths.len() == 3, "{question}");
+    app.on_key(key(KeyCode::Enter));
+    settle(&mut app);
+    assert!(r.join("Rap/Kiz/cover.jpg").exists() && !r.join("Rap/Kiz/01.mp3").exists());
+    app.on_key(ch('U'));
+    settle(&mut app);
+    // even one file: asked
+    app.cursor = group_rows(&app).iter().position(|g| g == "[Rap/Solo]").unwrap();
+    app.on_key(ch('D'));
+    assert!(matches!(app.mode, Mode::Confirm { .. }));
+    app.on_key(key(KeyCode::Esc));
+    // X: out of the collection, the files stay
+    app.cursor = 3;
+    app.on_key(ch('X'));
+    settle(&mut app);
+    assert_eq!(crate::collection::count(&c), 3);
+    assert!(r.join("Rap/Kiz/01.mp3").exists());
+    assert_eq!(app.group_at(app.cursor).unwrap().name, "Rap/Solo", "on the next");
+}
+
+#[test]
+fn the_filter_finds_folders_and_what_is_collapsed() {
+    let (_d, mut app, _) = albums();
+    app.set_filter("kiz".into());
+    let on = |app: &App| -> Vec<usize> { (0..app.view.len()).filter(|&r| app.is_match(r)).collect() };
+    assert_eq!(on(&app), [3, 4, 5, 6], "the folder with its files");
+    app.on_key(ch('A'));
+    assert_eq!(app.selection.len(), 3);
+    app.selection.clear();
+    app.set_filter(String::new());
+    // a match in a collapsed group: its line; space takes the match only
+    app.collapsed.insert(app.groups[1].dir.clone());
+    app.rebuild(None);
+    app.set_filter("03".into());
+    assert_eq!(on(&app), [3]);
+    assert!(screen(&mut app).contains("1 match"));
+    app.cursor = 3;
+    app.on_key(key(KeyCode::Char(' ')));
+    assert_eq!(app.selection.len(), 1);
+}
+
+#[test]
+fn reading_passes_over_folder_lines() {
+    let (_d, mut app, _) = albums();
+    app.cursor = 2;
+    app.reading = true;
+    app.move_cursor(1);
+    assert_eq!(app.cursor, 4);
+    app.move_cursor(-1);
+    assert_eq!(app.cursor, 2);
+    app.cursor = 1;
+    app.move_cursor(-1);
+    assert_eq!(app.cursor, 1, "nothing before it");
 }

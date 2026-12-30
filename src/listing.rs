@@ -476,7 +476,8 @@ pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
 }
 
 /// Two entries anywhere, as a tree lists them: folder by folder, in each its folders first.
-fn path_cmp(a: &Entry, b: &Entry) -> std::cmp::Ordering {
+/// (`reverse`: the names only, as within one folder.)
+fn path_cmp(a: &Entry, b: &Entry, reverse: bool) -> std::cmp::Ordering {
     let (mut x, mut y) = (a.path.components().peekable(), b.path.components().peekable());
     loop {
         match (x.next(), y.next()) {
@@ -485,7 +486,8 @@ fn path_cmp(a: &Entry, b: &Entry) -> std::cmp::Ordering {
                 // (a part with more after it is a folder)
                 let dir = |more: bool, e: &Entry| more || e.is_dir;
                 let (dp, dq) = (dir(x.peek().is_some(), a), dir(y.peek().is_some(), b));
-                return dq.cmp(&dp).then_with(|| natural_cmp(&p.as_os_str().to_string_lossy(), &q.as_os_str().to_string_lossy()));
+                let names = natural_cmp(&p.as_os_str().to_string_lossy(), &q.as_os_str().to_string_lossy());
+                return dq.cmp(&dp).then(if reverse { names.reverse() } else { names });
             }
             (p, q) => return p.is_some().cmp(&q.is_some()),
         }
@@ -497,8 +499,7 @@ pub fn sort_entries(entries: &mut [Entry], sort: Sort, size_of: &dyn Fn(&Entry) 
     entries.sort_by(|a, b| {
         // rows from many folders (a collection): folder by folder, not by the bare names
         if sort.key == SortKey::Name && a.path.parent() != b.path.parent() {
-            let o = path_cmp(a, b);
-            return if sort.reverse { o.reverse() } else { o };
+            return path_cmp(a, b, sort.reverse);
         }
         let dirs = b.is_dir.cmp(&a.is_dir);
         if dirs != std::cmp::Ordering::Equal {

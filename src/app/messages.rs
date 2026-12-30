@@ -738,7 +738,7 @@ impl App {
     /// The file to read once the selection is gone from the list: this one, else the next
     /// that stays, else the one before.
     pub(super) fn read_after_selection(&self) -> Option<PathBuf> {
-        let at = |k: usize| self.view.get(k).map(|&i| &self.entries[i]).filter(|e| !e.is_dir && !self.selection.contains(&e.path));
+        let at = |k: usize| self.row(k).filter(|e| !e.is_dir && !self.selection.contains(&e.path));
         (self.cursor..self.view.len()).chain((0..self.cursor).rev()).find_map(at).map(|e| e.path.clone())
     }
 
@@ -861,7 +861,7 @@ impl App {
         if let Some(s) = self.search() {
             return s.focused().and_then(|p| Entry::from_path(&p));
         }
-        self.focused().cloned()
+        self.focused().cloned().or_else(|| self.group_entry())
     }
 
     /// Whether `e`'s preview turns pages: a PDF, a video (positions), or a file whose

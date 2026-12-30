@@ -492,10 +492,24 @@ The collection is a set of real files and folders from anywhere, gathered over t
 selection here, a search's hits there, a command's results. There is one. It lasts:
 leaving it, `Esc` and quitting keep it, until you drop it.
 
-It opens like a folder, with the filter, preview and keys of one. Its rows are sorted folder
-by folder (`S` for other orders). The title says which folder they are all below, and each
-row shows its path from there as the search does (`2024/photo-001.jpg`), with its size and
-date; there is no size bar, since the rows come from many folders. What you do to a row you do to the real
+It opens like a folder, with the filter, preview and keys of one. The title says which
+folder all its rows are below.
+
+**By folder:** a line for each folder, the files collected from it below, with their size and
+date (`▾ Jazz/Blue/  11 files`). On a folder line:
+
+- `Space` selects its files (again: none) and goes on to the next folder; `3 of 11 selected`
+  says when it's only some, also while it is collapsed;
+- `←` collapses it, `→` opens it (`Enter` or a click on the arrow: either). On a file, `←`
+  goes to its folder line. With everything selected (`Shift+A`), `←` collapses all and `→`
+  opens all;
+- `X`, `C`, `M` and `D` take its files: those collected, never the folder itself with what
+  else is in it. `D` always asks.
+
+The filter finds folders too, with all their files. Sorted another way (`S`: date, size, type)
+it is a plain list.
+
+What you do to a row you do to the real
 file: copy, rename, trash (journaled and undoable as always). `M` moves the real files out
 of their folders, and their rows out of the collection (undo brings both back). Moved any
 other way (renamed, or from a folder list), a file stays in the collection under its new
@@ -523,8 +537,7 @@ where that still exists.
   and sort (`U` undoes the copy, and the rows are the originals again).
 - **`:drop_collection`** empties it, after a question. Its file goes to the trash, so `U`
   brings it back; the files in it stay.
-- `Esc` leaves it (after clearing a filter and the selection). `←` (Backspace) does at once:
-  back to the folder you opened it from, on the row focused if it is
+- `Backspace` (or `←` on a collapsed folder) goes back to the folder you opened it from, on the row focused if it is
   there.
 - `… | lazyfile` adds the paths piped in, and starts in the collection.
 - The collection is a small text file, `collection.collection` (a header line, then one

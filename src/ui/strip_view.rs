@@ -27,7 +27,7 @@ pub(super) fn draw_strip(f: &mut Frame, area: Rect, app: &mut App) -> Rect {
     if let Some(e) = app.focused().cloned() {
         // (whether the file focused before is still in the list, beside where it was)
         let before = app.strip.focused_before();
-        let still = |k: usize| before.as_ref().is_some_and(|b| (k.saturating_sub(1)..=k + 1).any(|r| app.view.get(r).is_some_and(|&i| app.entries[i].path == *b)));
+        let still = |k: usize| before.as_ref().is_some_and(|b| (k.saturating_sub(1)..=k + 1).any(|r| app.view.get(r).and_then(|&i| app.entries.get(i)).is_some_and(|e| e.path == *b)));
         app.strip.focus(&e.path, cursor, app.view.len(), still);
     }
     let pos = app.strip.advance(&folder, cursor, now, time);
@@ -38,7 +38,11 @@ pub(super) fn draw_strip(f: &mut Frame, area: Rect, app: &mut App) -> Rect {
     let around = (area.height as u32 * font.1 as u32 / (cells.side + strip::GAP) / 2 + 2) as usize;
     let first = (pos.floor() as usize).saturating_sub(around);
     for r in first..first + 2 * around + 2 {
-        let Some(item) = app.row(r) else { break };
+        if r >= app.view.len() {
+            break;
+        }
+        // (a folder line has none)
+        let Some(item) = app.row(r) else { continue };
         let y = cells.y(app.strip.offset(r));
         let bottom = y + cells.side as i32;
         if bottom <= cells.top as i32 || y >= cells.bottom as i32 {

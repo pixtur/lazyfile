@@ -53,9 +53,12 @@ made room for two panels and a jump list.
   next one marked; what was undone is struck out. A click on the undo hint opens it to look.
 - Fixed: a step whose undo was refused (a file changed, a drive not there) was lost from the
   queue. It stays, with the reason; `Backspace` in the popup drops it.
-- The collection is sorted folder by folder instead of by the bare names, its title says which
-  folder all rows are below, and `Esc` leaves it. Rows collected inside a snapshot say so and
-  show their size and date (they were "gone", with size 0).
+- **The collection is listed by folder**: a line per folder, its files below. `Space` on it
+  selects them, `←` and `→` collapse and open it (all of them with everything selected), `X`,
+  `C`, `M` and `D` take its files. The filter finds folders too. Its title says which folder all
+  rows are below.
+- Rows collected inside a snapshot say so and show their size and date (they were "gone", with
+  size 0).
 - **`:select_missing`** (two panels) selects the files below this folder whose content is nowhere
   below the other one: the yellow dots lead to them, `:collect` puts them in the collection.
   Renamed, moved or with another date is not missing (size first, then size and date, then

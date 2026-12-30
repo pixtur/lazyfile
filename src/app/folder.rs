@@ -211,7 +211,7 @@ impl App {
     }
 
     fn anchor_at(&mut self, a: Option<(String, bool)>) {
-        self.anchor = a.and_then(|(n, on)| Some((self.view.iter().position(|&i| self.entries[i].name == n)?, on)));
+        self.anchor = a.and_then(|(n, on)| Some(((0..self.view.len()).position(|r| self.row(r).is_some_and(|e| e.name == n))?, on)));
     }
 
     /// Show what was read so far of a folder not listed before. The cursor stays on its
@@ -482,17 +482,24 @@ impl App {
         if self.archive.is_none() && self.loading.is_none() {
             self.sizes.want_listed(dirs);
         }
+        self.collection_root = if paths { crate::collection::common_folder(&self.entries) } else { None };
+        self.group_rows();
         self.refilter();
+        let ids: Vec<String> = self.view.iter().map(|&i| self.row_id(i)).collect();
         // the focused item gone (trashed, moved away): always on to the next one, whichever
         // way you were going (at the end: the one before)
-        let found = focus.as_ref().and_then(|n| self.view.iter().position(|&i| id(&self.entries[i]) == *n));
+        let found = focus.as_ref().and_then(|n| ids.iter().position(|i| i == n)).or_else(|| {
+            // (its group was collapsed: on the folder line)
+            let dir = Path::new(focus.as_ref()?).parent().filter(|d| self.collapsed.contains(*d))?;
+            (0..self.view.len()).find(|&r| self.group_at(r).is_some_and(|g| g.dir == dir))
+        });
         let old_at = focus.as_ref().and_then(|n| self.last_view.iter().position(|o| o == n));
         self.cursor = match (found, old_at) {
             (Some(r), _) => r,
             // gone: the next item that's still there, so
             // items moved away above it don't push the cursor further down
             (None, Some(k)) => {
-                let rows: HashMap<String, usize> = self.view.iter().enumerate().map(|(r, &i)| (id(&self.entries[i]), r)).collect();
+                let rows: HashMap<&str, usize> = ids.iter().enumerate().map(|(r, i)| (i.as_str(), r)).collect();
                 // (with a filter: one that matches, if any does)
                 let near = |ok: &dyn Fn(usize) -> bool| {
                     let row = |n: &String| rows.get(n.as_str()).copied().filter(|&r| ok(r));
@@ -505,20 +512,16 @@ impl App {
             (None, None) => self.cursor,
         };
         self.clamp_cursor();
-        self.last_view = self.view.iter().map(|&i| id(&self.entries[i])).collect();
-        self.collection_root = if paths { crate::collection::common_folder(&self.entries) } else { None };
-    }
-
-    pub(super) fn refilter(&mut self) {
-        self.matches = self.view.iter().map(|&i| filter::matches(&self.entries[i].name, &self.filter)).collect();
+        self.last_view = ids;
     }
 
     pub fn focused(&self) -> Option<&Entry> {
-        self.view.get(self.cursor).map(|&i| &self.entries[i])
+        self.row(self.cursor)
     }
 
+    /// The item in row `r` (None on a folder line of a grouped collection).
     pub fn row(&self, r: usize) -> Option<&Entry> {
-        self.view.get(r).map(|&i| &self.entries[i])
+        self.view.get(r).filter(|&&i| i & super::groups::GROUP == 0).map(|&i| &self.entries[i])
     }
 
     pub fn is_match(&self, r: usize) -> bool {
@@ -557,6 +560,9 @@ impl App {
     /// Right: into the focused folder, or read the focused file in a wide preview
     /// (never opens a file).
     pub fn go_right(&mut self) {
+        if self.unfold() {
+            return;
+        }
         match self.focused() {
             Some(e) if e.is_dir || is_archive(e) || crate::collection::is_collection(&e.path) => self.open_focused(),
             Some(_) => self.reading = true,
@@ -567,6 +573,9 @@ impl App {
     /// Enter: into a folder or an archive; a file opens with its app (one inside an
     /// archive unpacked to a temporary file first).
     pub fn open_focused(&mut self) {
+        if self.toggle_fold() {
+            return;
+        }
         let Some(e) = self.focused().cloned() else { return };
         if e.is_dir || is_archive(&e) || crate::collection::is_collection(&e.path) {
             self.load_dir(&e.path, None);
@@ -643,6 +652,7 @@ impl App {
         if self.filter.is_empty() || self.match_count() == 0 {
             let was = self.cursor as isize;
             self.cursor = (was + delta).clamp(0, n - 1) as usize;
+            self.pass_groups(was as usize, delta < 0);
             self.going_up = delta < 0;
             return;
         }
@@ -660,7 +670,9 @@ impl App {
                 left -= 1;
             }
         }
+        let was = self.cursor;
         self.cursor = last_match as usize;
+        self.pass_groups(was, delta < 0);
         self.going_up = delta < 0;
     }
 
@@ -668,7 +680,8 @@ impl App {
         let rows: Vec<usize> = (0..self.view.len()).filter(|&r| self.filter.is_empty() || self.is_match(r)).collect();
         if let Some(&r) = if end { rows.last() } else { rows.first() } {
             self.going_up = end;
-            self.cursor = r;
+            let was = std::mem::replace(&mut self.cursor, r);
+            self.pass_groups(was, end);
         }
     }
 }

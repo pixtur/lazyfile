@@ -403,7 +403,11 @@ impl App {
                     }
                     let double = self.last_click.is_some_and(|(t, row)| row == r && t.elapsed() < Duration::from_millis(400));
                     self.cursor = r;
-                    if double {
+                    // (a folder line: its arrow opens and collapses at once)
+                    if self.group_at(r).is_some() && x < self.hits.list.x + 3 {
+                        self.last_click = None;
+                        self.toggle_fold();
+                    } else if double {
                         self.last_click = None;
                         self.open_focused();
                     } else {

@@ -1145,7 +1145,7 @@ impl App {
             KeyCode::Up | KeyCode::Down | KeyCode::PageUp | KeyCode::PageDown | KeyCode::Home | KeyCode::End if shift && !ctrl && !alt => {
                 // started on an unselected row: selects; on a selected one: unselects
                 let start = self.cursor;
-                let selected = self.row(start).is_some_and(|e| self.selection.contains(&e.path));
+                let selected = self.row_selected(start);
                 let (a, on) = *self.anchor.get_or_insert((start, !selected));
                 match k.code {
                     KeyCode::Up => self.move_cursor(-1),
@@ -1166,7 +1166,11 @@ impl App {
             KeyCode::PageDown => self.move_cursor(page),
             KeyCode::Home => self.cursor_to_end(false),
             KeyCode::End => self.cursor_to_end(true),
-            KeyCode::Left => self.go_up(),
+            KeyCode::Left => {
+                if !self.fold() {
+                    self.go_up();
+                }
+            }
             KeyCode::Right => self.go_right(),
             KeyCode::Enter => self.open_focused(),
             KeyCode::Backspace => {
@@ -1188,19 +1192,17 @@ impl App {
                 } else if self.cmd_shown {
                     // a running command goes on; its end shows as a message
                     self.cmd_shown = false;
-                } else if self.collection.is_some() {
-                    // out of the collection, as ← (what it holds stays)
-                    match self.collection_from.clone().filter(|p| *p != self.cwd && super::listable(p)).or_else(dirs::home_dir) {
-                        Some(p) if self.collection_from.as_ref() != Some(&p) => self.go_to(&p),
-                        _ => self.go_up(),
-                    }
                 } else if self.panel.is_some() {
                     self.close_panel();
                 }
             }
             KeyCode::Char(' ') | KeyCode::Insert if !ctrl => {
                 self.toggle_select(self.cursor);
-                self.move_cursor(1);
+                if self.group_at(self.cursor).is_some() {
+                    self.focus_next_group();
+                } else {
+                    self.move_cursor(1);
+                }
             }
             KeyCode::Delete if shift => self.trash_targets(true),
             KeyCode::Delete => self.trash_targets(false),
