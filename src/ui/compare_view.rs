@@ -84,13 +84,82 @@ struct DiffBody {
     total: u64,
 }
 
+/// How the differences are shown.
+struct DiffLook {
+    colors: [Color; 2],
+    wrap: bool,
+    /// The two sides next to each other (text, where there's room).
+    beside: bool,
+    /// Scrolled to this place in the file, whatever row that is.
+    keep: Option<u64>,
+}
+
+/// The differences of two texts side by side: a changed line beside its new version, what
+/// only one side has beside nothing. Wrapped here already (a row is as high as its longer
+/// side).
+fn beside_body(d: &crate::compare::Diff, lines: &[crate::compare::DLine], width: usize, wrap: bool, colors: [Color; 2]) -> DiffBody {
+    use crate::compare::DLine;
+    let cell = (width - 1) / 2;
+    // each side as in the stacked view, only half as wide
+    let body = diff_body(d, cell, wrap, colors);
+    let mut out = DiffBody { lines: Vec::new(), at: Vec::new(), total: body.total };
+    let mut all: Vec<Option<Line<'static>>> = body.lines.into_iter().map(Some).collect();
+    let rows = |l: Option<Line<'static>>| match l {
+        Some(l) if wrap => wrap_change(l, cell),
+        Some(l) => vec![l],
+        None => Vec::new(),
+    };
+    // (the ground of a line goes with its spans: the row holds two)
+    let spans = |l: Line<'static>| -> Vec<Span<'static>> { l.spans.into_iter().map(|s| Span::styled(s.content, l.style.patch(s.style))).collect() };
+    let mut push = |left: Option<Line<'static>>, right: Option<Line<'static>>, at: (u64, bool)| {
+        let (mut left, mut right) = (rows(left).into_iter(), rows(right).into_iter());
+        loop {
+            let (l, r) = (left.next(), right.next());
+            if l.is_none() && r.is_none() {
+                break;
+            }
+            let mut row = l.map(spans).unwrap_or_default();
+            let used: usize = row.iter().map(|s| s.width()).sum();
+            row.push(Span::raw(" ".repeat(cell.saturating_sub(used))));
+            row.push(Span::styled("│", fg(SURFACE1)));
+            row.extend(r.map(spans).unwrap_or_default());
+            out.lines.push(Line::from(row));
+            out.at.push(at);
+        }
+    };
+    let mut i = 0;
+    while i < lines.len() {
+        if matches!(lines[i], DLine::Same(_) | DLine::Skipped(_)) {
+            let l = all[i].take();
+            push(l.clone(), l, body.at[i]);
+            i += 1;
+            continue;
+        }
+        let end = i + lines[i..].iter().take_while(|l| matches!(l, DLine::Left(_) | DLine::Right(_))).count();
+        let of = |left: bool| (i..end).filter(move |&k| matches!(lines[k], DLine::Left(_)) == left).collect::<Vec<_>>();
+        let (ls, rs) = (of(true), of(false));
+        for k in 0..ls.len().max(rs.len()) {
+            let (l, r) = (ls.get(k), rs.get(k));
+            let at = body.at[*l.or(r).unwrap_or(&i)];
+            push(l.and_then(|&l| all[l].take()), r.and_then(|&r| all[r].take()), at);
+        }
+        i = end;
+    }
+    out
+}
+
 /// The differences below what stays in view: the strip of where the changes are, the part
 /// shown lit in it, then the changes, scrolled. Returns how far they are scrolled (kept
 /// within bounds), how many there are and how many fit.
-fn draw_diff(f: &mut Frame, area: Rect, d: &crate::compare::Diff, colors: [Color; 2], wrap: bool, scroll: usize, strip: &mut Option<crate::app::DiffStrip>) -> (usize, usize, usize) {
+fn draw_diff(f: &mut Frame, area: Rect, d: &crate::compare::Diff, look: DiffLook, scroll: usize, strip: &mut Option<crate::app::DiffStrip>) -> (usize, usize, usize) {
     use crate::compare::Diff;
     let width = area.width as usize;
-    let body = diff_body(d, width, wrap, colors);
+    let DiffLook { colors, wrap, beside, keep } = look;
+    let (body, wrap) = match d {
+        Diff::Text { lines, .. } if beside && width >= 40 => (beside_body(d, lines, width, wrap, colors), false),
+        _ => (diff_body(d, width, wrap, colors), wrap),
+    };
+    let scroll = keep.and_then(|k| body.at.iter().position(|a| a.0 >= k)).unwrap_or(scroll);
     let (n, mut area) = (body.lines.len(), area);
     let spots = if let Diff::Text { spots, .. } | Diff::Binary { spots, .. } = d { Some(spots) } else { None };
     let strip_at = Rect { height: 3.min(area.height), ..area };
@@ -409,7 +478,7 @@ pub(super) fn state_color(s: crate::compare::State) -> Color {
 /// `:compare` on two files: which they are, then what differs, over the whole width.
 fn draw_two_files(f: &mut Frame, area: Rect, app: &mut App) {
     use crate::compare::State;
-    let wrap = app.wrap;
+    let (wrap, beside) = (app.wrap, app.beside);
     let Mode::Compare(c) = &mut app.mode else { return };
     let dim = fg(OVERLAY0);
     let block = panel_block(LAVENDER).title(Line::from(vec![Span::raw(" "), Span::styled("Compare", fg(LAVENDER).bold()), Span::raw(" ")]));
@@ -474,7 +543,8 @@ fn draw_two_files(f: &mut Frame, area: Rect, app: &mut App) {
     app.hits.preview = area;
     if let Some(d) = diff {
         let at = Rect { y: inner.y + h, height: inner.height - h, ..inner };
-        let (offset, total, fits) = draw_diff(f, at, d, colors, wrap, c.diff_scroll, &mut app.hits.diff_strip);
+        let look = DiffLook { colors, wrap, beside, keep: c.diff_keep.take() };
+        let (offset, total, fits) = draw_diff(f, at, d, look, c.diff_scroll, &mut app.hits.diff_strip);
         c.diff_scroll = offset;
         let below = 3.min(at.height);
         scrollbar(f, Rect { y: at.y + below, height: at.height - below, ..area }, total, fits, offset, LAVENDER);
@@ -490,7 +560,7 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
     }
     let dates_c = lit_style(app, Lit::CompareDates, SUBTEXT);
     let shown_c = lit_style(app, Lit::CompareShown, SUBTEXT);
-    let (magnitude_sizes, underline, wrap) = (app.cfg.magnitude_sizes(), app.cfg.size_underline, app.wrap);
+    let (magnitude_sizes, underline, wrap, beside) = (app.cfg.magnitude_sizes(), app.cfg.size_underline, app.wrap, app.beside);
     let Mode::Compare(c) = &mut app.mode else { return };
     // the focused pair on the right: narrow, or (→, reading its differences) wide
     let facts_w = if c.reading { area.width * 60 / 100 } else if area.width >= 110 { (area.width as u32 * 30 / 100 * 7 / 10 + 6) as u16 } else { 0 };
@@ -980,7 +1050,8 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
                     let taken = draw_diff_head(f, at, name, counts, verdict);
                     if let Some(d) = d {
                         let below = Rect { y: at.y + taken, height: at.height - taken, ..at };
-                        c.diff_scroll = draw_diff(f, below, d, side_colors(newer), wrap, c.diff_scroll, &mut app.hits.diff_strip).0;
+                        let look = DiffLook { colors: side_colors(newer), wrap, beside, keep: c.diff_keep.take() };
+                        c.diff_scroll = draw_diff(f, below, d, look, c.diff_scroll, &mut app.hits.diff_strip).0;
                     }
                     return;
                 }

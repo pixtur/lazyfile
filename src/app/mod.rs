@@ -339,6 +339,8 @@ pub struct CompareView {
     /// `→`: the differences wide, scrolled this far.
     pub reading: bool,
     pub diff_scroll: usize,
+    /// The layout changed: the place in the file to scroll to again (on the strip's scale).
+    pub diff_keep: Option<u64>,
 }
 
 impl CompareView {
@@ -1287,6 +1289,8 @@ pub struct App {
     pub(crate) ejecting: HashMap<PathBuf, bool>,
     /// Long lines wrap in the preview and in quick edit (Alt+Z, for this session).
     pub wrap: bool,
+    /// The differences of two texts side by side, not one above the other (`s` there).
+    pub beside: bool,
     preview_tx: Sender<crate::preview::Job>,
     /// What was last asked of the preview worker (path, mtime, pixel size).
     pub(crate) preview_asked: Option<PreviewKey>,
@@ -1527,6 +1531,7 @@ impl App {
             drives_seen: false,
             ejecting: HashMap::new(),
             wrap: cfg.wrap,
+            beside: false,
             preview_tx: {
                 let ptx = tx.clone();
                 crate::preview::spawn(move |p: Arc<crate::preview::Preview>| {
@@ -1619,6 +1624,9 @@ impl App {
         if let Some(v) = s.wrap {
             self.wrap = v;
         }
+        if let Some(v) = s.beside {
+            self.beside = v;
+        }
         self.search_hidden_open = s.search_hidden_open;
         self.last_panel = s.last_panel;
         if let Some(l) = s.last_active_left {
@@ -1681,6 +1689,7 @@ impl App {
             show_hidden: Some(self.show_hidden),
             sort: Some(self.sort),
             wrap: Some(self.wrap),
+            beside: Some(self.beside),
             history: history.split_off(skip),
             search_hidden_open: self.search_hidden_open,
             panel: self.panel.as_ref().map(|p| crate::session::PanelState { dir: p.dir.clone(), filter: p.filter.clone(), back: p.back.clone(), forward: p.forward.clone(), active_left: self.active_left }),

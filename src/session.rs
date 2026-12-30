@@ -14,6 +14,8 @@ pub struct Session {
     pub sort: Option<Sort>,
     /// Long lines wrap in the preview.
     pub wrap: Option<bool>,
+    /// The differences of two files side by side.
+    pub beside: Option<bool>,
     /// The folders visited, oldest first (the last one is where lazyfile was left).
     pub history: Vec<PathBuf>,
     /// The search's list of what's hidden was open.

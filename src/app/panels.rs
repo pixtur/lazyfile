@@ -245,6 +245,7 @@ impl App {
             syncing: false,
             reading: files,
             diff_scroll: 0,
+            diff_keep: None,
         }));
         self.run_compare();
     }
@@ -331,6 +332,13 @@ impl App {
         self.ask_preview();
     }
 
+    /// The rows of the differences are about to change: the same place stays on top.
+    fn keep_diff_place(&mut self) {
+        if let (Mode::Compare(c), Some(s)) = (&mut self.mode, &self.hits.diff_strip) {
+            c.diff_keep = s.at.get(c.diff_scroll).map(|a| a.0);
+        }
+    }
+
     pub(super) fn compare_key(&mut self, k: KeyEvent) {
         // the sync asked about: y or Enter runs it, any other key doesn't
         if let Mode::Compare(c) = &mut self.mode
@@ -352,8 +360,23 @@ impl App {
         }
         // long lines of the differences wrap or not (Alt+Z, as in the preview; w too)
         if (k.code == KeyCode::Char('z') && k.modifiers.contains(KeyModifiers::ALT)) || (k.code == KeyCode::Char('w') && k.modifiers.is_empty()) {
+            // (side by side, wrapping changes how many rows there are)
+            if self.beside {
+                self.keep_diff_place();
+            }
             self.wrap = !self.wrap;
             self.light(Lit::Wrap);
+            return;
+        }
+        // reading the differences: side by side, or one above the other
+        if k.code == KeyCode::Char('s') && k.modifiers.is_empty() && matches!(&self.mode, Mode::Compare(c) if c.reading) {
+            if let Mode::Compare(c) = &self.mode
+                && c.focused().and_then(|r| c.diffs.get(&r.rel)).is_some_and(|d| matches!(d, crate::compare::Diff::Binary { .. }))
+            {
+                return self.info("Bytes stay one above the other: side by side is for text");
+            }
+            self.keep_diff_place();
+            self.beside = !self.beside;
             return;
         }
         // quitting works here as in the list (q alone goes back)

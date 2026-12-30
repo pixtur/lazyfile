@@ -9599,3 +9599,55 @@ fn long_changed_lines_wrap_under_their_text() {
     let rows = draw(&mut app);
     assert!(rows.iter().position(|l| l.contains("▎ changed two")) == rows.iter().position(|l| l.contains("▎ changed one")).map(|i| i + 1));
 }
+
+#[test]
+fn differences_side_by_side() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let text = |mark: &str, more: &str| (0..300).map(|i| if i % 100 == 50 { format!("line {i} {mark}\n{more}") } else { format!("line {i}\n") }).collect::<String>();
+    std::fs::write(r.join("a-v1.md"), text("before", "")).unwrap();
+    std::fs::write(r.join("a-v2.md"), text("after", &format!("added {}end\n", "word ".repeat(20)))).unwrap();
+    app.selection.extend([r.join("a-v1.md"), r.join("a-v2.md")]);
+    app.start_compare();
+    let t = Instant::now();
+    while !matches!(&app.mode, Mode::Compare(c) if !c.diffs.is_empty()) {
+        assert!(t.elapsed() < Duration::from_secs(5));
+        if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+            app.on_msg(m);
+        }
+    }
+    app.wrap = true;
+    let draw = |app: &mut App, w: u16| -> Vec<String> {
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, 20)).unwrap();
+        term.draw(|f| crate::ui::draw(f, app)).unwrap();
+        term.backend().buffer().content().chunks(w as usize).map(|l| l.iter().map(|c| c.symbol()).collect()).collect()
+    };
+    // stacked: a row each; scrolled to the change in the middle
+    draw(&mut app, 100);
+    let strip = app.hits.diff_strip.clone().unwrap();
+    let Mode::Compare(c) = &mut app.mode else { panic!() };
+    c.diff_scroll = strip.line_at(strip.area.x + strip.area.width / 2);
+    let rows = draw(&mut app, 100);
+    assert!(rows.iter().any(|l| l.contains("line 150 before") && !l.contains("after")), "{rows:#?}");
+    // s: beside each other, the same place still in view
+    app.on_key(ch('s'));
+    let rows = draw(&mut app, 100);
+    let y = rows.iter().position(|l| l.contains("line 150 before")).unwrap_or_else(|| panic!("{rows:#?}"));
+    let half = |l: &str| l.chars().position(|c| c == '│').map(|_| { let v: Vec<char> = l.chars().collect(); let m = v.iter().enumerate().skip(10).find(|(_, c)| **c == '│').unwrap().0; (v[..m].iter().collect::<String>(), v[m..].iter().collect::<String>()) }).unwrap();
+    let (l, rt) = half(&rows[y]);
+    assert!(l.contains("line 150 before") && rt.contains("line 150 after"), "{l} / {rt}");
+    // what only the right one has: nothing beside it, wrapped in its half
+    let ((l1, r1), (l2, r2)) = (half(&rows[y + 1]), half(&rows[y + 2]));
+    assert!(r1.contains("added word") && r2.contains("word") && l1.trim_matches(['│', ' ']).is_empty() && l2.trim_matches(['│', ' ']).is_empty(), "{rows:#?}");
+    // not wrapped: one row, still there
+    app.on_key(ch('w'));
+    let rows = draw(&mut app, 100);
+    let y = rows.iter().position(|l| l.contains("line 150 before")).unwrap();
+    assert!(rows[y + 1].contains("added word") && rows[y + 2].contains("line 151"), "{rows:#?}");
+    // narrow: stacked, no crash; again: stacked
+    for w in [50, 43, 30, 8] {
+        draw(&mut app, w);
+    }
+    app.on_key(ch('s'));
+    assert!(!app.beside && draw(&mut app, 100).iter().any(|l| l.contains("line 150 before") && !l.contains("after")));
+}

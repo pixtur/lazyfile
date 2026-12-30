@@ -76,6 +76,9 @@ rate so far, and choosing and syncing wait until it's done.
   the left side above, the right one below it, lined up as if the files were side by side.
   When the differences need scrolling, the part in view is lit. The strip stays while you
   scroll; click or drag on it to go there.
+- **`s`** while reading puts the two sides next to each other, each changed line beside its new
+  version; again: one above the other. lazyfile remembers it. Hex dumps, and panes less than 40
+  columns wide, stay stacked.
 - **Colors** in the differences: green is new, blue is old, and
   the words that were replaced are struck through. When neither side is newer: yellow
   left, purple right. (In the list, the colors are the direction: green to the right, blue to
@@ -84,7 +87,7 @@ rate so far, and choosing and syncing wait until it's done.
 | Key | |
 |---|---|
 | `↑` `↓`, wheel | move through the pairs |
-| `→` | read the differences (`↑↓` the next pair, `Shift+↑↓` scroll, `Space` `<` `>` choose as in the list, `←` back) |
+| `→` | read the differences (`↑↓` the next pair, `Shift+↑↓` scroll, `s` side by side, `Space` `<` `>` choose as in the list, `←` back) |
 | `f` | list: changed and new, all, only changed, moved (kept; an empty list says what the others hold: `No changed files. f switches the view: 2 new · 15 moved`) |
 | `b` | by content, or by size and date |
 | `]` `[` | only the rows going to the right, or to the left (again: both); said in the bottom rule (`only ▶`) |
@@ -125,7 +128,7 @@ line with the changed words marked, other files as a hex dump of the differing b
 lines of the newer file are green, those of the older one blue. It says so when
 the contents are the same, or only the line breaks differ.
 
-`↑↓` `PgUp` `PgDn` `Home` `End` scroll, `w` wraps long lines, `Ctrl+X` swaps the two, `F5` reads
+`↑↓` `PgUp` `PgDn` `Home` `End` scroll, `s` puts the two side by side (again: one above the other), `w` wraps long lines, `Ctrl+X` swaps the two, `F5` reads
 them again, `Esc` goes back.
 
 With two panels, one file selected on each side works the same. Two selected on the same side
