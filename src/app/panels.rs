@@ -624,6 +624,16 @@ impl App {
         p.due = None;
         p.read = Some(PanelRead::start(&dir, tx, self.pause.clone()));
         self.finish_panel(wait);
+        // slow: as the drive's index remembers it, until it is read
+        let sort = self.sort;
+        if let Some(p) = self.panel.as_mut()
+            && p.reading()
+            && p.entries.is_empty()
+            && let Some(mut rows) = self.sizes.index_listing(&p.dir)
+        {
+            listing::sort_entries(&mut rows, sort, &|_: &Entry| None);
+            p.entries = rows;
+        }
     }
 
     /// The other list's folder was read (waits for it up to `wait`): show it.

@@ -1042,7 +1042,7 @@ impl App {
             return;
         };
         let key = (self.cwd.clone(), p.dir.clone(), self.entries.len(), p.entries.len());
-        if self.across_asked.as_ref() == Some(&key) || self.archive.is_some() || self.collection.is_some() || crate::sizes::is_remote(&p.dir) {
+        if self.partly_listed() || p.reading() || self.across_asked.as_ref() == Some(&key) || self.archive.is_some() || self.collection.is_some() || crate::sizes::is_remote(&p.dir) {
             return;
         }
         let Some(d) = &self.dupes else { return };

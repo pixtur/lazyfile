@@ -376,6 +376,14 @@ impl Sizes {
         });
     }
 
+    /// What was in `dir` when the drive's index last saw it (None: not in an index).
+    pub fn index_listing(&self, dir: &Path) -> Option<Vec<crate::listing::Entry>> {
+        let (m, _) = &*self.state;
+        let st = m.lock().unwrap();
+        let ix = st.indexes.iter().find(|i| dir.starts_with(&i.root))?;
+        ix.listing(ix.rel(dir)?, dir)
+    }
+
     /// What the drive's index knows below `root`, as search items (empty: no index).
     pub fn index_items(&self, root: &Path, hidden: bool, max: usize) -> Vec<crate::search::Item> {
         let (m, _) = &*self.state;

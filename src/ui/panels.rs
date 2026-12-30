@@ -126,6 +126,10 @@ pub(super) fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
                 row = lead(w - icon_w - 9 - 2 - 16);
                 row.extend(right);
             }
+            // (only remembered: not read from the disk yet)
+            if p.reading() {
+                fade_spans(&mut row, bg, 0.5);
+            }
             Line::from(row).style(Style::default().bg(bg))
         })
         .collect();

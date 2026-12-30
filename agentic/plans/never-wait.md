@@ -31,12 +31,14 @@
 - [x] The check for files inside folders leaves the UI thread; the question appears at once.
 
 ## Stage 3: show the index version
-- [ ] If reading takes over 0.2 s, show the indexed rows dimmed: `from the index, checking… 812/1866`.
-- [ ] A row turns normal once its name is found. Size and date follow.
-- [ ] Rows not found disappear only after a complete read without errors. The cursor moves to the next row.
+- [x] If reading takes over 0.2 s, show the indexed rows dimmed: `from the index, checking… 812/1866`.
+- [x] A row turns normal once its name is found. Size and date follow.
+- [x] Rows not found disappear only after a complete read. The cursor moves to the next row.
+- [x] If the folder can't be read, its rows go and the error shows: guesses must not look like its content.
+- [ ] Look at it on a real slow drive.
 
 ## Stage 4: enter guessed folders
-- [ ] Enter opens the indexed contents. If the folder is gone: back to the parent, row removed, `"2009" is no longer there`.
+- [x] Enter opens the indexed contents. If the folder is gone: back to the parent, row removed, `"2009" is no longer there`.
 
 ## Stage 5: a trash that stays fast on exFAT (built)
 - Measured: trashing one file took under 5 ms with a nearly empty trash; in one job it went from 20 ms to over 100 ms per file as the trash grew from some 1,000 to 5,000 items. Looking up a name there is still quick (0.5 ms), so it is adding entries that gets slow; not proven in isolation yet.
@@ -49,7 +51,7 @@
 - [ ] Look at the speed on a real USB drive.
 
 ## File safety
-- A dimmed row is checked on disk before any operation is journaled.
+- Every item is checked on disk before an operation is journaled (trashing skips those gone, the others do nothing at all).
 - While rows are hidden but not gone yet, undo is refused: it would take back the operation before.
 - Hiding a row is only display: the journal is still written before each delete, and links are removed, never followed.
 - "Select all" covers the rows listed so far, and the question says the list is incomplete.

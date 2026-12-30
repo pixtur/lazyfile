@@ -179,6 +179,14 @@ impl Index {
         self.dirs.contains_key(Path::new(""))
     }
 
+    /// What was in the folder at `rel` (its path now: `dir`), None if it isn't in the index.
+    pub fn listing(&self, rel: &Path, dir: &Path) -> Option<Vec<crate::listing::Entry>> {
+        use crate::listing::Entry;
+        let d = self.dirs.get(rel)?;
+        let folders = d.subdirs.iter().map(|s| Entry::remembered(dir, s, true, 0, self.dirs.get(&rel.join(s)).map_or(0, |d| d.mtime)));
+        Some(folders.chain(d.files.iter().map(|f| Entry::remembered(dir, &f.name, false, f.size, f.mtime))).collect())
+    }
+
     /// The folder at `rel` is in it, as it was at `mtime`.
     pub fn has(&self, rel: &Path, mtime: i64) -> bool {
         self.dirs.get(rel).is_some_and(|d| d.mtime == mtime)

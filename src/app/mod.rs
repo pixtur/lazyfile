@@ -1038,6 +1038,12 @@ pub struct App {
     /// The search's list of what's hidden was opened (stays so for the next searches).
     search_hidden_open: bool,
     reload_due: Option<Instant>,
+    /// Rows shown before they were found on the disk (from the drive's index, or from
+    /// before the reading began again): drawn dimmed until they are.
+    pub(crate) unchecked: HashSet<PathBuf>,
+    /// The folder last entered from its row, and the row next to it: the cursor goes there
+    /// if the folder turns out to be gone.
+    entered: Option<(PathBuf, Option<String>)>,
     /// When the last reading of the shown folder began: what changed before is in it.
     read_began: Option<Instant>,
     /// When the last one ended, and how long it took.
@@ -1296,6 +1302,8 @@ impl App {
             folders_checked: None,
             search_hidden_open: false,
             reload_due: None,
+            unchecked: HashSet::new(),
+            entered: None,
             read_began: None,
             last_read: None,
             git: None,

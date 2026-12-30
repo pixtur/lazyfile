@@ -254,6 +254,16 @@ impl Request {
         }
     }
 
+    /// The items that must be there for it (trashing skips those that aren't).
+    fn sources(&self) -> Vec<&PathBuf> {
+        match self {
+            Request::Copy { sources, .. } | Request::Move { sources, .. } | Request::Group { sources, .. } => sources.iter().collect(),
+            Request::Delete { paths, .. } | Request::Chmod { paths, .. } => paths.iter().collect(),
+            Request::Rename { pairs } => pairs.iter().map(|(a, _)| a).collect(),
+            _ => vec![],
+        }
+    }
+
     pub fn label(&self) -> String {
         let n = |v: usize| if v == 1 { "1 item".to_string() } else { format!("{v} items") };
         match self {
@@ -492,6 +502,14 @@ pub struct Ctx<'a> {
 pub fn run(req: Request, ctx: &mut Ctx) -> (Batch, Option<String>) {
     let label = req.label();
     let mut batch = Batch::new(label.clone());
+    // the lists may show what isn't there any more (from a drive's index): found out before
+    // anything is journaled or done
+    batch.missing = req.sources().into_iter().filter(|p| !in_archive(p) && is_gone(p)).cloned().collect();
+    match batch.missing.as_slice() {
+        [] => {}
+        [one] => return (batch.clone(), Some(format!("{} is no longer there: nothing was done", one.display()))),
+        all => return (batch.clone(), Some(format!("{} items are no longer there: nothing was done", all.len()))),
+    }
     ctx.trash.start();
     ctx.journal.write("start", &label, &serde_json::Value::Null);
     SKIPPED.with(|n| n.set(0));

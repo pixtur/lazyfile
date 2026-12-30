@@ -593,6 +593,11 @@ list them in the config:
 index = ["Backup*"]             # drive names; or mount points: "/run/media/*/Backup"
 ```
 
+A slow folder on an indexed drive shows at once, as the index remembers it: its rows are
+dimmed until they are found on the drive (`from the index, checking… 812/1866`), and what
+is gone leaves the list at the end. You can go on into the folders meanwhile; one that is
+gone leads back, and says so. Nothing is done to an item that isn't there any more.
+
 `:index_drive` also counts the whole drive in the background, after the folders you
 look at (moving around pauses it; it goes on from where it got), so the index is
 complete. A folder goes into the index once everything below it is counted, so quitting

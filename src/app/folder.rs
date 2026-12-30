@@ -44,6 +44,10 @@ impl App {
         }
         let changed = dir != self.cwd;
         if changed {
+            self.entered = (dir.parent() == Some(self.cwd.as_path()) && self.focused().is_some_and(|e| e.path == dir)).then(|| {
+                let next = self.row(self.cursor + 1).or_else(|| self.row(self.cursor.checked_sub(1)?));
+                (dir.to_path_buf(), next.map(|e| e.name.clone()))
+            });
             self.reading = false;
             // history: where we were (not on the first listing, nor when stepping in
             // it); passing through on the way (←→ steps, quick) is left out
@@ -95,6 +99,10 @@ impl App {
         let placed = if changed { None } else { self.focused().map(|e| e.name.clone()) };
         self.loading = Some(Loading::start(dir, focus, first, placed, self.tx.clone(), self.pause.clone()));
         self.take_parts(self.list_wait);
+        if self.cwd != dir {
+            // (it is gone: that led elsewhere)
+            return;
+        }
         if self.loading.is_some() && changed {
             // not the old folder's items under the new folder's name
             self.entries.clear();
@@ -104,6 +112,13 @@ impl App {
             self.listed = None;
             self.error = None;
             self.last_read = None;
+        }
+        if self.loading.is_some() && first {
+            // (begun again: what is shown is to be found again)
+            self.unchecked = self.entries.iter().map(|e| e.path.clone()).collect();
+            if self.entries.is_empty() && self.archive.is_none() && self.collection.is_none() {
+                self.show_remembered();
+            }
         }
         if let Some((link, _)) = &followed {
             self.info(format!("{} is a link Windows doesn't list: this is where it leads", link.file_name().unwrap_or_default().to_string_lossy()));
@@ -138,6 +153,14 @@ impl App {
         };
         let moved = self.moved_since();
         let Some(mut l) = self.loading.take() else { return };
+        self.unchecked.clear();
+        // entered from a row that was out of date: back, and said
+        if r.as_ref().is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+            && let Some((_, next)) = self.entered.take_if(|(d, _)| *d == l.dir)
+            && let Some((up, child)) = super::panels::nearest_existing(&l.dir)
+        {
+            return self.back_from_gone(&l.dir.clone(), &up, next.filter(|_| l.dir.parent() == Some(up.as_path())).or(child));
+        }
         self.last_read = Some((Instant::now(), l.began.elapsed()));
         let focus = if moved.is_some() { moved } else { l.focus.take() };
         let anchor = self.anchor_name();
@@ -180,13 +203,45 @@ impl App {
     fn show_part(&mut self) {
         let here = self.moved_since();
         let Some(l) = self.loading.as_ref().filter(|l| l.first) else { return };
-        // (read again from the start: the old rows stay until there are as many)
-        if l.got.len() < self.entries.len() {
-            return;
-        }
-        let (moved, anchor) = (here.is_some(), self.anchor_name());
-        let focus = here.or_else(|| l.focus.clone().filter(|f| l.got.iter().any(|e| e.name == *f)));
-        self.entries = l.got.clone();
+        let anchor = self.anchor_name();
+        // those read, and the rows not found yet: whether they are still there is known at
+        // the end
+        let read: HashSet<&str> = l.got.iter().map(|e| e.name.as_str()).collect();
+        let mut entries = l.got.clone();
+        entries.extend(self.entries.iter().filter(|e| !read.contains(e.name.as_str())).cloned());
+        self.unchecked.retain(|p| p.file_name().is_some_and(|n| !read.contains(&*n.to_string_lossy())));
+        self.show_rows(entries, here, anchor);
+    }
+
+    /// The folder as the drive's index remembers it, until it is read.
+    pub(super) fn show_remembered(&mut self) {
+        let Some(rows) = self.sizes.index_listing(&self.cwd).filter(|r| !r.is_empty()) else { return };
+        self.unchecked = rows.iter().map(|e| e.path.clone()).collect();
+        self.show_rows(rows, None, None);
+    }
+
+    /// The rows are drawn as not certain: not for a moment only, that would flicker.
+    pub fn dims_unchecked(&self) -> bool {
+        !self.unchecked.is_empty() && self.loading.as_ref().is_some_and(|l| l.began.elapsed() > Duration::from_millis(200))
+    }
+
+    /// The folder `dir`, just entered, isn't there any more: `up` again, its row gone.
+    fn back_from_gone(&mut self, dir: &Path, up: &Path, focus: Option<String>) {
+        self.sizes.forget(&[dir.to_path_buf()]);
+        self.load_dir(up, focus.as_deref());
+        self.back.retain(|p| p != dir && p != up);
+        self.entries.retain(|e| e.path != dir);
+        self.view.clear();
+        self.rebuild(focus.as_deref());
+        self.info(format!("\"{}\" is no longer there", dir.file_name().unwrap_or_default().to_string_lossy()));
+    }
+
+    /// Show these rows while the folder is read; `here`: the item the cursor was moved to.
+    fn show_rows(&mut self, entries: Vec<Entry>, here: Option<String>, anchor: Option<(String, bool)>) {
+        let wanted = self.loading.as_ref().and_then(|l| l.focus.clone());
+        let moved = here.is_some();
+        let focus = here.or_else(|| wanted.filter(|f| entries.iter().any(|e| e.name == *f)));
+        self.entries = entries;
         self.view.clear();
         self.last_view.clear();
         if focus.is_none() {

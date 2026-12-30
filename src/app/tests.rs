@@ -8002,3 +8002,119 @@ fn a_question_does_not_wait_for_a_slow_drive() {
     assert_eq!(app.folders_with_files(&[r.join("alpha.txt"), r.join("beta.rs")]), 0);
     assert_eq!(app.files_in(&[r.join("alpha.txt"), r.join("beta.rs")]), 2);
 }
+
+/// `slow/` as an index remembers it (with gone.txt and gone/, without h.txt), attached.
+/// The size scanner waits while the hold lives: it would bring the index up to date.
+fn remembered(app: &mut App, r: &Path) -> (PathBuf, crate::pause::Hold) {
+    let hold = app.pause.hold_folders(std::iter::once(r));
+    let dir = r.join("slow");
+    std::fs::create_dir_all(&dir).unwrap();
+    for n in ["b.txt", "d.txt", "f.txt", "h.txt"] {
+        std::fs::write(dir.join(n), "x").unwrap();
+    }
+    let side = r.with_file_name("side");
+    std::fs::create_dir_all(&side).unwrap();
+    let file = side.join("drive.gz");
+    let mut ix = crate::index::Index::load(r, &file);
+    let rec = |n: &str| crate::index::FileRec { name: n.into(), size: 5, mtime: 1_700_000_000_000 };
+    ix.update(Path::new("slow/gone"), crate::index::Dir { mtime: 1, files: vec![rec("inside.txt")], subdirs: vec![] });
+    ix.update(Path::new("slow"), crate::index::Dir { mtime: 1, files: vec![rec("b.txt"), rec("d.txt"), rec("f.txt"), rec("gone.txt")], subdirs: vec!["gone".into()] });
+    ix.save().unwrap();
+    app.sizes.attach_index(r.to_path_buf(), file);
+    let t = Instant::now();
+    while app.sizes.index_listing(&dir).is_none() {
+        assert!(t.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    (dir, hold)
+}
+
+/// Enter `dir` with a reader fed by hand, as [`remembered`] shows it.
+fn enter_remembered(app: &mut App, dir: &Path) -> std::sync::mpsc::Sender<folder::Part> {
+    app.list_wait = Duration::ZERO;
+    app.go_to(dir);
+    let (tx, rx) = std::sync::mpsc::channel();
+    // (the real reader may have been quick)
+    app.listed = None;
+    app.entries.clear();
+    app.view.clear();
+    app.last_view.clear();
+    app.loading = Some(Loading { dir: dir.to_path_buf(), focus: None, rx, stop: Default::default(), began: Instant::now() - Duration::from_secs(1), first: true, got: Vec::new(), placed: None });
+    app.show_remembered();
+    tx
+}
+
+#[test]
+fn a_slow_folder_shows_what_the_index_remembers_until_it_is_read() {
+    let (d, mut app) = fixture();
+    let (dir, _hold) = remembered(&mut app, &root(&d));
+    let tx = enter_remembered(&mut app, &dir);
+    assert_eq!(names(&app), ["gone", "b.txt", "d.txt", "f.txt", "gone.txt"], "at once");
+    assert!(app.dims_unchecked() && app.unchecked.len() == 5);
+    assert!(screen(&mut app).contains("from the index, checking… 0/5"));
+    // some are found, one is new; the cursor stays on its row
+    for _ in 0..4 {
+        app.on_key(key(KeyCode::Down));
+    }
+    assert_eq!(at(&app), "gone.txt");
+    tx.send(folder::Part::Some(part(&dir, &["b.txt", "h.txt"]))).unwrap();
+    app.finish_loading(&dir);
+    assert_eq!(names(&app), ["gone", "b.txt", "d.txt", "f.txt", "gone.txt", "h.txt"]);
+    assert_eq!((at(&app), app.unchecked.len()), ("gone.txt", 4));
+    assert_eq!(app.entries.iter().find(|e| e.name == "b.txt").unwrap().size, 1, "with its real size");
+    assert!(screen(&mut app).contains("checking… 2/6"));
+    // read to the end: what isn't there leaves, the cursor goes on to the next
+    tx.send(folder::Part::Done(Ok(part(&dir, &["b.txt", "h.txt", "f.txt", "d.txt"])))).unwrap();
+    app.finish_loading(&dir);
+    assert_eq!(names(&app), ["b.txt", "d.txt", "f.txt", "h.txt"]);
+    assert!(at(&app) == "h.txt" && app.unchecked.is_empty() && !screen(&mut app).contains("checking"));
+}
+
+#[test]
+fn nothing_is_done_to_an_item_that_is_only_remembered() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let (dir, _hold) = remembered(&mut app, &r);
+    let _tx = enter_remembered(&mut app, &dir);
+    app.send(ops::Request::Move { sources: vec![dir.join("b.txt"), dir.join("gone.txt")], dest: r.clone(), conflict: ops::Conflict::Skip, under: None, names: Default::default() });
+    let t = Instant::now();
+    while app.pending > 0 && t.elapsed() < Duration::from_secs(5) {
+        if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+            app.on_msg(m);
+        }
+    }
+    assert!(dir.join("b.txt").exists() && !r.join("b.txt").exists(), "all or nothing");
+    assert!(app.message.as_ref().unwrap().0.contains("no longer there: nothing was done"), "{:?}", app.message);
+    let journal = std::fs::read_to_string(test_env(d.path()).journal.unwrap()).unwrap_or_default();
+    assert!(!journal.contains("gone.txt"), "not even journaled");
+    assert!(run_until(&mut app, 5000, |a| a.loading.is_none()));
+    assert!(!names(&app).contains(&"gone.txt".to_string()));
+}
+
+#[test]
+fn entering_a_remembered_folder_that_is_gone_leads_back() {
+    let (d, mut app) = fixture();
+    let (dir, _hold) = remembered(&mut app, &root(&d));
+    let _tx = enter_remembered(&mut app, &dir);
+    app.on_key(key(KeyCode::Down));
+    app.on_key(key(KeyCode::Up));
+    assert_eq!(at(&app), "gone");
+    app.on_key(key(KeyCode::Enter));
+    assert!(run_until(&mut app, 5000, |a| a.cwd == dir && a.loading.is_none()));
+    assert!(app.message.as_ref().unwrap().0.contains("\"gone\" is no longer there"), "{:?}", app.message);
+    assert_eq!((names(&app), at(&app)), (["b.txt", "d.txt", "f.txt", "h.txt"].map(String::from).to_vec(), "b.txt"));
+    assert!(!app.back.contains(&dir.join("gone")));
+    assert!(app.sizes.index_listing(&dir.join("gone")).is_none(), "the index forgot it");
+}
+
+#[test]
+fn a_remembered_folder_that_cant_be_read_shows_the_error_not_the_guesses() {
+    let (d, mut app) = fixture();
+    let (dir, _hold) = remembered(&mut app, &root(&d));
+    let tx = enter_remembered(&mut app, &dir);
+    assert_eq!(app.entries.len(), 5);
+    tx.send(folder::Part::Done(Err(std::io::Error::other("the drive says no")))).unwrap();
+    app.finish_loading(&dir);
+    assert!(names(&app).is_empty() && app.unchecked.is_empty(), "{:?}", names(&app));
+    assert!(screen(&mut app).contains("the drive says no"));
+}

@@ -174,7 +174,8 @@ pub(super) fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
     let count = if app.filter.is_empty() { format!("{}/{}", app.cursor + 1, app.view.len()) } else { format!("{} match", app.match_count()) };
     // the count changes with hidden files: lit with them
     if app.partly_listed() {
-        bottom.push((format!("reading… {}", app.entries.len()), PEACH, 8));
+        let (all, left) = (app.entries.len(), app.unchecked.len());
+        bottom.push((if left > 0 { format!("from the index, checking… {}/{all}", all.saturating_sub(left)) } else { format!("reading… {all}") }, PEACH, 8));
     }
     bottom.push((if app.view.is_empty() { "empty".into() } else { count }, lit_color(app, Lit::Hidden, OVERLAY0), 9));
     let room = (area.width as usize).saturating_sub(4);
@@ -893,7 +894,12 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
         bg = blend(GREEN, bg, 0.45 * k.max(0.0));
     }
     // the filter shades non-matching rows to about 20 %
-    let shade = |c: Color| if dim { blend(c, BASE, 0.22) } else { c };
+    // (not found on the disk yet: only remembered)
+    let guess = app.dims_unchecked() && app.unchecked.contains(&e.path);
+    let shade = |c: Color| {
+        let c = if dim { blend(c, BASE, 0.22) } else { c };
+        if guess { blend(c, bg, 0.45) } else { c }
+    };
     // names gray with a hint of the kind's color (folders bold and plain gray)
     let icon_color = if e.broken { RED } else { crate::theme::file_color(&e.name, e.kind) };
     let name_base = if e.broken {

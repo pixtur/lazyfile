@@ -24,6 +24,28 @@ pub struct Entry {
     pub uid: u32,
 }
 
+impl Entry {
+    /// An item as a drive's index remembers it (`mtime`: milliseconds since 1970, 0: not
+    /// known). It may be out of date, or gone.
+    pub fn remembered(dir: &Path, name: &str, is_dir: bool, size: u64, mtime: i64) -> Entry {
+        Entry {
+            name: name.to_string(),
+            path: dir.join(name),
+            is_dir,
+            is_symlink: false,
+            broken: false,
+            size,
+            modified: u64::try_from(mtime).ok().filter(|t| *t > 0).map(|t| SystemTime::UNIX_EPOCH + std::time::Duration::from_millis(t)),
+            hidden: name.starts_with('.'),
+            kind: kind_of(name, is_dir),
+            empty: false,
+            perm: Perm::default(),
+            mode: None,
+            uid: 0,
+        }
+    }
+}
+
 /// What the file system holding a folder says about permissions there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Fs {
