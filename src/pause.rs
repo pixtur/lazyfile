@@ -1,6 +1,6 @@
 //! Background reading of a drive (the size scan, a search checking what its index knew)
-//! waits while files on it go to the trash or come back, and while a folder to show is
-//! read: on a slow drive they'd hold each other up. Other drives are read on.
+//! waits while files on it go to the trash or come back, while a folder to show is read,
+//! and on a slow drive during any long operation (a copy): they'd hold each other up. Other drives are read on.
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -27,6 +27,22 @@ impl Pause {
     pub fn hold<'a>(self: &Arc<Self>, paths: impl Iterator<Item = &'a PathBuf>) -> Hold {
         let folders: HashSet<&Path> = paths.filter_map(|p| p.parent()).collect();
         self.hold_folders(folders.into_iter())
+    }
+
+    /// Hold those drives of `paths` that are slow, for a long operation on them. (On a fast
+    /// one reading beside it costs little, and waiting would leave sizes unknown for hours.)
+    pub fn hold_slow(self: &Arc<Self>, paths: &[PathBuf]) -> Hold {
+        // (a target may not be there yet: the nearest folder that is)
+        let parents: HashSet<&Path> = paths.iter().filter_map(|p| p.parent()).collect();
+        let folders: HashSet<&Path> = parents.into_iter().filter_map(|p| p.ancestors().find(|a| a.is_dir())).collect();
+        // (each drive looked at once: a selection can come from many folders)
+        let mut by_dev: HashMap<u64, &Path> = HashMap::new();
+        for f in folders {
+            if let Ok(m) = std::fs::metadata(f) {
+                by_dev.entry(dev_of(&m)).or_insert(f);
+            }
+        }
+        self.hold_folders(by_dev.into_values().filter(|f| crate::drives::is_slow(f)))
     }
 
     /// Hold the drives these folders are on.

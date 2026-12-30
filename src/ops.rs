@@ -2105,8 +2105,9 @@ impl Worker {
                     let mut ctx = Ctx { trash: trash.as_ref(), journal: &journal, cancel: &c, progress: &mut progress };
                     let again = matches!(req, Request::Copy { .. } | Request::Move { .. }).then(|| req.clone());
                     let hold = pause.hold(req.trashes().into_iter());
+                    let slow = (!req.quick()).then(|| pause.hold_slow(&req.touches().unwrap_or_default()));
                     let (batch, error) = run(req, &mut ctx);
-                    drop(hold);
+                    drop((hold, slow));
                     let bad = take_bad_names();
                     let names = again.filter(|_| !bad.is_empty()).map(|r| (r, bad));
                     out(Event::Done { batch, error, kind, names });

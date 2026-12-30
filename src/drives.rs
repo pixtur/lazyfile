@@ -204,6 +204,28 @@ pub fn check_fit(items: &[(String, u64, bool)], fs: &str, free: Option<u64>, tar
     None
 }
 
+/// Whether reading in the background slows other work on the drive of `p` down: a USB drive,
+/// a spinning disk, a network share, exFAT and FAT.
+pub fn is_slow(p: &Path) -> bool {
+    fs_type(p).is_some_and(|fs| fat_names(&fs)) || crate::sizes::is_remote(p) || slow_device(p)
+}
+
+#[cfg(target_os = "linux")]
+fn slow_device(p: &Path) -> bool {
+    let Ok(m) = std::fs::metadata(p) else { return false };
+    let dev = crate::pause::dev_of(&m);
+    // (a file system over several devices has none here: not known, so no)
+    let Ok(at) = std::fs::canonicalize(format!("/sys/dev/block/{}:{}", libc::major(dev), libc::minor(dev))) else { return false };
+    // (a partition's queue is its disk's)
+    let spins = |d: &Path| std::fs::read_to_string(d.join("queue/rotational")).is_ok_and(|s| s.trim() == "1");
+    at.iter().any(|c| c.to_string_lossy().starts_with("usb")) || spins(&at) || at.parent().is_some_and(spins)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn slow_device(_p: &Path) -> bool {
+    false
+}
+
 /// Whether a file system has FAT's rules for names (FAT, exFAT).
 pub fn fat_names(fs: &str) -> bool {
     matches!(fs, "vfat" | "msdos" | "fat" | "fat32" | "exfat")

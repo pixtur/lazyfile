@@ -169,7 +169,7 @@ pub(super) fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
         bottom.push(("hidden shown".into(), lit_color(app, Lit::Hidden, OVERLAY0), 1));
     }
     if app.sizes.busy() {
-        bottom.push(("⟳ sizes".into(), OVERLAY0, 0));
+        bottom.push((if app.sizes.paused() { "sizes paused" } else { "⟳ sizes" }.into(), OVERLAY0, 0));
     }
     let count = if app.filter.is_empty() { format!("{}/{}", app.cursor + 1, app.view.len()) } else { format!("{} match", app.match_count()) };
     // the count changes with hidden files: lit with them

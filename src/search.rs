@@ -832,7 +832,7 @@ impl Search {
         !self.seed.is_empty()
     }
 
-    /// The check waits: files on the drive are going to the trash.
+    /// The check waits: an operation has the drive.
     pub fn paused(&self) -> bool {
         self.checking() && self.hold.as_ref().is_some_and(|(p, dev)| p.is_held(*dev))
     }

@@ -123,6 +123,8 @@ struct State {
     /// Drives whose unfinished index is being filled in: folders it has, unchanged, are
     /// taken from it instead of read again (`:index_drive` counts afresh).
     resuming: HashSet<PathBuf>,
+    /// All there is to count is on drives in use by an operation: it waits.
+    waiting: bool,
 }
 
 /// How far a drive's index is.
@@ -457,6 +459,11 @@ impl Sizes {
         st.scanning.is_some() || !st.queue.is_empty() || !st.background.is_empty()
     }
 
+    /// Counting waits for an operation on the drive.
+    pub fn paused(&self) -> bool {
+        self.state.0.lock().unwrap().waiting
+    }
+
     /// Save the totals of folders that were shown (at most 20 000).
     pub fn save(&self) {
         {
@@ -487,6 +494,9 @@ impl Sizes {
     }
 }
 
+/// How long a held drive is waited for before folders on others are counted first.
+const GIVE_WAY: Duration = Duration::from_millis(if cfg!(test) { 50 } else { 1000 });
+
 fn scanner(state: Arc<(Mutex<State>, Condvar)>, generation: Arc<AtomicU64>, scan_network: bool, pause: Arc<Pause>, done: impl Fn()) {
     loop {
         let (root, my_gen) = {
@@ -494,9 +504,28 @@ fn scanner(state: Arc<(Mutex<State>, Condvar)>, generation: Arc<AtomicU64>, scan
             let mut st = m.lock().unwrap();
             st.scanning = None;
             while st.queue.is_empty() && st.background.is_empty() {
+                st.waiting = false;
                 st = cv.wait(st).unwrap();
             }
-            let root = if st.queue.is_empty() { st.background.remove(0) } else { st.queue.remove(0) };
+            // the first on a drive nothing holds (asked without the lock: it reads the disk)
+            let all: Vec<PathBuf> = st.queue.iter().chain(&st.background).cloned().collect();
+            drop(st);
+            let free = all.into_iter().find(|p| is_free(&pause, p));
+            st = m.lock().unwrap();
+            st.waiting = free.is_none();
+            let Some(root) = free else {
+                drop(st);
+                std::thread::sleep(Duration::from_millis(100));
+                continue;
+            };
+            // (navigated meanwhile: what's wanted now)
+            if let Some(i) = st.queue.iter().position(|p| *p == root) {
+                st.queue.remove(i);
+            } else if let Some(i) = st.background.iter().position(|p| *p == root) {
+                st.background.remove(i);
+            } else {
+                continue;
+            }
             st.scanning = Some(root.clone());
             (root, generation.load(Ordering::Relaxed))
         };
@@ -511,10 +540,12 @@ fn scanner(state: Arc<(Mutex<State>, Condvar)>, generation: Arc<AtomicU64>, scan
             let st = state.0.lock().unwrap();
             (st.indexes.iter().find(|i| root.starts_with(&i.root)).map(|i| i.attached), st.resuming.contains(&root))
         };
-        let mut ctx = Scan { state: &state, generation: &generation, my_gen, pause: &pause, dev: dev_of(&meta), seen: &mut seen, index, resume };
+        let mut ctx = Scan { state: &state, generation: &generation, my_gen, pause: &pause, dev: dev_of(&meta), seen: &mut seen, index, resume, gave_way: false.into(), waited: false.into() };
         let mut stats = Stats::default();
         let finished = ctx.dir(&root, &meta, Some(&mut stats), true).is_some();
+        let gave_way = ctx.gave_way.get();
         let mut st = state.0.lock().unwrap();
+        st.waiting = false;
         if finished {
             st.background.retain(|b| *b != root);
             st.background_wanted.remove(&root);
@@ -524,6 +555,9 @@ fn scanner(state: Arc<(Mutex<State>, Condvar)>, generation: Arc<AtomicU64>, scan
         } else if st.background_wanted.contains(&root) && !st.background.contains(&root) {
             // interrupted by navigating: later, from where it got (what's indexed is kept)
             st.background.push(root);
+        } else if gave_way && generation.load(Ordering::Relaxed) == my_gen && !st.queue.contains(&root) {
+            // still wanted: once its drive is free
+            st.queue.insert(0, root);
         }
     }
 }
@@ -541,17 +575,50 @@ struct Scan<'a> {
     index: Option<Instant>,
     /// Filling in an unfinished index: folders in it, unchanged, aren't read again.
     resume: bool,
+    /// Stopped for folders on other drives, this one being held for long.
+    gave_way: std::cell::Cell<bool>,
+    waited: std::cell::Cell<bool>,
+}
+
+/// Nothing holds the drive `p` is on.
+fn is_free(pause: &Pause, p: &Path) -> bool {
+    std::fs::symlink_metadata(p).map_or(true, |m| !pause.is_held(dev_of(&m)))
 }
 
 impl Scan<'_> {
     fn cancelled(&self) -> bool {
-        self.generation.load(Ordering::Relaxed) != self.my_gen
+        self.gave_way.get() || self.generation.load(Ordering::Relaxed) != self.my_gen
+    }
+
+    /// Wait while the drive is held; when that takes long and there is something to count on
+    /// another drive, stop here for that.
+    fn wait(&self) {
+        while self.pause.is_held(self.dev) && !self.cancelled() {
+            let t = Instant::now();
+            self.pause.wait(self.dev, || self.cancelled() || t.elapsed() > GIVE_WAY);
+            if t.elapsed() <= GIVE_WAY || !self.pause.is_held(self.dev) {
+                continue;
+            }
+            let others: Vec<PathBuf> = {
+                let mut st = self.state.0.lock().unwrap();
+                st.waiting = true;
+                self.waited.set(true);
+                st.queue.iter().chain(&st.background).cloned().collect()
+            };
+            if others.iter().any(|p| is_free(self.pause, p)) {
+                self.gave_way.set(true);
+            }
+        }
+        // (the lock only if there is something to take back)
+        if self.waited.replace(false) {
+            self.state.0.lock().unwrap().waiting = false;
+        }
     }
 
     /// Total of one folder (bytes, files); None when cancelled. With `stats`, its files
     /// are also counted by extension and size; `root` stores them with the folder.
     fn dir(&mut self, path: &Path, meta: &std::fs::Metadata, mut stats: Option<&mut Stats>, root: bool) -> Option<(u64, u64)> {
-        self.pause.wait(self.dev, || self.cancelled());
+        self.wait();
         if self.cancelled() {
             return None;
         }
@@ -589,7 +656,7 @@ impl Scan<'_> {
         let mut entry = crate::index::Dir { mtime, ..Default::default() };
         if let Ok(rd) = std::fs::read_dir(path) {
             for e in rd.flatten() {
-                self.pause.wait(self.dev, || self.cancelled());
+                self.wait();
                 let Ok(m) = e.metadata() else { continue }; // lstat: links aren't followed
                 if m.file_type().is_symlink() {
                     continue;
@@ -957,5 +1024,39 @@ mod tests {
         assert_eq!(s.get(&a), Size::Estimate(5));
         s.want(vec![a.clone()]);
         assert_eq!(wait(&s, &a), Size::Exact(5));
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_held_drive_does_not_keep_the_others_from_being_counted() {
+        // two "drives": the temporary folder and the memory file system, if they differ
+        let (a, Ok(b)) = (tempfile::tempdir().unwrap(), tempfile::tempdir_in("/dev/shm")) else { return };
+        let dev = |p: &Path| dev_of(&std::fs::metadata(p).unwrap());
+        let a = if dev(a.path()) == dev(b.path()) { tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR").to_string() + "/target").unwrap() } else { a };
+        if dev(a.path()) == dev(b.path()) {
+            return;
+        }
+        for (d, n) in [(&a, 10), (&b, 20)] {
+            std::fs::create_dir(d.path().join("x")).unwrap();
+            std::fs::write(d.path().join("x/f"), vec![0u8; n]).unwrap();
+        }
+        let pause = Arc::new(Pause::default());
+        let s = Sizes::start(true, false, None, pause.clone(), || {});
+        let hold = pause.hold_folders([a.path()].into_iter());
+        s.want(vec![a.path().join("x"), b.path().join("x")]);
+        assert_eq!(wait(&s, &b.path().join("x")), Size::Exact(20), "though the held one is first");
+        assert!(!matches!(s.get(&a.path().join("x")), Size::Exact(_)));
+        let t = Instant::now();
+        while !s.paused() {
+            assert!(t.elapsed() < Duration::from_secs(5), "says that it waits");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        drop(hold);
+        assert_eq!(wait(&s, &a.path().join("x")), Size::Exact(10));
+        let t = Instant::now();
+        while s.paused() || s.busy() {
+            assert!(t.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 }

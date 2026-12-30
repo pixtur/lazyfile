@@ -73,7 +73,7 @@ pub(super) fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
     let narrowed = !s.input.text().trim().is_empty() || !filters.is_empty() || s.grepping();
     let count = if narrowed { format!("{}/{} files", s.hits.len(), s.paths.len()) } else { format!("{} files", s.paths.len()) };
     let mut bottom = if s.checking() {
-        vec![(format!("{count} · from the index, {}", if s.paused() { "checked after the trashing" } else { "checking…" }), OVERLAY0)]
+        vec![(format!("{count} · from the index, {}", if s.paused() { "checked when the drive is free" } else { "checking…" }), OVERLAY0)]
     } else if !s.done {
         vec![(format!("{count} · listing…"), OVERLAY0)]
     } else if s.capped() {

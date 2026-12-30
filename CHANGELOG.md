@@ -43,6 +43,8 @@
   the total comes from the index (`~33%`) and is corrected on the way.
 - Fixed: items of a waiting job showed the spinner while another job worked on something of
   the same name (a copy waiting behind a deletion looked as if it was being deleted).
+- **Counting sizes and indexing wait while a slow drive is copied from or to** (USB, spinning
+  disks, network, exFAT): they no longer slow the copy down. Other drives are counted on.
 - The time left is shorter and easier to read: `~45s`, `~20min`, `~1.9h`.
 - The progress bar fills dot by dot, and the dot worked on blinks. While a large file is
   copied, the bottom row of dots shows how far that file is. The arrow before it,
