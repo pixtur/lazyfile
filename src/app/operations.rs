@@ -627,7 +627,8 @@ impl App {
         if self.pending == 0 {
             self.progress = None;
             self.progress_clock = None;
-            if let Some(root) = self.eject_after.take() {
+            let waiting: Vec<PathBuf> = self.ejecting.iter().filter(|(_, now)| !**now).map(|(r, _)| r.clone()).collect();
+            for root in waiting {
                 self.start_eject(&root);
             }
         }

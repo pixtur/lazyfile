@@ -221,6 +221,8 @@ pub struct Icons {
     pub point: &'static str,
     /// An external drive (a USB stick, a card, a disk), before its name in the path.
     pub drive: &'static str,
+    /// Ejects the drive (clickable).
+    pub eject: &'static str,
 }
 
 const NERD: Icons = Icons {
@@ -230,9 +232,10 @@ const NERD: Icons = Icons {
     warn: "\u{f071}",
     point: "\u{e0b0}",
     drive: "\u{f287}",
+    eject: "\u{f052}",
 };
 
-const PLAIN: Icons = Icons { search: "/", filter: ">", link: "@", warn: "!", point: "▌", drive: "" };
+const PLAIN: Icons = Icons { search: "/", filter: ">", link: "@", warn: "!", point: "▌", drive: "", eject: "⏏" };
 
 pub fn icons() -> &'static Icons {
     if icon_style() == IconStyle::Nerd { &NERD } else { &PLAIN }

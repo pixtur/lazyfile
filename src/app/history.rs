@@ -19,6 +19,26 @@ impl App {
         self.info(if back { "Nothing before this in the history" } else { "Nothing after this in the history" });
     }
 
+    /// Eject the drive at `path`, from the jump list (Ctrl+E on it, a click on its icon).
+    pub(super) fn eject_from_list(&mut self, path: &Path) {
+        // the list stays open; the list behind it steps off the drive (back where
+        // the list was opened, or home if that's on the drive too)
+        let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
+        if let Mode::History(h) = &mut self.mode
+            && h.origin.starts_with(path)
+        {
+            h.origin = home.clone();
+        }
+        if self.cwd.starts_with(path) {
+            let origin = match &self.mode {
+                Mode::History(h) => h.origin.clone(),
+                _ => home,
+            };
+            self.look_at(&origin);
+        }
+        self.eject_drive(path);
+    }
+
     /// Show `dir` without it counting as a visit. Looked at from the jump list (not where
     /// it was opened): from its top row.
     pub(super) fn look_at(&mut self, dir: &Path) {
@@ -567,22 +587,7 @@ impl App {
         let jump = KeyCode::Char(self.jump_key);
         // Ctrl+E on a drive: eject it (elsewhere: the end of the typed text)
         if k.code == KeyCode::Char('e') && k.modifiers.contains(KeyModifiers::CONTROL) && let Some(JumpRow { kind: JumpKind::Drive, path, .. }) = self.jump_focused() {
-            // the list stays open; the list behind it steps off the drive (back where
-            // the list was opened, or home if that's on the drive too)
-            let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
-            if let Mode::History(h) = &mut self.mode
-                && h.origin.starts_with(&path)
-            {
-                h.origin = home.clone();
-            }
-            if self.cwd.starts_with(&path) {
-                let origin = match &self.mode {
-                    Mode::History(h) => h.origin.clone(),
-                    _ => home,
-                };
-                self.look_at(&origin);
-            }
-            self.eject_drive(&path);
+            self.eject_from_list(&path);
             return;
         }
         let Mode::History(h) = &mut self.mode else { return };

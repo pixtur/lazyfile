@@ -76,6 +76,14 @@ impl App {
             self.ask_preview();
             return;
         }
+        // a drive's eject icon in the jump list: the list stays open, its cursor where it is
+        if matches!(self.mode, Mode::History(_))
+            && matches!(m.kind, MouseEventKind::Down(MouseButton::Left))
+            && let Some((_, root)) = self.hits.jump_eject.iter().find(|(r, _)| x >= r.x && x < r.x + r.width && y == r.y).cloned()
+        {
+            self.eject_from_list(&root);
+            return;
+        }
         // a row of the jump list: go there (as Enter on it)
         if matches!(self.mode, Mode::History(_))
             && matches!(m.kind, MouseEventKind::Down(MouseButton::Left))

@@ -373,7 +373,9 @@ their paths (what can't be seen shown: a Mac folder's custom icon file is `Icon\
 hold, `l` also puts them in the collection to look at later, `Esc` copies nothing. A
 move only offers collecting (its originals would go): copy instead.
 
-**Eject:** `Ctrl+E` on the drive in the [jump list](#jump-list). lazyfile waits until running copies are
+**Eject:** `Ctrl+E` on the drive in the [jump list](#jump-list), or a click on the eject icon at
+the end of its row. While it waits for a copy the icon is a dot, then a spinner until the
+drive is gone. lazyfile waits until running copies are
 done, leaves the drive if you're on it, unmounts it (which writes out what's still
 cached) and powers the stick off, through `udisksctl` when installed (else `gio` or
 `umount`). The message tells you when it's safe to pull out. The jump list stays open.

@@ -1103,7 +1103,7 @@ impl App {
                     }
                 }
                 self.drives_seen = true;
-                self.drives = d;
+                self.set_drives(d);
                 self.attach_indexes();
             }
             Msg::Listed(dir) => self.finish_loading(&dir),
@@ -1178,18 +1178,17 @@ impl App {
                     c.diffs.insert(rel, d);
                 }
             }
-            Msg::Ejected(label, root, res) => match res {
-                Ok(off) => {
-                    self.drives.retain(|d| d.root != root);
-                    // the jump list open: its drive row went
-                    let n = self.jump_rows().len();
-                    if let Mode::History(h) = &mut self.mode {
-                        h.cursor = h.cursor.min(n.saturating_sub(1));
+            Msg::Ejected(label, root, res) => {
+                self.ejecting.remove(&root);
+                match res {
+                    Ok(off) => {
+                        let left = self.drives.iter().filter(|d| d.root != root).cloned().collect();
+                        self.set_drives(left);
+                        self.info(if off { format!("{label} is off: pull it out") } else { format!("{label} unmounted: safe to pull out") });
                     }
-                    self.info(if off { format!("{label} is off: pull it out") } else { format!("{label} unmounted: safe to pull out") });
+                    Err(e) => self.fail(format!("Couldn't eject {label}: {e}")),
                 }
-                Err(e) => self.fail(format!("Couldn't eject {label}: {e}")),
-            },
+            }
             Msg::Sizes => {
                 if self.sort.key == listing::SortKey::Size && self.resort_due.is_none() {
                     self.resort_due = Some(Instant::now());
@@ -1295,6 +1294,20 @@ impl App {
 }
 
 impl App {
+    /// The drives there are now; the jump list's cursor stays on its row (or, gone, near it).
+    fn set_drives(&mut self, drives: Vec<crate::drives::Drive>) {
+        let on = self.jump_focused().map(|r| (r.kind, r.path));
+        self.drives = drives;
+        self.ejecting.retain(|r, _| self.drives.iter().any(|d| d.root == *r));
+        if matches!(self.mode, Mode::History(_)) {
+            let rows = self.jump_rows();
+            let at = on.and_then(|on| rows.iter().position(|r| (r.kind, &r.path) == (on.0, &on.1)));
+            if let Mode::History(h) = &mut self.mode {
+                h.cursor = at.unwrap_or(h.cursor).min(rows.len().saturating_sub(1));
+            }
+        }
+    }
+
     /// A copy or move came back refused for names the target can't hold: what to do
     /// with them is asked (nothing was copied).
     fn ask_names(&mut self, names: Option<(ops::Request, Vec<PathBuf>)>) {

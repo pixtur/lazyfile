@@ -324,7 +324,7 @@ pub const NOTES: &[Note] = &[
     n("shift-↑↓", "Extend the selection", Area::Selection),
     n("ctrl-c", "While copying: cancel", Area::Files),
     n("~1.2G", "A folder size from earlier, being counted again", Area::View),
-    n("del", "In the jump list, on a drive: eject it", Area::Drives),
+    n("ctrl-e", "In the jump list, on a drive: eject it (or click its eject icon)", Area::Drives),
     n("↑↓", "Previous / next file, still reading", Area::Reading),
     n("⇧↑↓ PgUp PgDn", "Scroll; turn pages (PDF); seek (video); on a picture or video PgUp PgDn: a page of files", Area::Reading),
     n("space", "Select it and go on to the next file", Area::Reading),

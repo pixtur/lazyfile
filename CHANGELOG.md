@@ -43,6 +43,9 @@
   the total comes from the index (`~33%`) and is corrected on the way.
 - Fixed: items of a waiting job showed the spinner while another job worked on something of
   the same name (a copy waiting behind a deletion looked as if it was being deleted).
+- **Eject with a click**: drives in the jump list have an eject icon. The list stays open, and
+  the icon is a spinner until the drive is gone. Several can be ejected during a copy (only
+  the last one asked for was), and counting sizes no longer keeps a drive in use.
 - **Counting sizes and indexing wait while a slow drive is copied from or to** (USB, spinning
   disks, network, exFAT): they no longer slow the copy down. Other drives are counted on.
 - The time left is shorter and easier to read: `~45s`, `~20min`, `~1.9h`.

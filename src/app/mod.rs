@@ -741,6 +741,8 @@ pub struct Hits {
     pub hidden_count: Option<Rect>,
     /// The jump list's shown rows: (where, which row) (a click goes there).
     pub jump_rows: Vec<(Rect, usize)>,
+    /// The eject icons of its drives.
+    pub jump_eject: Vec<(Rect, PathBuf)>,
     /// "ctrl-c stop" beside the progress in the footer.
     pub stop: Rect,
     /// The width of the screen at the last frame (0 before the first).
@@ -1113,8 +1115,9 @@ pub struct App {
     pub drives: Vec<crate::drives::Drive>,
     /// The first list of drives came (later ones say what was plugged in).
     drives_seen: bool,
-    /// Eject this drive when the running operations are done.
-    eject_after: Option<PathBuf>,
+    /// Drives being ejected: true: being unmounted now; false: when the running operations
+    /// are done.
+    pub(crate) ejecting: HashMap<PathBuf, bool>,
     /// Long lines wrap in the preview and in quick edit (Alt+Z, for this session).
     pub wrap: bool,
     preview_tx: Sender<crate::preview::Job>,
@@ -1342,7 +1345,7 @@ impl App {
             bookmarks: crate::bookmarks::Bookmarks::load(env.bookmarks.clone()),
             drives: Vec::new(),
             drives_seen: false,
-            eject_after: None,
+            ejecting: HashMap::new(),
             wrap: cfg.wrap,
             preview_tx: {
                 let ptx = tx.clone();

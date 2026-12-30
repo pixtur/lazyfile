@@ -282,6 +282,7 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
     let block = panel_block(line_c).title(Line::from(title));
     let framed = block.inner(area);
     f.render_widget(block, area);
+    app.hits.jump_eject.clear();
     let inner = Rect { x: framed.x + 1, width: framed.width.saturating_sub(2), ..framed };
     let w = inner.width as usize;
     // the search row: what's typed (it filters the rows, or is a path to go to)
@@ -358,6 +359,9 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
             });
         }
         let w = w.saturating_sub(if tree { 3 } else if heading { 0 } else { 1 + gutter });
+        // a drive that can be ejected: its icon at the right edge
+        let ejects = can_eject(app, r) && w >= EJECT_MIN;
+        let w = if ejects { w - EJECT_W as usize } else { w };
         // the focused row: how many folders → shows
         let more = if marked && !heading { subfolders(&r.path, app.show_hidden).filter(|n| *n > 0).map(|n| format!("  → {n} folder{}", if n == 1 { "" } else { "s" })).unwrap_or_default() } else { String::new() };
         let w = w.saturating_sub(more.width());
@@ -430,6 +434,14 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
             spans.push(Span::raw(" ".repeat(pad)));
             spans.push(Span::styled(more, dim));
         }
+        if ejects {
+            // (while it's on its way: as in the lists, a dot while it waits, then the spinner)
+            spans.push(Span::raw(" "));
+            spans.push(match app.ejecting.get(&r.path) {
+                Some(now) => super::list::busy_mark(*now, bg),
+                None => Span::styled(icons().eject, fg(if marked { TEXT } else { blend(SUBTEXT, bg, 0.6) })),
+            });
+        }
         lines.push((Some(i), Line::from(spans).style(Style::default().bg(bg))));
     }
     // gone into a folder: it on the first line (the search under it), its subfolders below
@@ -450,8 +462,25 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
     let offset = at.saturating_sub(h - 1).min(at_top);
     // (where each row is: a click goes there)
     app.hits.jump_rows = lines.iter().skip(offset).take(h).enumerate().filter_map(|(k, (i, _))| i.map(|i| (Rect { y: area_rows.y + k as u16, height: 1, ..area_rows }, i))).collect();
+    let wide = |r: &Rect| r.width as usize >= EJECT_MIN + 1 + gutter;
+    app.hits.jump_eject = app
+        .hits
+        .jump_rows
+        .iter()
+        .filter(|(r, i)| wide(r) && can_eject(app, &rows[*i]))
+        .map(|(r, i)| (Rect { x: r.x + r.width - EJECT_W, width: EJECT_W + 1, ..*r }, rows[*i].path.clone()))
+        .collect();
     let shown: Vec<Line> = lines.into_iter().skip(offset).take(h).map(|(_, l)| l).collect();
     f.render_widget(Paragraph::new(shown), area_rows);
+}
+
+/// The eject icon with a space before it (a click counts on the one after it too); the row's width from which it shows.
+const EJECT_W: u16 = 2;
+const EJECT_MIN: usize = 20;
+
+/// A row of the jump list for a drive lazyfile can eject.
+fn can_eject(app: &App, r: &crate::app::JumpRow) -> bool {
+    r.kind == JumpKind::Drive && !cfg!(windows) && app.drives.iter().any(|d| d.root == r.path && !d.internal)
 }
 
 // ----- left: path -----

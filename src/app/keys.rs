@@ -1189,8 +1189,10 @@ impl App {
             return self.fail(why);
         }
         let (root, label) = (d.root.clone(), d.label.clone());
-        if self.pending > 0 {
-            self.eject_after = Some(root);
+        if self.ejecting.get(&root) == Some(&true) {
+            // (asked again: on its way)
+        } else if self.pending > 0 {
+            self.ejecting.insert(root, false);
             self.info(format!("Ejecting {label} when the copying is done"));
         } else {
             self.start_eject(&root);
@@ -1198,15 +1200,22 @@ impl App {
     }
 
     pub(super) fn start_eject(&mut self, root: &Path) {
-        let Some(d) = self.drives.iter().find(|d| d.root == root).cloned() else { return };
+        let Some(d) = self.drives.iter().find(|d| d.root == root).cloned() else {
+            self.ejecting.remove(root);
+            return;
+        };
+        self.ejecting.insert(d.root.clone(), true);
         // don't stand on it
         if self.cwd.starts_with(&d.root) {
             let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
             self.go_to(&home);
         }
         self.info(format!("Ejecting {}…", d.label));
-        let tx = self.tx.clone();
+        let (tx, pause, let_go) = (self.tx.clone(), self.pause.clone(), self.sizes.let_go());
         std::thread::spawn(move || {
+            // (a folder being counted there would keep it in use)
+            let _hold = pause.hold_folders(std::iter::once(d.root.as_path()));
+            let_go(&d.root);
             let res = crate::drives::eject(&d);
             let _ = tx.send(Msg::Ejected(d.label.clone(), d.root.clone(), res));
         });

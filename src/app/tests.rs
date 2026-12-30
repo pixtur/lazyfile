@@ -2278,13 +2278,13 @@ fn eject_waits_for_running_copies() {
     backtick(&mut app);
     jump_down_to(&mut app, JumpKind::Drive);
     app.on_key(key(KeyCode::Delete));
-    assert!(app.eject_after.is_none() && matches!(app.mode, Mode::History(_)));
+    assert!(app.ejecting.is_empty() && matches!(app.mode, Mode::History(_)));
     let screen = screen_text(&mut app);
     assert!(screen.contains("ctrl-e eject") && !screen.contains("remove"), "{screen}");
     // Ctrl+E ejects it; the list stays open, the list behind it off the drive
     assert_eq!(app.cwd, stick, "shown while on its row");
     app.on_key(KeyEvent::new(KeyCode::Char('e'), KeyModifiers::CONTROL));
-    assert_eq!(app.eject_after.as_deref(), Some(stick.as_path()));
+    assert_eq!(app.ejecting.get(&stick), Some(&false), "waits");
     assert!(app.message.as_ref().is_some_and(|m| m.0.contains("when the copying is done")));
     assert!(matches!(app.mode, Mode::History(_)));
     assert!(!app.cwd.starts_with(&stick));
@@ -6361,7 +6361,7 @@ fn a_drive_picked_in_the_jump_list_goes_back_where_you_were_on_it() {
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
     let row = screen_row(&term, "G free");
-    assert!(row.contains("Backup") && row.contains("→ ") && row.contains("eviews/"), "{row}");
+    assert!(row.contains("Backup") && row.contains("→ ") && row.contains("ews/"), "{row}");
     app.on_key(key(KeyCode::Enter));
     settle(&mut app);
     assert_eq!(app.cwd, deep);
@@ -8189,4 +8189,52 @@ fn only_the_running_job_spins_a_waiting_one_with_the_same_name_does_not() {
     assert_eq!(app.busy(&music), Some(true));
     app.on_msg(at("Copy 1 folder", "next"));
     assert_eq!(app.busy(&music), Some(false));
+}
+
+#[test]
+#[cfg(not(windows))]
+fn a_click_on_the_eject_icon_ejects_and_the_list_stays() {
+    let (d, mut app) = fixture();
+    let disk = |n: &str| crate::drives::Drive { root: d.path().join(n), label: n.into(), fs: "vfat".into(), dev: String::new(), free: 1, total: 2, read_only: false, internal: n == "BUILTIN" };
+    for n in ["BUILTIN", "ONE", "TWO"] {
+        std::fs::create_dir(d.path().join(n)).unwrap();
+    }
+    let (one, two) = (d.path().join("ONE"), d.path().join("TWO"));
+    app.on_msg(Msg::Drives(vec![disk("BUILTIN"), disk("ONE"), disk("TWO")]));
+    // (a copy runs: nothing is unmounted here)
+    app.pending = 1;
+    backtick(&mut app);
+    let icon = crate::theme::icons().eject;
+    let row = |app: &mut App, name: &str| {
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
+        term.draw(|f| crate::ui::draw(f, app)).unwrap();
+        screen_row(&term, name)
+    };
+    assert!(row(&mut app, "ONE").contains(icon) && !row(&mut app, "BUILTIN").contains(icon));
+    let icons = app.hits.jump_eject.clone();
+    assert_eq!(icons.iter().map(|(_, p)| p.clone()).collect::<Vec<_>>(), [one.clone(), two.clone()]);
+    // the cursor on TWO, a click on ONE's icon: only that, both wait when clicked too
+    while app.jump_focused().is_none_or(|r| r.path != two) {
+        app.on_key(key(KeyCode::Down));
+    }
+    let click = |r: Rect| MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: r.x + 1, row: r.y, modifiers: KeyModifiers::NONE };
+    app.on_mouse(click(icons[0].0));
+    assert!(matches!(app.mode, Mode::History(_)) && app.jump_focused().unwrap().path == two);
+    assert_eq!(app.ejecting, HashMap::from([(one.clone(), false)]));
+    app.on_mouse(click(icons[1].0));
+    assert_eq!(app.ejecting.len(), 2, "the first isn't forgotten");
+    assert!(!app.cwd.starts_with(&two), "off the drive");
+    let waits = row(&mut app, "ONE");
+    assert!(!waits.contains(icon) && waits.contains('·'), "{waits}");
+    // being unmounted: the spinner; failed: the icon again
+    app.ejecting.insert(one.clone(), true);
+    let spins = row(&mut app, "ONE");
+    assert!(spins.chars().any(|c| ('\u{2800}'..='\u{28ff}').contains(&c)) && !spins.contains(icon), "{spins}");
+    app.on_msg(Msg::Ejected("ONE".into(), one.clone(), Err("in use".into())));
+    assert!(row(&mut app, "ONE").contains(icon));
+    // gone: the cursor stays on its row
+    app.on_msg(Msg::Ejected("ONE".into(), one.clone(), Ok(true)));
+    assert_eq!(app.jump_focused().unwrap().path, two);
+    app.on_msg(Msg::Drives(vec![disk("BUILTIN")]));
+    assert!(app.ejecting.is_empty() && matches!(app.mode, Mode::History(_)));
 }

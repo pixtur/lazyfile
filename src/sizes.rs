@@ -464,6 +464,22 @@ impl Sizes {
         self.state.0.lock().unwrap().waiting
     }
 
+    /// Stops counting on the drive at a path, whose [`Pause`] is held, and waits (a few
+    /// seconds at most) until it has no folder open there. For another thread.
+    pub fn let_go(&self) -> impl Fn(&Path) + Send + 'static {
+        let (state, generation) = (self.state.clone(), self.generation.clone());
+        move |root| {
+            let there = || state.0.lock().is_ok_and(|st| st.scanning.as_ref().is_some_and(|s| s.starts_with(root)));
+            if there() {
+                generation.fetch_add(1, Ordering::Relaxed);
+            }
+            let t = Instant::now();
+            while there() && t.elapsed() < Duration::from_secs(5) {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+    }
+
     /// Save the totals of folders that were shown (at most 20 000).
     pub fn save(&self) {
         {
@@ -916,6 +932,9 @@ mod tests {
         s.count_all(&drive);
         std::thread::sleep(Duration::from_millis(150));
         assert!(!matches!(s.get(&drive), Size::Exact(_)), "waits");
+        // the drive is let go of (to eject it): nothing open there; it goes on if it stays
+        s.let_go()(&drive);
+        assert!(s.state.0.lock().unwrap().scanning.is_none());
         drop(hold);
         assert_eq!(wait(&s, &drive), Size::Exact(110));
         let names = || s.index_items(&drive, true, 100).into_iter().map(|i| i.0).collect::<Vec<_>>();
