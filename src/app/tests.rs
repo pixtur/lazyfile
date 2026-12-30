@@ -4291,6 +4291,59 @@ fn jump_list_bookmarks_numbers_and_digits() {
 }
 
 #[test]
+fn the_collections_cross_in_the_jump_list_empties_it_after_a_question() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    app.go_to(&r.join("src"));
+    app.go_to(&r);
+    let c = crate::collection::the(&d.path().join("side/collections"));
+    app.selection.insert(r.join("alpha.txt"));
+    app.collect();
+    settle(&mut app);
+    // on its row (the list beside shows it): the × is red under the mouse, and asks
+    backtick(&mut app);
+    app.on_key(key(KeyCode::Down));
+    settle(&mut app);
+    assert_eq!(app.cwd, c);
+    screen(&mut app);
+    let at = area_of(&app, |a| *a == OnClick::DropCollection).expect("its cross");
+    assert_eq!(app.clickable(at.x, at.y).map(|(_, danger)| danger), Some(true));
+    mouse_at(&mut app, at, PRESS);
+    assert!(matches!(&app.mode, Mode::Confirm { question, .. } if question.contains("1 path")));
+    // the jump list shows on, without taking clicks
+    let text = screen(&mut app);
+    assert!(text.contains("Go to") && text.contains("Collection (1 path)"), "{text}");
+    assert!(app.hits.jump_rows.is_empty() && area_of(&app, |a| *a == OnClick::DropCollection).is_none());
+    // no: nothing changes, the jump list goes on
+    app.on_key(key(KeyCode::Esc));
+    assert!(matches!(app.mode, Mode::History(_)) && c.exists() && app.jump_parked.is_none());
+    // yes: emptied, the row gone, the files stay
+    screen(&mut app);
+    let at = area_of(&app, |a| *a == OnClick::DropCollection).expect("its cross");
+    mouse_at(&mut app, at, PRESS);
+    app.on_key(ch('y'));
+    settle(&mut app);
+    assert!(matches!(app.mode, Mode::History(_)) && !c.exists() && r.join("alpha.txt").exists());
+    assert_eq!(app.cwd, r);
+    assert!(!app.jump_rows().iter().any(|row| row.kind == JumpKind::Collection));
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(ch('U'));
+    settle(&mut app);
+    assert_eq!(crate::collection::count(&c), 1, "undone");
+    // opened inside it: closed, and out of it
+    app.open_collection();
+    settle(&mut app);
+    backtick(&mut app);
+    screen(&mut app);
+    let at = area_of(&app, |a| *a == OnClick::DropCollection).expect("its cross");
+    mouse_at(&mut app, at, PRESS);
+    app.on_key(ch('y'));
+    settle(&mut app);
+    assert!(matches!(app.mode, Mode::Normal) && !c.exists());
+    assert_eq!(app.cwd, r);
+}
+
+#[test]
 fn the_cross_of_the_jump_list_closes_it_where_it_was_opened() {
     let (d, mut app) = fixture();
     let r = root(&d);

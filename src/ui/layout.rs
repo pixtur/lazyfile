@@ -64,7 +64,8 @@ impl LayoutInput {
             // (renaming several: the other list has no part in it, out of the way)
             two: app.panel_shown() && !matches!(app.mode, Mode::MultiRename(_)),
             active_left: app.active_left,
-            jump: matches!(app.mode, Mode::History(_)) && !app.reading,
+            // (its question asked: it stays)
+            jump: (matches!(app.mode, Mode::History(_)) || matches!(app.mode, Mode::Confirm { .. }) && app.jump_parked.is_some()) && !app.reading,
             commands: app.cmd_list_shown(),
             searching,
             filters: app.search().is_some_and(|s| s.in_filters),

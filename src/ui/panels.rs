@@ -430,7 +430,9 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
         let ejects = can_eject(app, r) && w >= EJECT_MIN;
         // a bookmark, or a folder that could be one: a star there, to click
         let star = can_star && has_star(r) && w >= EJECT_MIN;
-        let w = if ejects || star { w - EJECT_W as usize } else { w };
+        // the collection: a × there, to empty it
+        let clears = can_star && r.kind == JumpKind::Collection && w >= EJECT_MIN;
+        let w = if ejects || star || clears { w - EJECT_W as usize } else { w };
         // the focused row: how many folders → shows (not a drive: its free space matters, and
         // it would move away for it)
         let more = if marked && !heading && !matches!(r.kind, crate::app::JumpKind::Drive) { subfolders(&r.path, app.show_hidden).filter(|n| *n > 0).map(|n| format!("  → {n} folder{}", if n == 1 { "" } else { "s" })).unwrap_or_default() } else { String::new() };
@@ -527,6 +529,9 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
                 None => Span::styled(icons().eject, fg(if marked { TEXT } else { blend(SUBTEXT, bg, 0.6) })),
             });
         }
+        if clears {
+            spans.push(Span::styled(" ×", fg(blend(SUBTEXT, bg, if marked { 1.0 } else { 0.6 }))));
+        }
         if star {
             let (icon, c) = if matches!(r.kind, JumpKind::Bookmark(_)) { (icons().star, blend(SUBTEXT, bg, if marked { 1.0 } else { 0.6 })) } else { (icons().no_star, blend(SUBTEXT, bg, if marked { 1.0 } else { 0.3 })) };
             spans.push(Span::styled(format!(" {icon}"), fg(c)));
@@ -571,6 +576,10 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
         })
         .collect();
     app.hits.areas.extend(areas);
+    let clear = app.hits.jump_rows.iter().find(|(r, i)| can_star && wide(r) && rows[*i].kind == JumpKind::Collection);
+    if let Some(&(r, _)) = clear {
+        app.hits.areas.push((Rect { x: r.x + r.width - EJECT_W, width: EJECT_W + 1, ..r }, crate::app::OnClick::DropCollection));
+    }
     app.hits.jump_eject = app
         .hits
         .jump_rows

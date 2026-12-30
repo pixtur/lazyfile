@@ -1310,8 +1310,13 @@ impl App {
                         self.info("Cancelled");
                     }
                 }
-                // (asked from the search: back to it)
+                // (asked from the search: back to it; from the jump list: too)
                 self.back_from_question();
+                if matches!(self.mode, Mode::Normal)
+                    && let Some(h) = self.jump_parked.take()
+                {
+                    self.mode = Mode::History(h);
+                }
             }
             Mode::QuitBusy => self.on_quit_busy_key(k),
             Mode::KeepOrTrash { .. } => match k.code {

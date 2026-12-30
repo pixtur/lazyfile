@@ -789,6 +789,27 @@ impl App {
         }
     }
 
+    /// The × of the collection in the jump list: as `:drop_collection`, the question asked
+    /// with the list open (it waits in `jump_parked`), as it was opened: the rows shift, and
+    /// the collection may be what the list beside shows. Opened inside the collection: closed.
+    pub(super) fn jump_drop_collection(&mut self) {
+        let Mode::History(mut h) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
+        if self.cwd != h.origin {
+            self.look_at(&h.origin);
+        }
+        let inside = self.collections_dir.as_ref().is_some_and(|d| crate::collection::the(d) == h.origin);
+        self.drop_collection();
+        if !inside {
+            h.filter.clear();
+            h.cursor = 0;
+            if matches!(self.mode, Mode::Confirm { .. }) {
+                self.jump_parked = Some(h);
+            } else {
+                self.mode = Mode::History(h);
+            }
+        }
+    }
+
     /// Close the jump list, back where it was opened.
     pub(super) fn jump_leave(&mut self) {
         let Mode::History(h) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };

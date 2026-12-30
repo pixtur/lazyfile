@@ -542,7 +542,7 @@ where that still exists.
   `:collect`, then `:collection`, `A`, and `C` into an inbox folder over there. **Copied out
   of the collection, its rows become the copies**, so what came in stays at hand to rename
   and sort (`U` undoes the copy, and the rows are the originals again).
-- **`:drop_collection`** empties it, after a question. Its file goes to the trash, so `U`
+- **`:drop_collection`**, or the `×` of its row in the jump list, empties it, after a question. Its file goes to the trash, so `U`
   brings it back; the files in it stay.
 - `Esc` leaves it, after clearing a filter and the selection (`Backspace` does at once; `←`
   never): back to the folder you opened it from, on the row focused if it is

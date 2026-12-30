@@ -339,7 +339,22 @@ fn draw_all(f: &mut Frame, app: &mut App) {
         draw_panel(f, r, app);
     }
     if let Some(r) = at(PanelId::Jump) {
-        draw_history(f, r, app);
+        // (a question asked from it: it shows on, but takes no clicks)
+        if matches!(app.mode, Mode::Confirm { .. })
+            && let Some(h) = app.jump_parked.take()
+        {
+            let areas = app.hits.areas.len();
+            let question = std::mem::replace(&mut app.mode, Mode::History(h));
+            draw_history(f, r, app);
+            if let Mode::History(h) = std::mem::replace(&mut app.mode, question) {
+                app.jump_parked = Some(h);
+            }
+            app.hits.areas.truncate(areas);
+            app.hits.jump_rows.clear();
+            app.hits.jump_eject.clear();
+        } else {
+            draw_history(f, r, app);
+        }
     }
     if let Some(r) = at(PanelId::Commands) {
         draw_commands(f, r, app);
