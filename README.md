@@ -577,6 +577,11 @@ is emptied.
 ### Undo
 
 Every operation can be undone with `U` (and redone with `Y`), **also after a restart**.
+A popup shows the end of the queue while you do: the next step marked, each with its age,
+what was just undone struck out below. It goes after a moment, or with any other key. A click
+on the undo hint in the footer opens it to look, until `Esc`. A step that can't be undone (a
+file changed, a drive isn't there) says why and stays in the queue: `U` tries again,
+`Backspace` drops it from the queue, to get at those before it.
 Deleting means moving to the system trash; undo takes the items back out. Before
 undoing, lazyfile checks that nothing changed since: a copy that was edited afterwards
 isn't removed, a file isn't moved back over a new file of the same name. Every step is

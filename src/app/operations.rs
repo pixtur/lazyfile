@@ -476,9 +476,9 @@ impl App {
         }
         match self.undo.pop() {
             Some(b) => {
-                let label = b.label.clone();
+                self.undoing.push_back(Undoing { batch: b.clone(), kind: DoneKind::Undo, at: self.undo.len() });
+                self.show_undo();
                 self.send(Request::Undo(b));
-                self.info(format!("Undoing: {label}"));
             }
             None => self.info("Nothing to undo"),
         }
@@ -486,9 +486,67 @@ impl App {
 
     pub fn redo_last(&mut self) {
         match self.redo.pop() {
-            Some(b) => self.send(Request::Redo(b)),
+            Some(b) => {
+                self.undoing.push_back(Undoing { batch: b.clone(), kind: DoneKind::Redo, at: self.redo.len() });
+                self.show_undo();
+                self.send(Request::Redo(b));
+            }
             None => self.info("Nothing to redo"),
         }
+    }
+
+    /// The undo popup, for what was just begun (the one before is no longer animated).
+    fn show_undo(&mut self) {
+        let pinned = self.undo_view.as_ref().is_some_and(|v| v.pinned);
+        self.undo_view = Some(UndoView { touched: Instant::now(), pinned, done: None, refused: None });
+        // (it says what a message would)
+        self.message = None;
+    }
+
+    /// The undo popup to look at, until a key; open: closed.
+    pub(super) fn toggle_undo_list(&mut self) {
+        self.undo_view = match self.undo_view.take() {
+            Some(_) => None,
+            None => Some(UndoView { touched: Instant::now(), pinned: true, done: None, refused: None }),
+        };
+    }
+
+    /// The step that can't be undone leaves the queue, so those before it can be.
+    pub(super) fn forget_refused(&mut self) -> bool {
+        let Some(i) = self.undo_view.as_ref().and_then(|v| v.refused.as_ref()).and_then(|(_, at)| *at).filter(|i| *i < self.undo.len()) else { return false };
+        let b = self.undo.remove(i);
+        ops::save_undo(self.undo_path.as_deref(), &self.undo);
+        if let Some(v) = &mut self.undo_view {
+            (v.refused, v.touched) = (None, Instant::now());
+        }
+        self.info(format!("No longer in the queue: {} (its files stay as they are)", b.label));
+        true
+    }
+
+    /// An undo or redo ended (`n` steps done). Refused before it did anything: back where
+    /// it was in its queue, to be tried again. Returns whether the popup says it.
+    fn undo_ended(&mut self, kind: DoneKind, n: usize, error: Option<&str>) -> bool {
+        let Some(o) = self.undoing.pop_front() else { return false };
+        let mut refused = None;
+        if let Some(e) = error {
+            refused = Some(if n == 0 {
+                let queue = if kind == DoneKind::Undo { &mut self.undo } else { &mut self.redo };
+                let at = o.at.min(queue.len());
+                queue.insert(at, o.batch);
+                (e.to_string(), (kind == DoneKind::Undo).then_some(at))
+            } else {
+                (format!("stopped after {n} steps: {e}"), None)
+            });
+        }
+        let last = self.undoing.is_empty();
+        let Some(v) = &mut self.undo_view else { return false };
+        v.touched = Instant::now();
+        if refused.is_some() {
+            (v.refused, v.done) = (refused, None);
+        } else if last && v.refused.is_none() {
+            v.done = Some((kind, v.touched));
+        }
+        true
     }
 
     pub(super) fn op_done(&mut self, mut batch: Batch, error: Option<String>, kind: DoneKind, job: Option<Queued>) {
@@ -633,6 +691,7 @@ impl App {
             }
         }
         let n = batch.steps.len();
+        let said = kind != DoneKind::Do && self.undo_ended(kind, n, error.as_deref());
         if batch.undoable() {
             match kind {
                 DoneKind::Do => {
@@ -713,6 +772,9 @@ impl App {
             (_, true) => " · U to undo",
         };
         match error {
+            // (in the undo popup)
+            Some(_) if said => {}
+            None if said && batch.note.is_none() => {}
             Some(e) if e.starts_with("Stopped: ") => self.fail(format!("{verb}{}: {e}{hint}", batch.label)),
             Some(e) if n > 0 => self.fail(format!("{verb}{}: stopped after {n} steps: {e}{hint}", batch.label)),
             Some(e) => self.fail(format!("{verb}{}: {e}", batch.label)),

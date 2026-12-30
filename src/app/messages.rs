@@ -1,6 +1,9 @@
 //! What the workers send back (listings, sizes, previews, operations done, …), and the tick.
 use super::*;
 
+/// How long the undo popup stays after the last press.
+const UNDO_SHOWN: Duration = Duration::from_millis(2500);
+
 impl App {
     pub fn info(&mut self, m: impl Into<String>) {
         self.message = Some((m.into(), false, Instant::now()));
@@ -14,6 +17,9 @@ impl App {
     pub fn tick(&mut self) {
         self.go_on_reading();
         self.works.retain(|w| !w.over());
+        if self.undo_view.as_ref().is_some_and(|v| !v.pinned && v.refused.is_none() && v.touched.elapsed() > UNDO_SHOWN) && self.undoing.is_empty() {
+            self.undo_view = None;
+        }
         // the folder index walked again when stale (checked now and then)
         if self.folders_checked.is_some_and(|t| t.elapsed() > Duration::from_secs(600)) {
             self.start_folder_index();
@@ -991,7 +997,7 @@ impl App {
     }
 
     pub fn animating(&self) -> bool {
-        self.turn.as_ref().is_some_and(|t| t.start.elapsed() < self.turn_len()) || !self.flash.is_empty() || self.pending > 0 || self.lit.iter().any(|(_, t)| t.elapsed() < LIT_FOR) || matches!(&self.mode, Mode::Compare(c) if c.outcome.is_none()) || matches!(&self.mode, Mode::Search(s) if s.matching()) || self.anim.busy() || self.strip.moving || self.film.moving
+        self.undo_view.as_ref().and_then(|v| v.done).is_some_and(|(_, t)| t.elapsed() < Duration::from_millis(1100)) || self.turn.as_ref().is_some_and(|t| t.start.elapsed() < self.turn_len()) || !self.flash.is_empty() || self.pending > 0 || self.lit.iter().any(|(_, t)| t.elapsed() < LIT_FOR) || matches!(&self.mode, Mode::Compare(c) if c.outcome.is_none()) || matches!(&self.mode, Mode::Search(s) if s.matching()) || self.anim.busy() || self.strip.moving || self.film.moving
     }
 
     /// The folder shown is on a phone or a network drive.

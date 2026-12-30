@@ -150,13 +150,9 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     app.hits.stop = Rect::default();
     if w > 0 && w < area.width {
         let r = Rect { x: area.x + area.width - w, width: w, ..area };
-        // the undo hint (not where its letter would be typed)
-        if undo_shown
-            && matches!(app.mode, Mode::Normal)
-            && !app.filtering
-            && let Some(k) = hint_key(if app.cfg.vim_keys() { "u" } else { "U" })
-        {
-            app.hits.areas.push((Rect { x: r.x + 1, width: w.saturating_sub(2), ..r }, OnClick::Key(k, false)));
+        // the undo hint: a look at the queue
+        if undo_shown && matches!(app.mode, Mode::Normal | Mode::Search(_)) {
+            app.hits.areas.push((Rect { x: r.x + 1, width: w.saturating_sub(2), ..r }, OnClick::UndoList));
         }
         if let Some(at) = stop_at {
             // "ctrl-c stop" is clickable

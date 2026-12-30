@@ -353,7 +353,10 @@ fn draw_all(f: &mut Frame, app: &mut App) {
     // (dialogs at the list's bottom: the pictures are gone, or the message goes above)
     let typing = app.reading && matches!(app.mode, Mode::Input { .. });
     let over_list = app.image_mode == ImageMode::Direct && preview.is_some() && list_full.width >= 24 && (typing || matches!(app.mode, Mode::Normal | Mode::Search(_) | Mode::Confirm { .. }));
-    draw_toast(f, if over_list { list_full } else { main }, over_list && typing, app);
+    let mut at = if over_list { list_full } else { main };
+    // (a message above the undo popup)
+    at.height -= draw_undo(f, at, app).min(at.height);
+    draw_toast(f, at, over_list && typing, app);
     // a directly placed image would cover popups (a yes or no is asked in the footer)
     // (a name typed while reading is over the list, beside the picture)
     let beside = app.reading && matches!(app.mode, Mode::Input { .. });
@@ -376,6 +379,7 @@ fn leave_film(app: &mut App) {
 }
 
 mod film_view;
+mod undo_view;
 mod strip_view;
 mod compare_view;
 mod calendar;
@@ -394,6 +398,7 @@ pub mod layout;
 mod tests;
 
 use compare_view::*;
+use undo_view::*;
 use command_line::*;
 use panels::*;
 use stats::*;

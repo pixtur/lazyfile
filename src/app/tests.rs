@@ -3372,7 +3372,9 @@ fn done_messages_say_how_to_undo() {
     assert!(app.message.as_ref().is_some_and(|m| m.0.ends_with("· U to undo")), "{:?}", app.message);
     app.on_key(ch('U'));
     settle(&mut app);
-    assert!(app.message.as_ref().is_some_and(|m| m.0.starts_with("Undone") && m.0.ends_with("· Y to redo")), "{:?}", app.message);
+    // (undone: the popup says it)
+    let text = screen(&mut app);
+    assert!(app.message.is_none() && text.contains("nothing left to undo") && text.contains("Y redo (1)"), "{text}");
 }
 
 #[test]
@@ -8442,8 +8444,11 @@ fn key_hints_can_be_clicked_and_what_removes_is_red() {
     assert!(!r.join("alpha.txt").exists() && !r.join("beta.rs").exists());
     // undone with a click, too
     screen(&mut app);
-    let undo = area_of(&app, press('U')).expect("the undo hint");
-    app.last_weighty = None;
+    let hint = area_of(&app, |c| *c == OnClick::UndoList).expect("the undo hint");
+    mouse_at(&mut app, hint, PRESS);
+    assert!(app.undo_view.is_some() && app.undo.len() == 1, "only looked at");
+    screen(&mut app);
+    let undo = area_of(&app, |c| *c == OnClick::Undo).expect("in the popup");
     mouse_at(&mut app, undo, PRESS);
     settle(&mut app);
     assert!(r.join("alpha.txt").exists() && r.join("beta.rs").exists());
@@ -8551,4 +8556,96 @@ fn a_snapshot_is_work_and_ends() {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!(std::fs::read_dir(root(&d)).unwrap().flatten().any(|e| e.file_name().to_string_lossy().ends_with(".ncdu.json")));
+}
+
+/// What is struck out on the screen.
+fn struck(app: &mut App) -> String {
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(180, 20)).unwrap();
+    term.draw(|f| crate::ui::draw(f, app)).unwrap();
+    term.backend().buffer().content.iter().filter(|c| c.modifier.contains(ratatui::style::Modifier::CROSSED_OUT)).map(|c| c.symbol()).collect()
+}
+
+#[test]
+fn undo_shows_the_queue_and_strikes_out_what_it_undid() {
+    let (d, mut app) = fixture_with(Config { transitions: true, ..Config::default() });
+    let r = root(&d);
+    for i in 1..=7 {
+        app.send(Request::Create { path: r.join(format!("new-{i}")), dir: true });
+        settle(&mut app);
+    }
+    app.on_key(ch('U'));
+    settle(&mut app);
+    assert!(!r.join("new-7").exists());
+    let text = screen(&mut app);
+    assert!(text.contains("Undo (6)") && text.contains("new-6") && !text.contains("New folder new-1 "), "its end: {text}");
+    // struck out from the right, bit by bit
+    let label = app.redo.last().unwrap().label.clone();
+    let at = |app: &mut App, ms: u64| {
+        let v = app.undo_view.as_mut().expect("shown");
+        v.done = Some((v.done.unwrap().0, Instant::now() - Duration::from_millis(ms)));
+        struck(app)
+    };
+    let half = at(&mut app, 250);
+    assert!(!half.is_empty() && half.len() < label.len() && label.ends_with(&half), "{half}");
+    assert_eq!(at(&mut app, 600), label);
+    // again: the next one, in its place
+    app.on_key(ch('U'));
+    settle(&mut app);
+    let next = app.redo.last().unwrap().label.clone();
+    assert!(next.ends_with("new-6") && at(&mut app, 2000) == next);
+    // redo: back in the queue, the strike gone; below it the next to redo
+    app.on_key(ch('Y'));
+    settle(&mut app);
+    assert!(r.join("new-6").exists());
+    assert_eq!(at(&mut app, 2000), label);
+    // another key closes it and does what it does
+    let c = app.cursor;
+    app.on_key(key(KeyCode::Down));
+    assert!(app.undo_view.is_none() && app.cursor != c);
+    // left alone it goes
+    app.on_key(ch('U'));
+    settle(&mut app);
+    app.tick();
+    assert!(app.undo_view.is_some());
+    app.undo_view.as_mut().unwrap().touched = Instant::now() - Duration::from_secs(5);
+    app.tick();
+    assert!(app.undo_view.is_none());
+}
+
+#[test]
+fn a_refused_undo_stays_in_the_queue_until_forgotten() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    app.send(Request::Create { path: r.join("first"), dir: true });
+    app.send(Request::Rename { pairs: vec![(r.join("alpha.txt"), r.join("omega.txt"))] });
+    settle(&mut app);
+    // the name is taken again: it can't go back
+    std::fs::write(r.join("alpha.txt"), "another").unwrap();
+    app.on_key(ch('U'));
+    settle(&mut app);
+    assert_eq!(app.undo.len(), 2, "still there");
+    assert_eq!(std::fs::read_to_string(r.join("alpha.txt")).unwrap(), "another");
+    let text = screen(&mut app);
+    assert!(text.contains("bksp forget it") && struck(&mut app).is_empty(), "{text}");
+    // it waits, with the reason
+    app.undo_view.as_mut().unwrap().touched = Instant::now() - Duration::from_secs(60);
+    app.tick();
+    assert!(app.undo_view.is_some());
+    // the way free: tried again
+    std::fs::remove_file(r.join("alpha.txt")).unwrap();
+    app.on_key(ch('U'));
+    settle(&mut app);
+    assert!(r.join("alpha.txt").exists() && app.undo.len() == 1);
+    // or forgotten: only the entry goes, and the folder shown stays
+    app.on_key(ch('Y'));
+    settle(&mut app);
+    std::fs::write(r.join("alpha.txt"), "another").unwrap();
+    app.on_key(ch('U'));
+    settle(&mut app);
+    app.on_key(key(KeyCode::Backspace));
+    assert_eq!((app.undo.len(), app.cwd.clone()), (1, r.clone()));
+    assert!(r.join("omega.txt").exists() && r.join("alpha.txt").exists());
+    app.on_key(ch('U'));
+    settle(&mut app);
+    assert!(!r.join("first").exists(), "the one before");
 }

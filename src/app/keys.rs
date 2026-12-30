@@ -56,7 +56,24 @@ impl App {
     pub fn on_key(&mut self, k: KeyEvent) {
         // (back to the keys: nothing stays lit under a mouse lying there)
         self.mouse = None;
+        // the undo popup: any key but undo and redo closes it, and does what it always does
+        // (one that waits for a key: Esc only closes it, Backspace drops a refused step)
+        let shown = self.undo_view.as_ref().map(|v| (v.touched, v.pinned || v.refused.is_some()));
+        if shown.is_some_and(|(_, waits)| waits) {
+            if k.code == KeyCode::Esc {
+                self.undo_view = None;
+                return;
+            }
+            if k.code == KeyCode::Backspace && self.forget_refused() {
+                return;
+            }
+        }
         self.handle_key(k);
+        if let (Some((t, _)), Some(v)) = (shown, &self.undo_view)
+            && v.touched == t
+        {
+            self.undo_view = None;
+        }
         self.go_on_reading();
     }
 

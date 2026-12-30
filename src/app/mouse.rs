@@ -37,6 +37,9 @@ impl App {
             return Some((*r, matches!(c, OnClick::Key(_, true))));
         }
         let h = &self.hits;
+        if at(&h.undo) {
+            return None;
+        }
         // a row of a list showing `rows` rows from `offset` on
         let row = |list: Rect, offset: usize, rows: usize| (at(&list) && offset + ((y - list.y) as usize) < rows).then_some(Rect { y, height: 1, ..list });
         let calm = |r: Option<Rect>| r.map(|r| (r, false));
@@ -68,6 +71,9 @@ impl App {
             OnClick::Key(k, _) => self.on_key(k),
             OnClick::Up(p) => self.go_to_item(&p),
             OnClick::Jump => self.open_jump(),
+            OnClick::Undo => self.undo_last(),
+            OnClick::Redo => self.redo_last(),
+            OnClick::UndoList => self.toggle_undo_list(),
         }
         true
     }
@@ -78,6 +84,16 @@ impl App {
         self.mouse = (!matches!(m.kind, MouseEventKind::Drag(_))).then_some((x, y));
         if m.kind == MouseEventKind::Moved {
             return;
+        }
+        // the undo popup lies over the rest; a click beside it closes it
+        if matches!(m.kind, MouseEventKind::Down(_)) && self.undo_view.is_some() {
+            if self.hits.undo.contains((x, y).into()) {
+                self.click_area(x, y);
+                return;
+            }
+            if !self.hits.areas.iter().any(|(r, c)| r.contains((x, y).into()) && *c == OnClick::UndoList) {
+                self.undo_view = None;
+            }
         }
         // a scrollbar: pressed, it jumps there; dragged, it follows; let go, done
         match m.kind {

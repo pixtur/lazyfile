@@ -767,6 +767,25 @@ pub struct ScrollBar {
     pub view: usize,
 }
 
+/// The undo popup: shown for a moment by undo and redo, or until closed.
+pub struct UndoView {
+    /// The last press, or when what it began was done: closes a while after.
+    pub touched: Instant,
+    /// Opened to look: stays until a key.
+    pub pinned: bool,
+    /// The last one done: which way, and when (its animation).
+    pub done: Option<(ops::DoneKind, Instant)>,
+    /// The last one didn't work: why, and where in the undo queue it is again.
+    pub refused: Option<(String, Option<usize>)>,
+}
+
+/// An undo or redo on its way: put back where it was if it is refused.
+pub struct Undoing {
+    pub batch: Batch,
+    pub kind: ops::DoneKind,
+    pub at: usize,
+}
+
 /// What a click on an area does.
 #[derive(Clone, Debug, PartialEq)]
 pub enum OnClick {
@@ -776,6 +795,10 @@ pub enum OnClick {
     Up(PathBuf),
     /// The part of the path that doesn't fit: the jump list.
     Jump,
+    Undo,
+    Redo,
+    /// The undo popup, opened to look (or closed again).
+    UndoList,
 }
 
 /// Screen areas of the last frame, for the mouse.
@@ -784,6 +807,8 @@ pub struct Hits {
     /// What a click does where, the topmost last (made anew every frame): the folders of the
     /// path, the key hints. (Rows have lists of their own below; [`App::clickable`] knows all.)
     pub areas: Vec<(Rect, OnClick)>,
+    /// The undo popup.
+    pub undo: Rect,
     pub list: Rect,
     /// The rows of the list of commands (a click runs one).
     pub commands: Vec<(Rect, &'static str)>,
@@ -1068,6 +1093,9 @@ pub struct App {
     busy_done: HashSet<String>,
     pub undo: Vec<Batch>,
     pub redo: Vec<Batch>,
+    pub undo_view: Option<UndoView>,
+    /// Taken from the queues and on their way, in order.
+    pub undoing: std::collections::VecDeque<Undoing>,
     undo_path: Option<PathBuf>,
     /// Requests sent to the worker and not finished yet.
     pub pending: usize,
@@ -1323,6 +1351,8 @@ impl App {
             busy_done: HashSet::new(),
             undo: ops::load_undo(env.undo.as_deref()),
             redo: Vec::new(),
+            undo_view: None,
+            undoing: Default::default(),
             undo_path: env.undo.clone(),
             pending: 0,
             progress: None,
