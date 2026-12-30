@@ -9528,7 +9528,7 @@ fn the_strip_of_changes_stays_shows_where_you_are_and_takes_clicks() {
     let y = app.hits.diff_strip.as_ref().unwrap().area.y as usize;
     let strip_x = app.hits.diff_strip.as_ref().unwrap().area.x as usize;
     let whole = |l: &str, dot: char| l.chars().skip(strip_x).take(app.hits.diff_strip.as_ref().unwrap().area.width as usize).filter(|&c| c == dot).count();
-    assert!(whole(&screen[y], '⣀') > 50 && whole(&screen[y + 1], '⠉') > 50, "two lines, touching: {screen:#?}");
+    assert!(whole(&screen[y], '▁') > 50 && whole(&screen[y + 1], '▔') > 50, "two lines, touching: {screen:#?}");
     // lined up: a changed line has both dots in the same column
     let [old, new] = &app.hits.diff_strip.as_ref().unwrap().dots;
     assert!(old.iter().filter(|d| **d).count() >= 10 && old == new, "{old:?} {new:?}");

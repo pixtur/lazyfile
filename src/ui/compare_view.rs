@@ -515,11 +515,11 @@ const TRACK: f32 = 0.2;
 
 /// Where in a file the changes are: a dot for each spot that changed, the left side's
 /// above, the right side's right below, in their colors, two columns a character. Between
-/// them the same dots go on, faint: two lines the changes stand on.
+/// them a faint line in each row, as below the calendar's dots: the two touch.
 pub(super) fn spots_lines(spots: &crate::compare::Spots, width: usize, colors: [Color; 2]) -> [Line<'static>; 2] {
     let cols = width.max(1) * 2;
     // `dots`: the braille dots of the left and the right column
-    let line = |spots: &[bool], dots: [u32; 2], color: Color| -> Line<'static> {
+    let line = |spots: &[bool], dots: [u32; 2], gap: char, color: Color| -> Line<'static> {
         let n = spots.len().max(1);
         let changed = |c: usize| {
             let (a, b) = (c * n / cols, ((c + 1) * n / cols).max(c * n / cols + 1).min(n));
@@ -531,7 +531,7 @@ pub(super) fn spots_lines(spots: &crate::compare::Spots, width: usize, colors: [
         let mut spans: Vec<Span<'static>> = Vec::new();
         for i in 0..width {
             let bits = (if changed(2 * i) { dots[0] } else { 0 }) | (if changed(2 * i + 1) { dots[1] } else { 0 });
-            let (c, st) = if bits == 0 { (glyph(dots[0] | dots[1]), fg(track)) } else { (glyph(bits), fg(color)) };
+            let (c, st) = if bits == 0 { (gap, fg(track)) } else { (glyph(bits), fg(color)) };
             match spans.last_mut() {
                 Some(s) if s.style == st => s.content.to_mut().push(c),
                 _ => spans.push(Span::styled(c.to_string(), st)),
@@ -540,7 +540,7 @@ pub(super) fn spots_lines(spots: &crate::compare::Spots, width: usize, colors: [
         Line::from(spans)
     };
     // (the bottom dots, then the top ones: they touch)
-    [line(&spots[0], [0x40, 0x80], colors[0]), line(&spots[1], [0x01, 0x08], colors[1])]
+    [line(&spots[0], [0x40, 0x80], '▁', colors[0]), line(&spots[1], [0x01, 0x08], '▔', colors[1])]
 }
 
 /// A side's color as the strip has it: quieter than the lines themselves.
