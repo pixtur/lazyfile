@@ -54,6 +54,7 @@ The table writes the commands as in the `commander` scheme (`S`, `M`, `R`, …);
 | `O` | Open with the default app |
 | `P` | Copy the paths to the clipboard |
 | `Ctrl+C` | Copy the files to the clipboard (paste into any app); while copying, trashing or deleting: stop |
+| `Alt+C` `Alt+Shift+C` | A new [collection](../README.md#collections) of the selection (in a search without one: of its hits); with `Shift`: added to the one there is |
 | `Ctrl+V` | Paste files from the clipboard here |
 | `Ctrl+G` | Drag the files into other apps from a small window (ripdrag / dragon-drop; on Windows built in) |
 | `S` `I` | Sort by name / date / size / type; invert. By name: folders first, `file2` before `file10`, and names starting with `_` `!` `-` (punctuation) before digits, digits before letters |
@@ -116,8 +117,8 @@ Each action is also a command: `:trash`, `:hidden`, `:new_folder`.
 | `invert_selection` | | | Invert the selection here: selected rows (of the matches, in a search its hits) unselected, the others selected; elsewhere it stays |
 | `select_missing` | | | Two panels: select the files here (in the selection, else all below this folder) whose content is nowhere on the other side. Renamed, moved or with another date is not missing. Either side can be a snapshot |
 | `select_doubles` | | | Two panels: select the files here (in the selection, else all below this folder) whose content is on the other side too, under any name. Always compared by content |
-| `collect` | | | A new [collection](../README.md#collections) of the selection (or a search's hits, or the command output's paths), instead of what it held (`U` brings that back) |
-| `collect_add` | | | Add them to the collection |
+| `collect` | `alt-c` | `alt-c` | A new [collection](../README.md#collections) of the selection (or a search's hits, or the command output's paths), instead of what it held (`U` brings that back) |
+| `collect_add` | `alt-C` | `alt-C` | Add them to the collection |
 | `collection` | | | Open the collection |
 | `uncollect` | `X` | `X` | Take the selection (or the focused row) out of the collection: the files stay |
 | `collect_copies` | | | The collection becomes the focused file and its copies elsewhere, to sort out which to keep |

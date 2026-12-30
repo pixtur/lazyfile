@@ -199,6 +199,8 @@ impl App {
                 let paths = if self.selection.is_empty() { s.focused().into_iter().collect() } else { self.ordered_selection() };
                 self.copy_files_of(paths);
             }
+            // Alt+C: the selected hits, else all of them, are the collection (with Shift: added)
+            KeyCode::Char('c' | 'C') if k.modifiers.contains(KeyModifiers::ALT) && !k.modifiers.contains(KeyModifiers::CONTROL) => self.collect_key(&k),
             // P: their paths as text; the search stays
             KeyCode::Char('P') if !s.in_grep && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => {
                 let paths = if self.selection.is_empty() { s.focused().into_iter().collect() } else { self.ordered_selection() };
@@ -683,6 +685,8 @@ impl App {
             // what only hands the file out (drag, the clipboard, its paths, its app, the
             // editor): done as in the list, still reading
             KeyCode::Char('g' | 'c') if k.modifiers == KeyModifiers::CONTROL => return false,
+            // (collecting too)
+            KeyCode::Char('c' | 'C') if k.modifiers.contains(KeyModifiers::ALT) && !k.modifiers.contains(KeyModifiers::CONTROL) => return false,
             KeyCode::Char('P' | 'O' | 'E') if !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) && matches!(self.mode, Mode::Normal) => return false,
             // Enter: opened with its app, still reading (into a folder or an archive: not)
             KeyCode::Enter if self.preview_entry().is_some_and(|e| !e.is_dir && (matches!(self.mode, Mode::Search(_)) || !(super::is_archive(&e) || crate::collection::is_collection(&e.path)))) => return false,

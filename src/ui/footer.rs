@@ -756,7 +756,7 @@ pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
         &[("X", "uncollect"), ("tab", "two panels"), ("D", "trash"), ("esc", "clear selection"), (":", "commands")]
     } else if app.selection_here() {
         // everything selected is here: two panels to move it elsewhere
-        &[("tab", "two panels"), ("D", "trash"), ("esc", "clear selection"), (":", "commands")]
+        &[("tab", "two panels"), ("D", "trash"), ("alt-c", "collect"), ("esc", "clear selection"), (":", "commands")]
     } else if app.collection.is_some() && !app.selection.is_empty() {
         // (into a collection nothing moves: the paths are added)
         &[("C", "add here"), ("esc", "clear selection"), (":", "commands")]

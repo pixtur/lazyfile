@@ -520,11 +520,11 @@ A file collected inside a [snapshot](#snapshots) is only a record: the row says 
 snapshot` and shows the size and date from then. It doesn't stand for the real file, even
 where that still exists.
 
-- **`:collect`** makes a new collection: of the selection; without one, of a search's hits
+- **`Alt+C`** (`:collect`) makes a new collection: of the selection; without one, of a search's hits
   (`:collect` in the search, which you stay in); else of the paths in the command output shown
   (`:!find . -name "*.jpg"`, or `:find_duplicates`, whose groups it collects). What it held
   before is replaced; `U` brings that back. You stay where you are.
-- **`:collect_add`** adds them to it instead. Paths it has stay once.
+- **`Alt+Shift+C`** (`:collect_add`) adds them to it instead. Paths it has stay once.
 - **`:collection`** opens it. So does its row at the top of the [jump list](#jump-list),
   which says how many paths it holds; `M` / `C` onto that row add the files to it
   (nothing moves).

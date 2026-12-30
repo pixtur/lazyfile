@@ -67,7 +67,8 @@ made room for two panels and a jump list.
 - **`:select_doubles`** is the counterpart: the files whose content is on the other side too,
   always compared by content.
 - **`:collect` makes a new collection** instead of adding to the old one, whose files turned up
-  unexpectedly; `U` brings the old one back. `:collect_add` adds.
+  unexpectedly; `U` brings the old one back. `:collect_add` adds. Their keys: `Alt+C` and
+  `Alt+Shift+C`, in the search too.
 - `ctrl-c stop` works wherever the footer shows it (the jump list, a search, `:compare`, …), not
   only in the list, and stops at once also among many files of the same size.
 - The jump list says whether a drive has an index: `(indexed)`, `(indexing…)`, or `(add index)` to

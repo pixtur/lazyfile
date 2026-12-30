@@ -182,8 +182,6 @@ impl App {
             crate::keymap::Target::Named("search_filters") => self.search_filters(),
             crate::keymap::Target::Named("journal") => self.show_journal(),
             crate::keymap::Target::Named("invert_selection") => self.invert_selection(),
-            crate::keymap::Target::Named("collect") => self.collect(),
-            crate::keymap::Target::Named("collect_add") => self.collect_add(),
             crate::keymap::Target::Named("collect_copies") => self.collect_copies(),
             crate::keymap::Target::Named("select_missing") => self.select_missing(Want::Missing),
             crate::keymap::Target::Named("select_doubles") => self.select_missing(Want::Doubles),
@@ -199,6 +197,10 @@ impl App {
     /// keyboard: the first one ran (and is undoable), the second doesn't.
     pub(super) fn guard_holds_back(&mut self, k: &KeyEvent) -> bool {
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+        // (Alt+Shift+C collects: no files change)
+        if k.modifiers.contains(KeyModifiers::ALT) {
+            return false;
+        }
         let what = match k.code {
             KeyCode::Char('D') | KeyCode::F(8) | KeyCode::Delete => "trash",
             KeyCode::Char('M') | KeyCode::F(6) => "move",
@@ -367,6 +369,12 @@ impl App {
     pub(super) fn collect(&mut self) {
         let Some(paths) = self.paths_to_collect() else { return };
         self.collect_only(paths);
+    }
+
+    /// Alt+C: a new collection; with Shift: added to it. (Terminals say Shift as the capital,
+    /// as the modifier, or both.)
+    pub(super) fn collect_key(&mut self, k: &KeyEvent) {
+        if k.code == KeyCode::Char('C') || k.modifiers.contains(KeyModifiers::SHIFT) { self.collect_add() } else { self.collect() }
     }
 
     /// `:collect_add`: the same, added to what the collection holds.
@@ -1245,6 +1253,7 @@ impl App {
                 self.info("Reloaded");
             }
             KeyCode::Char('u') if ctrl => self.set_filter(String::new()),
+            KeyCode::Char('c' | 'C') if alt && !ctrl => self.collect_key(&k),
             KeyCode::Char('z') if alt => {
                 self.wrap = !self.wrap;
                 self.info(if self.wrap { "Long lines wrap" } else { "Long lines run on" });

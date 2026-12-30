@@ -9129,3 +9129,45 @@ fn the_collection_is_by_folder_in_the_other_list_too() {
     settle(&mut app);
     assert_eq!(app.group_at(app.cursor).unwrap().name, "Rap/Solo");
 }
+
+#[test]
+fn alt_c_collects_and_with_shift_adds() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let c = crate::collection::the(&d.path().join("side/collections"));
+    let held = || crate::collection::read(&c).unwrap_or_default();
+    let alt = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::ALT);
+    app.selection.insert(r.join("alpha.txt"));
+    assert!(footer(&mut app).contains("alt-c collect"));
+    app.on_key(alt('c'));
+    settle(&mut app);
+    assert_eq!(held(), [r.join("alpha.txt")]);
+    // with Shift: added, however the terminal says Shift; right after another command too
+    app.last_weighty = Some(("trash", Instant::now()));
+    app.selection.insert(r.join("beta.rs"));
+    app.on_key(alt('C'));
+    app.selection.insert(r.join("src/main.rs"));
+    app.on_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::ALT | KeyModifiers::SHIFT));
+    settle(&mut app);
+    assert_eq!(held().len(), 3);
+    // the vim keys: the same; reading goes on
+    app.cfg.keys = "vim".into();
+    app.reading = true;
+    app.selection.insert(r.join("beta.rs"));
+    app.on_key(alt('c'));
+    settle(&mut app);
+    assert!(app.reading);
+    assert_eq!(held(), [r.join("beta.rs")]);
+    app.reading = false;
+    // in the search: its hits, and the search stays, nothing typed into it
+    app.start_search();
+    type_text(&mut app, "main");
+    wait_search(&mut app);
+    app.on_key(alt('C'));
+    settle(&mut app);
+    assert!(matches!(&app.mode, Mode::Search(s) if s.input.text() == "main"));
+    assert_eq!(held(), [r.join("beta.rs"), r.join("src/main.rs")]);
+    app.on_key(alt('c'));
+    settle(&mut app);
+    assert_eq!(held(), [r.join("src/main.rs")]);
+}
