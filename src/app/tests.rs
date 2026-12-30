@@ -5398,7 +5398,7 @@ fn collections_are_in_the_jump_list_and_take_what_is_sent_to_them() {
     app.on_key(ch('M'));
     let rows = app.jump_rows();
     let at = rows.iter().position(|row| row.kind == JumpKind::Collection && row.path == c).expect("listed");
-    assert_eq!(rows[at].label, "collection · 1 path");
+    assert_eq!(rows[at].label, "Collection (1 path)");
     if let Mode::History(h) = &mut app.mode {
         h.cursor = at;
     }
@@ -5446,7 +5446,13 @@ fn the_collection_is_added_to_and_lasts_until_dropped() {
     assert_eq!(rows.iter().filter(|r| r.kind == JumpKind::Collection).count(), 1);
     assert!(rows.iter().find(|r| r.kind != JumpKind::Here).is_some_and(|row| row.kind == JumpKind::Collection && row.label.contains("3 paths")));
     let text = screen(&mut app);
-    assert!(text.contains("≡ collection · 3 paths"), "{text}");
+    assert!(text.contains("≡ Collection (3 paths)"), "{text}");
+    // under the bookmarks' heading, a line between it and them
+    app.bookmarks.add_numbered(&r.join("src"));
+    let text: Vec<String> = screen(&mut app).chars().collect::<Vec<_>>().chunks(180).map(|l| l.iter().take(50).collect()).collect();
+    let at = text.iter().position(|l| l.contains("≡ Collection")).unwrap();
+    assert!(text[at - 1].contains("bookmarks ─") && text[at + 1].trim().is_empty() && text[at + 2].contains("1 ") && text[at + 2].contains("src/"), "{text:#?}");
+    app.bookmarks.remove(0);
     assert!(!screen_text(&mut app).contains(".collection"), "no storage path on its row");
     app.on_key(key(KeyCode::Esc));
     // :collection opens it: each row its folder, then its name, as the search shows them

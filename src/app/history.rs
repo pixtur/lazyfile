@@ -100,7 +100,7 @@ impl App {
             let n = crate::collection::count(&c);
             if n > 0 {
                 let s = if n == 1 { "" } else { "s" };
-                rows.push(JumpRow { label: format!("collection · {n} path{s}"), go: c.clone(), path: c, kind: JumpKind::Collection, key: None });
+                rows.push(JumpRow { label: format!("Collection ({n} path{s})"), go: c.clone(), path: c, kind: JumpKind::Collection, key: None });
             }
         }
         for (i, b) in self.bookmarks.list.iter().enumerate() {

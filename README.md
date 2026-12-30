@@ -532,7 +532,7 @@ where that still exists.
   (`:!find . -name "*.jpg"`, or `:find_duplicates`, whose groups it collects). What it held
   before is replaced; `U` brings that back. You stay where you are.
 - **`Alt+Shift+C`** (`:collect_add`) adds them to it instead. Paths it has stay once.
-- **`:collection`** opens it. So does its row at the top of the [jump list](#jump-list),
+- **`:collection`** opens it. So does its row above the bookmarks in the [jump list](#jump-list),
   which says how many paths it holds; `M` / `C` onto that row add the files to it
   (nothing moves).
 - **`X`** (`:uncollect`) takes the selection (or the focused row) out of it. The files stay

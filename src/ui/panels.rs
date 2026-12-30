@@ -356,11 +356,11 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
     // the number column only when a bookmark has one (or for the collection's icon)
     let gutter = if rows.iter().any(|r| r.key.is_some() || r.kind == JumpKind::Collection) { 2 } else { 0 };
     let section = |k: JumpKind| match k {
-        JumpKind::Bookmark(_) => Some("bookmarks"),
+        JumpKind::Collection | JumpKind::Bookmark(_) => Some("bookmarks"),
         JumpKind::Drive => Some("drives"),
         JumpKind::Recent => Some("recent"),
         JumpKind::Found => Some("found"),
-        JumpKind::Here | JumpKind::Collection | JumpKind::Typed | JumpKind::Drilled | JumpKind::Sub => None,
+        JumpKind::Here | JumpKind::Typed | JumpKind::Drilled | JumpKind::Sub => None,
     };
     // the shown lines: a heading where a section starts, then its rows
     let mut lines: Vec<(Option<usize>, Line)> = Vec::new();
@@ -385,6 +385,10 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
             }
             let head = format!("{s} ");
             lines.push((None, Line::from(vec![Span::raw(" ".repeat(out)), Span::styled(head.clone(), fg(blend(accent, BASE, 0.7))), Span::styled("─".repeat(w.saturating_sub(head.width())), fg(blend(accent, BASE, 0.25)))])));
+        }
+        // (the collection: under the same heading, a line between it and the bookmarks)
+        if matches!(r.kind, JumpKind::Bookmark(_)) && i > 0 && rows[i - 1].kind == JumpKind::Collection {
+            lines.push((None, Line::raw("")));
         }
         let bg = if i == cursor { cursor_bg() } else { BASE };
         let dim = fg(blend(OVERLAY0, bg, 0.85));
@@ -486,7 +490,10 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
             }
         };
         if own {
-            mark(&name, bright, &ranges(&r.label), 0, &mut spans);
+            // (the collection: how many it holds, fainter)
+            let (head, count) = name.split_at(if r.kind == JumpKind::Collection { name.find(" (").unwrap_or(name.len()) } else { name.len() });
+            mark(head, bright, &ranges(&r.label), 0, &mut spans);
+            mark(count, dim, &ranges(&r.label), head.chars().count(), &mut spans);
             if let Some((t, offer)) = note {
                 // (what can be done: a little brighter than what is)
                 spans.push(Span::styled(format!(" ({t})"), if offer { fg(if marked { LAVENDER } else { blend(LAVENDER, bg, 0.6) }) } else { dim.italic() }));
