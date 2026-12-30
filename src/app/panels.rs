@@ -171,6 +171,18 @@ impl App {
         if left == right {
             return self.info("Both panels show the same folder");
         }
+        self.compare_folders(left, right, only);
+    }
+
+    /// Names taken where a copy or move goes: compared instead, to choose file by file.
+    pub(super) fn compare_clash(&mut self) {
+        let Mode::Conflict { request, .. } = &self.mode else { return };
+        if let Some((left, right, only)) = clash_sides(request) {
+            self.compare_folders(left, right, only);
+        }
+    }
+
+    fn compare_folders(&mut self, left: PathBuf, right: PathBuf, only: Only) {
         self.mode = Mode::Compare(Box::new(CompareView {
             read_only: [crate::drives::read_only(&left), crate::drives::read_only(&right)],
             one_way: None,
@@ -825,4 +837,27 @@ impl Panel {
         self.filter.clear();
         std::mem::replace(&mut self.dir, up)
     }
+}
+
+/// The names a comparison is limited to, on each side.
+type Only = [Option<Vec<String>>; 2];
+
+/// The two folders to compare for a copy or move whose names are taken (the originals
+/// left), and the names it is about; None: the items come from several folders, or from
+/// inside an archive.
+pub fn clash_sides(request: &ops::Request) -> Option<(PathBuf, PathBuf, Only)> {
+    let (ops::Request::Copy { sources, dest, under: None, .. } | ops::Request::Move { sources, dest, under: None, .. }) = request else { return None };
+    let from = sources.first()?.parent()?;
+    if sources.iter().any(|s| s.parent() != Some(from) || ops::in_archive(s)) {
+        return None;
+    }
+    let folder = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir());
+    if let [one] = sources.as_slice() {
+        let there = dest.join(one.file_name()?);
+        if folder(one) && folder(&there) {
+            return Some((one.clone(), there, [None, None]));
+        }
+    }
+    let names: Vec<String> = sources.iter().filter_map(|s| s.file_name()).map(|n| n.to_string_lossy().into_owned()).collect();
+    Some((from.to_path_buf(), dest.clone(), [Some(names.clone()), Some(names)]))
 }

@@ -542,17 +542,15 @@ pub fn free_name(dir: &Path, name: &str) -> PathBuf {
     if std::fs::symlink_metadata(&first).is_err() {
         return first;
     }
-    let (stem, ext) = match name.rsplit_once('.') {
-        Some((s, e)) if !s.is_empty() => (s.to_string(), format!(".{e}")),
-        _ => (name.to_string(), String::new()),
-    };
-    for i in 2.. {
-        let p = dir.join(format!("{stem} ({i}){ext}"));
-        if std::fs::symlink_metadata(&p).is_err() {
-            return p;
-        }
+    (2..).map(|i| numbered_name(dir, name, i)).find(|p| std::fs::symlink_metadata(p).is_err()).expect("endless")
+}
+
+/// `name (2).ext`.
+pub fn numbered_name(dir: &Path, name: &str, n: usize) -> PathBuf {
+    match name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() => dir.join(format!("{stem} ({n}).{ext}")),
+        _ => dir.join(format!("{name} ({n})")),
     }
-    unreachable!()
 }
 
 #[cfg(test)]

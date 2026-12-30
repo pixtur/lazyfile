@@ -139,15 +139,14 @@ pub struct SyncMove {
 /// What to do when a target name exists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Conflict {
+    /// Left out, whole (nothing was there when it was asked for).
     Skip,
-    /// The existing file goes to the trash first.
+    /// Folders are merged, what is the same stays; a file that differs is replaced, the
+    /// old one goes to the trash.
     Overwrite,
-    /// "name (2).ext".
+    /// Folders are merged, what is the same stays; a file that differs goes beside the one
+    /// there: "name (2).ext".
     KeepBoth,
-    /// A copy goes on where an earlier one stopped: into the folder there, only what's
-    /// missing; a file there of the same size and date stays, another goes to the trash
-    /// and is copied again. (A move: as Skip.)
-    Resume,
 }
 
 /// What a copy does with names the target's file system can't hold (FAT, exFAT: no
@@ -247,7 +246,8 @@ impl Request {
         match self {
             Request::Create { .. } | Request::Rename { .. } => true,
             Request::Chmod { recursive, .. } => !recursive,
-            Request::Move { sources, dest, .. } => sources.iter().all(|s| same_device(s, dest)),
+            // (merged into folders there: file by file)
+            Request::Move { sources, dest, conflict, .. } => *conflict == Conflict::Skip && sources.iter().all(|s| same_device(s, dest)),
             // (the folder is new: beside them, on their drive if they're on the one shown)
             Request::Group { dir, sources } => dir.parent().is_some_and(|p| sources.iter().all(|s| same_device(s, p))),
             _ => false,
@@ -364,7 +364,11 @@ pub trait TrashBin: Send + Sync {
     /// A batch starts: what was read of the trash before may be out of date.
     fn start(&self) {}
     fn trash(&self, p: &Path) -> Result<()>;
-    /// Take the most recently trashed item that came from `original` back out.
+    /// These are restored later on: found now, before something else that was at the same
+    /// place goes to the trash too (it would be the latest).
+    fn remember(&self, _originals: &[&Path]) {}
+    /// Take the item that came from `original` back out: the one remembered, else the most
+    /// recently trashed.
     fn restore(&self, original: &Path) -> Result<()>;
 }
 
@@ -375,15 +379,56 @@ pub struct SystemTrash {
     /// item restored. Listed again after something was trashed.
     #[cfg(any(windows, all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))))]
     listed: std::sync::Mutex<Option<std::collections::HashMap<PathBuf, Vec<trash::TrashItem>>>>,
+    /// What [`TrashBin::remember`] found.
+    #[cfg(any(windows, all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))))]
+    kept: std::sync::Mutex<std::collections::HashMap<PathBuf, InTrash>>,
     /// Folders of their own for big jobs on exFAT and FAT drives.
     #[cfg(target_os = "linux")]
     jobs: std::sync::Mutex<crate::job_trash::Jobs>,
+}
+
+/// Where an item is in the system trash.
+#[cfg(any(windows, all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))))]
+enum InTrash {
+    Standard(trash::TrashItem),
+    #[cfg(target_os = "linux")]
+    Job(crate::job_trash::Kept),
+}
+
+#[cfg(any(windows, all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))))]
+impl SystemTrash {
+    /// The latest that came from `original`.
+    fn find(&self, original: &Path) -> Result<Option<InTrash>> {
+        let mut listed = self.listed.lock().unwrap();
+        if listed.is_none() {
+            let mut by_path: std::collections::HashMap<PathBuf, Vec<trash::TrashItem>> = Default::default();
+            for i in trash::os_limited::list().map_err(|e| anyhow!("trash: {e}"))? {
+                by_path.entry(i.original_path()).or_default().push(i);
+            }
+            *listed = Some(by_path);
+        }
+        let items = listed.as_mut().and_then(|l| l.get_mut(original));
+        // in a big job's folder: that one, unless a later one went to the standard trash
+        #[cfg(target_os = "linux")]
+        {
+            let later = items.as_ref().and_then(|v| v.iter().map(|i| i.time_deleted).max());
+            if let Some(kept) = self.jobs.lock().unwrap().find(original).filter(|k| later.is_none_or(|t| k.time >= t)) {
+                return Ok(Some(InTrash::Job(kept)));
+            }
+        }
+        // (taken off the list: it is about to be restored)
+        Ok(items.and_then(|v| {
+            let latest = (0..v.len()).max_by_key(|&i| v[i].time_deleted)?;
+            Some(InTrash::Standard(v.remove(latest)))
+        }))
+    }
 }
 
 impl TrashBin for SystemTrash {
     #[cfg(any(windows, all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))))]
     fn start(&self) {
         *self.listed.lock().unwrap() = None;
+        self.kept.lock().unwrap().clear();
         #[cfg(target_os = "linux")]
         {
             *self.jobs.lock().unwrap() = Default::default();
@@ -411,31 +456,30 @@ impl TrashBin for SystemTrash {
     }
 
     #[cfg(any(windows, all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))))]
+    fn remember(&self, originals: &[&Path]) {
+        let mut kept = self.kept.lock().unwrap();
+        for p in originals {
+            // (not found: said when it is to be restored)
+            if !kept.contains_key(*p)
+                && let Ok(Some(found)) = self.find(p)
+            {
+                kept.insert(p.to_path_buf(), found);
+            }
+        }
+    }
+
+    #[cfg(any(windows, all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))))]
     fn restore(&self, original: &Path) -> Result<()> {
-        let mut listed = self.listed.lock().unwrap();
-        if listed.is_none() {
-            let mut by_path: std::collections::HashMap<PathBuf, Vec<trash::TrashItem>> = Default::default();
-            for i in trash::os_limited::list().map_err(|e| anyhow!("trash: {e}"))? {
-                by_path.entry(i.original_path()).or_default().push(i);
-            }
-            *listed = Some(by_path);
+        let kept = self.kept.lock().unwrap().remove(original);
+        let found = match kept {
+            Some(k) => Some(k),
+            None => self.find(original)?,
+        };
+        match found.ok_or_else(|| anyhow!("{} is no longer in the trash", original.display()))? {
+            #[cfg(target_os = "linux")]
+            InTrash::Job(kept) => self.jobs.lock().unwrap().restore(&kept, original),
+            InTrash::Standard(item) => trash::os_limited::restore_all([item]).map_err(|e| anyhow!("restore: {e}")),
         }
-        // in a big job's folder: that one, unless a later one went to the standard trash
-        #[cfg(target_os = "linux")]
-        {
-            let later = listed.as_ref().and_then(|l| l.get(original)).and_then(|v| v.iter().map(|i| i.time_deleted).max());
-            let mut jobs = self.jobs.lock().unwrap();
-            if let Some(kept) = jobs.find(original).filter(|k| later.is_none_or(|t| k.time >= t)) {
-                return jobs.restore(&kept, original);
-            }
-        }
-        let item = listed
-            .as_mut()
-            .and_then(|l| l.remove(original))
-            .and_then(|items| items.into_iter().max_by_key(|i| i.time_deleted))
-            .ok_or_else(|| anyhow!("{} is no longer in the trash", original.display()))?;
-        drop(listed);
-        trash::os_limited::restore_all([item]).map_err(|e| anyhow!("restore: {e}"))
     }
 
     #[cfg(not(any(windows, all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))))]
@@ -449,13 +493,14 @@ impl TrashBin for SystemTrash {
 pub struct FolderTrash {
     pub dir: PathBuf,
     items: std::sync::Mutex<Vec<(PathBuf, PathBuf)>>,
+    kept: std::sync::Mutex<Vec<(PathBuf, PathBuf)>>,
 }
 
 #[cfg_attr(not(test), allow(dead_code))]
 impl FolderTrash {
     pub fn new(dir: PathBuf) -> FolderTrash {
         std::fs::create_dir_all(&dir).ok();
-        FolderTrash { dir, items: Default::default() }
+        FolderTrash { dir, items: Default::default(), kept: Default::default() }
     }
 }
 
@@ -474,16 +519,26 @@ fn move_across(from: &Path, to: &Path) -> Result<()> {
 }
 
 impl TrashBin for FolderTrash {
+    fn start(&self) {
+        self.kept.lock().unwrap().clear();
+    }
+    fn remember(&self, originals: &[&Path]) {
+        let items = self.items.lock().unwrap();
+        *self.kept.lock().unwrap() = originals.iter().filter_map(|p| items.iter().rfind(|(o, _)| o == p).cloned()).collect();
+    }
     fn trash(&self, p: &Path) -> Result<()> {
         let mut items = self.items.lock().unwrap();
-        let slot = self.dir.join(items.len().to_string());
+        // (a number never used: restored items leave gaps)
+        let slot = (items.len()..).map(|n| self.dir.join(n.to_string())).find(|s| !exists(s)).expect("endless");
         move_across(p, &slot)?;
         items.push((p.to_path_buf(), slot));
         Ok(())
     }
     fn restore(&self, original: &Path) -> Result<()> {
         let mut items = self.items.lock().unwrap();
-        let i = items.iter().rposition(|(o, _)| o == original).ok_or_else(|| anyhow!("not in trash"))?;
+        let mut kept = self.kept.lock().unwrap();
+        let known = kept.iter().position(|(o, _)| o == original).map(|i| kept.remove(i));
+        let i = items.iter().rposition(|i| known.as_ref().map_or(i.0 == original, |k| i == k)).ok_or_else(|| anyhow!("not in trash"))?;
         let (o, slot) = items.remove(i);
         move_across(&slot, &o)?;
         Ok(())
@@ -583,6 +638,7 @@ pub fn run(req: Request, ctx: &mut Ctx) -> (Batch, Option<String>) {
     ctx.trash.start();
     ctx.journal.write("start", &label, &serde_json::Value::Null);
     SKIPPED.with(|n| n.set(0));
+    SAME.with(|n| n.set(0));
     BAD_NAMES.with(|b| b.borrow_mut().clear());
     GUESS.with(|g| *g.borrow_mut() = None);
     let names = match &req {
@@ -590,6 +646,7 @@ pub fn run(req: Request, ctx: &mut Ctx) -> (Batch, Option<String>) {
         _ => Names::Refuse,
     };
     NAMES.with(|n| n.set((names, 0)));
+    let moving = matches!(req, Request::Move { .. });
     let res = match req {
         Request::Copy { sources, dest, conflict, under, .. } => transfer(&sources, &dest, conflict, false, under.as_deref(), &mut batch, ctx),
         Request::Duplicate { source, target } => duplicate(&source, &target, &mut batch, ctx),
@@ -657,6 +714,10 @@ pub fn run(req: Request, ctx: &mut Ctx) -> (Batch, Option<String>) {
             _ => format!("{changed} name{s} the drive can't hold copied with _"),
         });
     }
+    let same = SAME.with(|n| n.get());
+    if same > 0 && batch.note.is_none() {
+        batch.note = Some(format!("{same} {} there already{}", if same == 1 { "was" } else { "were" }, if moving { ", the originals are in the trash" } else { "" }));
+    }
     let err = res.err().map(|e| format!("{e:#}"));
     ctx.journal.write(if err.is_some() { "failed" } else { "done" }, &label, &serde_json::json!({ "error": err }));
     (batch, err)
@@ -695,7 +756,7 @@ fn do_step(p: Planned, batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
     let step = match p {
         Planned::Copy(from, to) => {
             // (where in it the copy is, for the marks: relative to this item)
-            COPYING.with(|c| *c.borrow_mut() = from.clone());
+            COPYING.with(|c| *c.borrow_mut() = MERGING.with(|m| m.borrow().clone()).unwrap_or_else(|| from.clone()));
             if let Err(e) = copy_any(&from, &to, ctx) {
                 // a folder stopped (or failed) part way: what's copied whole stays (hours
                 // of copying aren't thrown away; the file being written went), as a step
@@ -1015,7 +1076,7 @@ fn transfer(sources: &[PathBuf], dest: &Path, conflict: Conflict, moving: bool, 
     let label = batch.label.clone();
     let cancel = ctx.cancel;
     let mut counted = 0usize;
-    let resuming = conflict == Conflict::Resume && !moving;
+    let merging = matches!(conflict, Conflict::Overwrite | Conflict::KeepBoth);
     // on a drive with an index: what that remembers, and the copy starts at once; each
     // folder is checked as the copy gets to it (see [`entered`]). Not for a move: failing
     // part way it undoes the folder it is at, so what can go wrong is found out before
@@ -1024,8 +1085,11 @@ fn transfer(sources: &[PathBuf], dest: &Path, conflict: Conflict, moving: bool, 
     // (the bytes with such names: left out below, but taken off as the copy gets there)
     let mut bad_bytes = 0;
     for s in &crossing {
+        // merged into what is there: only what's missing or differs counts (for the space,
+        // the time left)
+        let there = (merging && !in_archive(s)).then(|| target_of(s, dest, under)).filter(|t| exists(t));
         if !moving
-            && !resuming
+            && there.is_none()
             && !in_archive(s)
             && std::fs::symlink_metadata(s).is_ok_and(|m| m.is_dir())
             && let Some(b) = BELOW.with(|f| f.borrow().as_ref().and_then(|f| f(s)))
@@ -1037,8 +1101,6 @@ fn transfer(sources: &[PathBuf], dest: &Path, conflict: Conflict, moving: bool, 
             remembered_bad.extend(b.bad_names.into_iter().filter(|p| exists(p)));
             continue;
         }
-        // resuming: only what's missing there counts (for the space, the time left)
-        let there = resuming.then(|| target_of(s, dest, under)).filter(|t| exists(t));
         let mut tick = |v: &[Item]| {
             if v.len() >= counted + 500 {
                 counted = v.len();
@@ -1175,14 +1237,15 @@ fn transfer(sources: &[PathBuf], dest: &Path, conflict: Conflict, moving: bool, 
         } else if exists(&target) {
             match conflict {
                 Conflict::Skip => continue,
-                Conflict::Resume if moving || in_archive(src) => continue,
-                Conflict::Resume => {
+                Conflict::Overwrite | Conflict::KeepBoth => {
                     start_item(ctx, &name.to_string_lossy());
-                    fill(src, &target, batch, ctx)?;
+                    // (where in it the copy is counts from here, for the marks in the lists)
+                    MERGING.with(|m| *m.borrow_mut() = Some(src.clone()));
+                    let res = merge(src, &target, conflict == Conflict::KeepBoth, moving, batch, ctx);
+                    MERGING.with(|m| *m.borrow_mut() = None);
+                    res?;
                     continue;
                 }
-                Conflict::KeepBoth => target = crate::listing::free_name(dest, &name.to_string_lossy()),
-                Conflict::Overwrite => do_step(Planned::Trash(target.clone()), batch, ctx)?,
             }
         }
         start_item(ctx, &name.to_string_lossy());
@@ -1219,7 +1282,7 @@ fn copied_already(src: &std::fs::Metadata, there: &std::fs::Metadata) -> bool {
     src.len() == there.len() && near
 }
 
-/// [`walk_items`], only what a resumed copy of `src` to `there` still has to copy.
+/// [`walk_items`], only what a copy of `src` merged into `there` has to copy.
 fn walk_missing(src: &Path, there: &Path, out: &mut Vec<Item>, tick: &mut dyn FnMut(&[Item]) -> bool) -> bool {
     let (Ok(m), Ok(t)) = (std::fs::symlink_metadata(src), std::fs::symlink_metadata(there)) else {
         return walk_items(src, out, tick);
@@ -1239,47 +1302,124 @@ fn walk_missing(src: &Path, there: &Path, out: &mut Vec<Item>, tick: &mut dyn Fn
     true
 }
 
-/// A copy resumed: `src` into `there`, which exists. Folders on both sides: gone through;
-/// what's missing: copied (a folder as one step); a file copied already: stays; another
-/// in its place goes to the trash first (an older or half copy) and is copied again. A
-/// file where a folder goes (or the other way): refused, nothing guessed.
-fn fill(src: &Path, there: &Path, batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
+/// What an item is, to tell whether another is the same.
+struct Facts {
+    dir: bool,
+    size: u64,
+    modified: Option<SystemTime>,
+    link: Option<PathBuf>,
+}
+
+impl Facts {
+    /// Of an item on the disk or inside an archive.
+    fn of(p: &Path) -> Result<Facts> {
+        if in_archive(p)
+            && let Some((archive, inner)) = crate::archive::split(p)
+        {
+            let l = crate::archive::index(&archive).map_err(|e| anyhow!("{}: {e}", archive.display()))?;
+            let (up, name) = inner.rsplit_once('/').unwrap_or(("", &inner));
+            let (_, dir, size, modified) = l.items(up).and_then(|v| v.iter().find(|c| c.0 == name)).ok_or_else(|| anyhow!("{} isn't in the archive", p.display()))?;
+            return Ok(Facts { dir: *dir, size: *size, modified: *modified, link: None });
+        }
+        let m = std::fs::symlink_metadata(p).with_context(|| p.display().to_string())?;
+        Ok(Facts { dir: m.is_dir(), size: m.len(), modified: m.modified().ok(), link: std::fs::read_link(p).ok() })
+    }
+
+    /// The same file: size and date (to 2 s: FAT keeps no finer); a link: where it leads.
+    fn same(&self, other: &Facts) -> bool {
+        let near = |a: SystemTime, b: SystemTime| a.duration_since(b).or_else(|_| b.duration_since(a)).is_ok_and(|d| d <= Duration::from_secs(2));
+        match (&self.link, &other.link) {
+            (None, None) => !self.dir && !other.dir && self.size == other.size && self.modified.zip(other.modified).is_some_and(|(a, b)| near(a, b)),
+            (a, b) => a == b,
+        }
+    }
+}
+
+/// `src` copied (or moved) to `there`, which may exist: folders on both sides are gone
+/// through (what is only there stays), what's missing is copied (a folder as one step),
+/// what's the same stays (moving: the original goes to the trash), and a file that differs
+/// replaces the one there (that goes to the trash) or, with `both`, gets a name beside it.
+/// A file where a folder goes (or the other way): refused when overwriting.
+fn merge(src: &Path, there: &Path, both: bool, moving: bool, batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
     if ctx.cancel.load(Ordering::Relaxed) {
         bail!("cancelled");
     }
-    let m = std::fs::symlink_metadata(src).with_context(|| src.display().to_string())?;
-    let Ok(t) = std::fs::symlink_metadata(there) else {
-        return do_step(Planned::Copy(src.to_path_buf(), there.to_path_buf()), batch, ctx);
+    let put = |to: &Path, batch: &mut Batch, ctx: &mut Ctx| {
+        let (from, to) = (src.to_path_buf(), to.to_path_buf());
+        do_step(if in_archive(src) { Planned::Extract(from, to) } else if moving { Planned::Move(from, to) } else { Planned::Copy(from, to) }, batch, ctx)
     };
-    if m.is_dir() && t.is_dir() {
-        let mut names: Vec<_> = std::fs::read_dir(src).with_context(|| src.display().to_string())?.flatten().map(|e| e.file_name()).collect();
+    if !exists(there) {
+        return put(there, batch, ctx);
+    }
+    // (the very same item, reached another way, through a link: nothing to do, and nothing
+    // of it may go to the trash)
+    if same_file(src, there) {
+        return Ok(());
+    }
+    let (s, t) = (Facts::of(src)?, Facts::of(there)?);
+    if s.dir && t.dir {
+        let mut names: Vec<std::ffi::OsString> = match crate::archive::split(src).filter(|_| in_archive(src)) {
+            Some((archive, inner)) => {
+                let l = crate::archive::index(&archive).map_err(|e| anyhow!("{}: {e}", archive.display()))?;
+                l.items(&inner).map(|v| v.iter().map(|c| c.0.clone().into()).collect()).unwrap_or_default()
+            }
+            None => std::fs::read_dir(src).with_context(|| src.display().to_string())?.map(|e| e.map(|e| e.file_name())).collect::<std::io::Result<_>>()?,
+        };
         names.sort();
         for n in names {
             let name = n.to_string_lossy();
             // (a name changed by the copy stopped before: there already)
             if NAMES.with(|r| r.get().0) == Names::Replace && !crate::drives::fat_name_ok(&name) {
-                let before = there.join(crate::drives::fat_name(&name));
-                let same = |a: &Path, b: &Path| Some(copied_already(&std::fs::symlink_metadata(a).ok()?, &std::fs::symlink_metadata(b).ok()?));
-                if !exists(&src.join(crate::drives::fat_name(&name))) && same(&src.join(&n), &before) == Some(true) {
-                    fill(&src.join(&n), &before, batch, ctx)?;
+                let fixed = crate::drives::fat_name(&name);
+                let before = there.join(&fixed);
+                if !exists(&src.join(&fixed)) && exists(&before) && Facts::of(&src.join(&n))?.same(&Facts::of(&before)?) {
+                    SAME.with(|n| n.set(n.get() + 1));
                     continue;
                 }
             }
             // (as asked: left out, or with _)
             let Some(to) = target_name(&name, there, src) else { continue };
             let to = if to == name { n.clone() } else { to.into() };
-            fill(&src.join(&n), &there.join(to), batch, ctx)?;
+            merge(&src.join(&n), &there.join(to), both, moving, batch, ctx)?;
+        }
+        // all of it moved: the empty folder goes too
+        if moving && std::fs::read_dir(src).is_ok_and(|mut rd| rd.next().is_none()) {
+            do_step(Planned::Remove(src.to_path_buf(), true), batch, ctx)?;
         }
         return Ok(());
     }
-    if copied_already(&m, &t) {
-        return Ok(());
+    let stays = |batch: &mut Batch, ctx: &mut Ctx| {
+        SAME.with(|n| n.set(n.get() + 1));
+        if moving { do_step(Planned::Trash(src.to_path_buf()), batch, ctx) } else { Ok(()) }
+    };
+    if s.same(&t) {
+        return stays(batch, ctx);
     }
-    if m.is_dir() != t.is_dir() {
-        bail!("{} is in the way: a {} where a {} goes", there.display(), if t.is_dir() { "folder" } else { "file" }, if m.is_dir() { "folder" } else { "file" });
+    if both {
+        // the first number free, unless one of those there is it already (copied before)
+        let (dir, name) = (there.parent().unwrap_or(there), there.file_name().unwrap_or_default().to_string_lossy());
+        let free = crate::listing::free_name(dir, &name);
+        for n in 2.. {
+            let p = crate::listing::numbered_name(dir, &name, n);
+            if p == free {
+                break;
+            }
+            if !same_file(src, &p) && s.same(&Facts::of(&p)?) {
+                return stays(batch, ctx);
+            }
+        }
+        return put(&free, batch, ctx);
+    }
+    if s.dir != t.dir {
+        let what = |dir: bool| if dir { "folder" } else { "file" };
+        bail!("{} is in the way: a {} where a {} goes", there.display(), what(t.dir), what(s.dir));
+    }
+    // (an archive can hold a file of its own name)
+    if crate::archive::split(src).is_some_and(|(archive, _)| in_archive(src) && same_file(&archive, there)) {
+        bail!("{} is the archive this comes from: not replacing it", there.display());
     }
     do_step(Planned::Trash(there.to_path_buf()), batch, ctx)?;
-    do_step(Planned::Copy(src.to_path_buf(), there.to_path_buf()), batch, ctx)
+    put(there, batch, ctx)
 }
 
 /// The name an item of folder `from` gets in `dest` under the running copy's rule
@@ -1596,6 +1736,10 @@ fn rename_all(pairs: &[(PathBuf, PathBuf)], batch: &mut Batch, ctx: &mut Ctx) ->
 
 /// The inverse of every step of `b`, last first.
 fn invert(b: &Batch, out: &mut Batch, ctx: &mut Ctx) -> Result<()> {
+    let trashed: Vec<&Path> = b.steps.iter().filter_map(|s| if let Step::Trashed { path } = s { Some(path.as_path()) } else { None }).collect();
+    if !trashed.is_empty() {
+        ctx.trash.remember(&trashed);
+    }
     for s in b.steps.iter().rev() {
         let planned = match s {
             Step::Moved { from, to } => {
@@ -1832,6 +1976,10 @@ thread_local! {
     static PROGRESS: std::cell::RefCell<Progress> = Default::default();
     /// The item [`copy_whole`] copies now (for [`Progress::within`]).
     static COPYING: std::cell::RefCell<PathBuf> = Default::default();
+    /// The item being merged into a folder there: its parts are copied one by one.
+    static MERGING: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+    /// Files a merge found there already, the same.
+    static SAME: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static LAST_REPORT: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
     /// Links and special files an unpacking left out, in the running request.
     static SKIPPED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -1889,7 +2037,7 @@ fn copy_whole(from: &Path, to: &Path, ctx: &mut Ctx) -> Result<()> {
     if exists(to) {
         bail!("{} exists", to.display());
     }
-    COPYING.with(|c| *c.borrow_mut() = from.to_path_buf());
+    COPYING.with(|c| *c.borrow_mut() = MERGING.with(|m| m.borrow().clone()).unwrap_or_else(|| from.to_path_buf()));
     let res = copy_any(from, to, ctx);
     if res.is_err() && exists(to) {
         let _ = match std::fs::symlink_metadata(to) {
@@ -2258,7 +2406,7 @@ mod tests {
         let when = fs::metadata(t.p("videos/clip-001.mp4")).unwrap().modified().unwrap();
         fs::File::options().write(true).open(&same).unwrap().set_modified(when).unwrap();
         t.write("stick/videos/clip-002.mp4", "half");
-        let copy = Request::Copy { sources: vec![t.p("videos")], dest: t.p("stick"), conflict: Conflict::Resume, names: Names::Refuse, under: None };
+        let copy = Request::Copy { sources: vec![t.p("videos")], dest: t.p("stick"), conflict: Conflict::Overwrite, names: Names::Refuse, under: None };
         // only what's missing counts: clips 2-4 and a.mov
         let seen = t.run_reporting(copy.clone());
         assert_eq!(seen.last().unwrap().total, 3 * 700 + 1, "{:?}", seen.last());
@@ -2275,7 +2423,7 @@ mod tests {
         fs::copy(t.p("videos/clip-001.mp4"), &same).unwrap();
         fs::File::options().write(true).open(&same).unwrap().set_modified(when).unwrap();
         t.write("stick/videos/clip-002.mp4", "half");
-        let b = t.ok(Request::Copy { sources: vec![t.p("videos")], dest: t.p("stick"), conflict: Conflict::Resume, names: Names::Refuse, under: None });
+        let b = t.ok(Request::Copy { sources: vec![t.p("videos")], dest: t.p("stick"), conflict: Conflict::Overwrite, names: Names::Refuse, under: None });
         assert!(!b.steps.iter().any(|s| matches!(s, Step::Copied { to, .. } if *to == same)), "clip-001 stayed");
         assert_eq!(b.steps.iter().filter(|s| matches!(s, Step::Trashed { .. })).count(), 1);
         let (_, e) = t.run(Request::Undo(b));
@@ -2475,18 +2623,18 @@ mod tests {
     fn conflicts() {
         let t = setup();
         t.write("f.txt", "new");
-        t.write("d/f.txt", "old");
+        t.write("d/f.txt", "older");
         let src = vec![t.p("f.txt")];
         assert_eq!(clashes(&src, &t.p("d"), None), vec![t.p("d/f.txt")]);
         t.ok(Request::Copy { sources: src.clone(), dest: t.p("d"), conflict: Conflict::Skip, names: Names::Refuse, under: None });
-        assert_eq!(t.read("d/f.txt"), "old");
+        assert_eq!(t.read("d/f.txt"), "older");
         t.ok(Request::Copy { sources: src.clone(), dest: t.p("d"), conflict: Conflict::KeepBoth, names: Names::Refuse, under: None });
         assert_eq!(t.read("d/f (2).txt"), "new");
         let b = t.ok(Request::Copy { sources: src.clone(), dest: t.p("d"), conflict: Conflict::Overwrite, names: Names::Refuse, under: None });
         assert_eq!(t.read("d/f.txt"), "new");
         // undo: the copy goes, the old file comes back from the trash
         t.ok(Request::Undo(b));
-        assert_eq!(t.read("d/f.txt"), "old");
+        assert_eq!(t.read("d/f.txt"), "older");
     }
 
     #[test]
@@ -3067,12 +3215,12 @@ mod tests {
         assert!(e.contains("what?.jpg") && partial_copy(&b, Some(&e)) == Some(t.p("stick/r")), "{e}");
         assert!(t.p("stick/r/a/1.jpg").exists() && !t.p("stick/r/b/z.jpg").exists());
         // copied again, going on: the names are asked about, then left out or changed
-        let (_, e) = t.run(copy_of(&t, "r", "stick", Conflict::Resume, Names::Refuse));
+        let (_, e) = t.run(copy_of(&t, "r", "stick", Conflict::Overwrite, Names::Refuse));
         assert!(e.is_some() && take_bad_names() == [t.p("r/b/what?.jpg")]);
-        t.ok(copy_of(&t, "r", "stick", Conflict::Resume, Names::Skip));
+        t.ok(copy_of(&t, "r", "stick", Conflict::Overwrite, Names::Skip));
         assert!(t.p("stick/r/b/z.jpg").exists() && fs::read_dir(t.p("stick/r/b")).unwrap().count() == 1);
-        t.ok(copy_of(&t, "r", "stick", Conflict::Resume, Names::Replace));
-        t.ok(copy_of(&t, "r", "stick", Conflict::Resume, Names::Replace));
+        t.ok(copy_of(&t, "r", "stick", Conflict::Overwrite, Names::Replace));
+        t.ok(copy_of(&t, "r", "stick", Conflict::Overwrite, Names::Replace));
         let mut names: Vec<_> = fs::read_dir(t.p("stick/r/b")).unwrap().map(|e| e.unwrap().file_name()).collect();
         names.sort();
         assert_eq!(names, ["what_.jpg", "z.jpg"], "once, not again with a number");
@@ -3095,5 +3243,117 @@ mod tests {
         let of: Vec<u64> = seen.iter().filter(|p| p.file.1 == 4 << 20).map(|p| p.file.0 >> 20).collect();
         assert_eq!(of, [1, 2, 3, 4]);
         assert_eq!(seen.last().unwrap().file, (0, 0), "a small one doesn't");
+    }
+
+    /// `x/` and `there/x/`: one file the same, one that differs, one only on each side.
+    fn two_sides(t: &T) {
+        for (f, text) in [("x/same.txt", "same"), ("x/sub/differs.txt", "new one"), ("x/sub/new.txt", "n"), ("there/x/sub/differs.txt", "old"), ("there/x/only.txt", "theirs")] {
+            t.write(f, text);
+        }
+        fs::copy(t.p("x/same.txt"), t.p("there/x/same.txt")).unwrap();
+        let when = fs::metadata(t.p("x/same.txt")).unwrap().modified().unwrap();
+        fs::File::options().write(true).open(t.p("there/x/same.txt")).unwrap().set_modified(when).unwrap();
+    }
+
+    /// Every file below, with its text.
+    fn tree(p: &Path) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        let mut stack = vec![p.to_path_buf()];
+        while let Some(d) = stack.pop() {
+            for e in fs::read_dir(&d).unwrap().flatten() {
+                if e.path().is_dir() { stack.push(e.path()) } else { out.push((e.path().strip_prefix(p).unwrap().to_string_lossy().replace('\\', "/"), fs::read_to_string(e.path()).unwrap())) }
+            }
+        }
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn folders_are_merged_and_undone_whichever_way() {
+        for (moving, both) in [(false, false), (false, true), (true, false), (true, true)] {
+            let t = setup();
+            two_sides(&t);
+            let before = tree(&t.root);
+            let conflict = if both { Conflict::KeepBoth } else { Conflict::Overwrite };
+            let (sources, dest, names) = (vec![t.p("x")], t.p("there"), Names::Refuse);
+            let req = if moving { Request::Move { sources, dest, conflict, names, under: None } } else { Request::Copy { sources, dest, conflict, names, under: None } };
+            let b = t.ok(req.clone());
+            let what = format!("moving {moving}, both {both}");
+            let there = |f: &str| fs::read_to_string(t.p("there/x").join(f)).ok();
+            assert_eq!(there("only.txt").as_deref(), Some("theirs"), "{what}");
+            assert_eq!(there("sub/new.txt").as_deref(), Some("n"), "{what}");
+            assert_eq!(there("sub/differs.txt").as_deref(), Some(if both { "old" } else { "new one" }), "{what}");
+            assert_eq!(there("sub/differs (2).txt").as_deref(), both.then_some("new one"), "{what}");
+            assert_eq!((there("same.txt").as_deref(), there("same (2).txt")), (Some("same"), None), "{what}");
+            assert_eq!(t.p("x").exists(), !moving, "{what}: all of it went, the empty folders too");
+            assert!(b.note.as_ref().is_some_and(|n| n.starts_with("1 was there already")), "{what}: {:?}", b.note);
+            if !moving {
+                // once more: all there, also what got a number
+                assert!(t.ok(req).steps.is_empty(), "{what}");
+            }
+            t.ok(Request::Undo(b));
+            assert_eq!(tree(&t.root), before, "{what}: undone");
+        }
+    }
+
+    #[test]
+    fn a_file_where_a_folder_goes_is_not_replaced() {
+        let t = setup();
+        t.write("x/a.txt", "a");
+        t.write("there/x", "a file");
+        let req = |conflict| Request::Copy { sources: vec![t.p("x")], dest: t.p("there"), conflict, names: Names::Refuse, under: None };
+        let (_, e) = t.run(req(Conflict::Overwrite));
+        assert!(e.unwrap().contains("in the way") && t.read("there/x") == "a file");
+        t.ok(req(Conflict::KeepBoth));
+        assert_eq!((t.read("there/x"), t.read("there/x (2)/a.txt")), ("a file".into(), "a".into()));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn nothing_is_lost_merging_into_the_same_folder_through_a_link() {
+        let t = setup();
+        t.write("real/x/a.txt", "a");
+        std::os::unix::fs::symlink(t.p("real"), t.p("link")).unwrap();
+        for conflict in [Conflict::Overwrite, Conflict::KeepBoth] {
+            for source in ["real/x", "real/x/a.txt"] {
+                let dest = if source == "real/x" { t.p("link") } else { t.p("link/x") };
+                let b = t.ok(Request::Move { sources: vec![t.p(source)], dest: dest.clone(), conflict, names: Names::Refuse, under: None });
+                assert!(b.steps.is_empty(), "{:?}", b.steps);
+                assert!(t.ok(Request::Copy { sources: vec![t.p(source)], dest, conflict, names: Names::Refuse, under: None }).steps.is_empty());
+                assert_eq!(tree(&t.p("real")), [("x/a.txt".to_string(), "a".to_string())]);
+            }
+        }
+        // a link in the target where a folder goes: not gone through
+        t.write("x/a.txt", "other text");
+        fs::create_dir(t.p("out")).unwrap();
+        std::os::unix::fs::symlink(t.p("real/x"), t.p("out/x")).unwrap();
+        let (_, e) = t.run(Request::Copy { sources: vec![t.p("x")], dest: t.p("out"), conflict: Conflict::Overwrite, names: Names::Refuse, under: None });
+        assert!(e.unwrap().contains("in the way") && t.read("real/x/a.txt") == "a");
+        // two links: the same only if they lead to the same place
+        std::os::unix::fs::symlink("one", t.p("l")).unwrap();
+        std::os::unix::fs::symlink("two", t.p("out/l")).unwrap();
+        t.ok(Request::Copy { sources: vec![t.p("l")], dest: t.p("out"), conflict: Conflict::Overwrite, names: Names::Refuse, under: None });
+        assert_eq!(fs::read_link(t.p("out/l")).unwrap(), Path::new("one"));
+    }
+
+    #[test]
+    fn copied_out_of_an_archive_folders_are_merged_too() {
+        let t = setup();
+        t.write("x/a.txt", "from the zip");
+        t.write("x/sub/b.txt", "b");
+        t.ok(Request::Pack { sources: vec![t.p("x")], to: t.p("x.zip"), keep: true });
+        t.write("there/x/a.txt", "old");
+        t.write("there/x/only.txt", "theirs");
+        // (undoing puts the copy in the trash, too: the older one comes back, both ways)
+        let b = t.ok(Request::Copy { sources: vec![t.p("x.zip/x")], dest: t.p("there"), conflict: Conflict::Overwrite, names: Names::Refuse, under: None });
+        let after = tree(&t.p("there/x"));
+        assert_eq!(after.iter().map(|(f, s)| (f.as_str(), s.as_str())).collect::<Vec<_>>(), [("a.txt", "from the zip"), ("only.txt", "theirs"), ("sub/b.txt", "b")]);
+        let undone = t.ok(Request::Undo(b));
+        assert_eq!(t.read("there/x/a.txt"), "old");
+        let again = t.ok(Request::Redo(undone));
+        assert_eq!((t.read("there/x/a.txt"), t.read("there/x/sub/b.txt")), ("from the zip".into(), "b".into()));
+        t.ok(Request::Undo(again));
+        assert_eq!(t.read("there/x/a.txt"), "old");
+        assert!(!t.p("there/x/sub").exists() && t.p("there/x/only.txt").exists());
     }
 }

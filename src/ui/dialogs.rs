@@ -266,11 +266,14 @@ pub(super) fn draw_conflict(f: &mut Frame, list: Rect, main: Rect, app: &App) {
         lines.push(Line::styled(format!("   … and {} more", clashes.len() - 8), fg(OVERLAY0)));
     }
     lines.push(Line::raw(""));
-    let mut keys = vec![("k enter", "keep both: \"name (2).ext\""), ("o", "overwrite: the old ones go to the trash")];
-    if verb == "Copy" {
-        keys.push(("r", "resume: add only what's missing (same size and date stays)"));
+    lines.push(Line::styled(" Folders are merged, and what's the same stays.", fg(SUBTEXT)));
+    lines.push(Line::styled(" Overwritten files go to the trash.", fg(SUBTEXT)));
+    lines.push(Line::raw(""));
+    let mut keys = vec![("o enter", "overwrite files"), ("k", "keep both where they differ: \"name (2).ext\"")];
+    if crate::app::clash_sides(request).is_some() {
+        keys.push(("s", "sync: choose file by file"));
     }
-    keys.extend([("s", "skip these"), ("esc", "cancel")]);
+    keys.push(("esc", "cancel"));
     for (k, d) in keys {
         lines.push(Line::from(vec![Span::styled(format!("   {k:<9}"), fg(LAVENDER).bold()), Span::styled(d.to_string(), fg(SUBTEXT))]));
     }

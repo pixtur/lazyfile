@@ -287,14 +287,22 @@ Or, with two lists side by side: open [two panels](#two-panels) (`Tab`), go to t
 other list, and `M` or `C` there. Copying into the folder the files are in makes
 duplicates (`name (2).ext`); `:duplicate` makes one under a name you type (it starts
 from the item's own name, as rename does; bind it to a key in `[bindings]` if you use it
-often). When names exist already a dialog asks: keep both,
-overwrite (the old files go to the trash) or skip. A copy can also **resume** (`r`):
-where an earlier copy stopped, it adds only what's missing to the folder there. Files of
-the same size and date stay; another file in their place (an older or half copy) goes to
-the trash and is copied again.
+often).
+
+When names exist already, a dialog asks. Folders are always **merged**: what's missing is
+added, files of the same size and date stay, and so does what is only in the target. The
+question is what happens to files that differ:
+
+- `Enter` or `o`: **overwrite**. The old files go to the trash, so `U` brings them back.
+- `k`: **keep both**, the new one as `name (2).ext`.
+- `s`: **sync**: nothing is copied yet; the two sides open in the
+  [comparison](docs/panels.md), where you choose file by file. (Not offered for items from several folders or from an archive.)
+
+A move works the same way; an original that is in the target already goes to the trash.
 
 A copy stopped part way (`Ctrl+C`, or an error) keeps what it copied whole and asks
-whether to keep it (`Enter`) or move it to the trash (`t`); copy again with `r` to go on.
+whether to keep it (`Enter`) or move it to the trash (`t`); copy again and overwrite (`Enter`) to go on: only
+what's missing is copied.
 
 ### Jump list
 
@@ -603,7 +611,7 @@ gone leads back, and says so. Nothing is done to an item that isn't there any mo
 Copying from an indexed drive starts at once: the index says how much there is, and each
 folder is checked as the copy gets to it (`~33%`: still an estimate). If something it
 didn't know turns up (a name the target can't hold, too little room), the copy stops there,
-keeps what it has copied and asks; copying again with `R` goes on. Moves to another drive are counted first.
+keeps what it has copied and asks; copying again (`Enter` when asked) goes on. Moves to another drive are counted first.
 
 `:index_drive` also counts the whole drive in the background, after the folders you
 look at (moving around pauses it; it goes on from where it got), so the index is

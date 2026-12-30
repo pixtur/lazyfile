@@ -148,10 +148,15 @@
 - A drive that can't be ejected because it's in use says by which program (`in use by
   doublecmd: close it there, then eject again`). Otherwise the message is udisks' own
   reason, no longer a fallback's (on btrfs: `Error finding object for block device 0:68`).
-- A copy can **resume** (`r` in the "names taken" dialog): into a folder an earlier copy
-  left there, it adds only what's missing. Files of the same size and date stay; another
-  file in their place goes to the trash and is copied again. The free space and the time
-  left count only what's missing; undo takes back what it added.
+- **Copying or moving onto names that exist merges folders** (they were skipped, doubled or
+  replaced whole). What's missing is added, files of the same size and date stay, and so
+  does what is only in the target. For files that differ the dialog asks: `Enter` overwrites
+  (the old ones go to the trash), `k` keeps both (`name (2).ext`), `s` opens the comparison
+  to choose file by file. `Enter` was *keep both* before; *skip* is gone. Copying again goes
+  on where a stopped copy left off; the free space and the time left count only what's
+  missing, and undo takes back what was added.
+- Fixed: undoing an overwrite could bring back the copy instead of the old file, when the
+  copy went to the trash as well (folders, items from an archive, a changed original).
 - `:compare`: while it looks for moved files, the frame says how far it got and the time
   left (`comparing… moved files 40 %  ~12min left`), as during the walk.
 - Copying or moving into a folder you can't write in (a drive mounted read-only, or a new

@@ -16,6 +16,7 @@ mod folder;
 mod history;
 mod keys;
 pub use keys::{CmdRow, paste_runs};
+pub use panels::clash_sides;
 mod messages;
 mod mouse;
 mod operations;

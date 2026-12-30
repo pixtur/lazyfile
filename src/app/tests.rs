@@ -1320,7 +1320,7 @@ fn copy_conflict_asks() {
 }
 
 #[test]
-fn a_copy_into_a_folder_there_already_can_resume() {
+fn a_copy_into_a_folder_there_already_is_merged() {
     let (d, mut app) = fixture();
     let r = root(&d);
     // an earlier copy of src stopped part way in out/
@@ -1331,7 +1331,7 @@ fn a_copy_into_a_folder_there_already_can_resume() {
     type_text(&mut app, "src");
     app.on_key(ch('C'));
     assert!(matches!(app.mode, Mode::Conflict { .. }));
-    app.on_key(ch('r'));
+    app.on_key(key(KeyCode::Enter));
     settle(&mut app);
     let names = |p: &std::path::Path| {
         let mut v: Vec<_> = std::fs::read_dir(p).unwrap().flatten().map(|e| e.file_name()).collect();
@@ -8281,4 +8281,37 @@ fn the_progress_bar_stays_put() {
     let (x, row) = place(&mut app, 12_800_000, true, "a.txt");
     assert!(x == at && row.contains("~12% ·  ~3.2MB/s · ~30s left"), "{row}");
     assert_eq!(place(&mut app, 99_000_000, false, "a.txt").0, at);
+}
+
+#[test]
+fn names_taken_can_be_synced_file_by_file() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    std::fs::create_dir_all(r.join("out/src")).unwrap();
+    std::fs::write(r.join("out/alpha.txt"), "another").unwrap();
+    let src = |names: &[&str]| -> Vec<PathBuf> { names.iter().map(|n| r.join(n)).collect() };
+    // one folder: the two compared, all of them (without a second panel too)
+    app.send_transfer(src(&["src"]), r.join("out"), false, None);
+    let text = screen(&mut app);
+    assert!(text.contains("overwrite files") && text.contains("keep both where they differ") && text.contains("sync: choose file by file") && !text.contains("skip"), "{text}");
+    app.on_key(ch('s'));
+    let Mode::Compare(c) = &app.mode else { panic!("compares") };
+    assert_eq!((&c.left, &c.right, &c.only), (&r.join("src"), &r.join("out/src"), &[None, None]));
+    assert!(run_until(&mut app, 5000, |a| matches!(&a.mode, Mode::Compare(c) if c.outcome.is_some())));
+    screen(&mut app);
+    app.on_key(key(KeyCode::Esc));
+    assert!(matches!(app.mode, Mode::Normal) && !r.join("out/src/main.rs").exists(), "nothing copied");
+    // several: only these, of the folders they're in
+    app.send_transfer(src(&["alpha.txt", "src"]), r.join("out"), true, None);
+    app.on_key(ch('s'));
+    let Mode::Compare(c) = &app.mode else { panic!("compares") };
+    let names = Some(vec!["alpha.txt".to_string(), "src".to_string()]);
+    assert_eq!((&c.left, &c.right, &c.only), (&r, &r.join("out"), &[names.clone(), names]));
+    app.mode = Mode::Normal;
+    // from several folders: not offered, and the key does nothing
+    std::fs::write(r.join("out/main.rs"), "x").unwrap();
+    app.send_transfer(src(&["alpha.txt", "src/main.rs"]), r.join("out"), false, None);
+    assert!(!screen(&mut app).contains("sync: choose"));
+    app.on_key(ch('s'));
+    assert!(matches!(app.mode, Mode::Conflict { .. }));
 }

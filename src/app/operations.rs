@@ -1265,12 +1265,10 @@ impl App {
                 _ => {}
             },
             Mode::Conflict { .. } => match k.code {
-                KeyCode::Char('s') | KeyCode::Char('S') => self.resolve_conflict(Conflict::Skip),
-                KeyCode::Char('o') | KeyCode::Char('O') => self.resolve_conflict(Conflict::Overwrite),
-                // (a copy only: a move has nothing to go on with)
-                KeyCode::Char('r') | KeyCode::Char('R') if matches!(&self.mode, Mode::Conflict { request: Request::Copy { .. }, .. }) => self.resolve_conflict(Conflict::Resume),
-                KeyCode::Char('k') | KeyCode::Char('K') | KeyCode::Enter => self.resolve_conflict(Conflict::KeepBoth),
-                KeyCode::Esc | KeyCode::Char('c') => {
+                KeyCode::Char('o') | KeyCode::Char('O') | KeyCode::Enter => self.resolve_conflict(Conflict::Overwrite),
+                KeyCode::Char('k') | KeyCode::Char('K') => self.resolve_conflict(Conflict::KeepBoth),
+                KeyCode::Char('s') | KeyCode::Char('S') => self.compare_clash(),
+                KeyCode::Esc => {
                     self.mode = Mode::Normal;
                     self.info("Cancelled");
                 }

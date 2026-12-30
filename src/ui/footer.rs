@@ -605,8 +605,8 @@ pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
         &[("f", "keep their folders"), ("enter", "all into one folder"), ("esc", "cancel")]
     } else if let Mode::Names { request, .. } = &app.mode {
         if matches!(request, crate::ops::Request::Move { .. }) { &[("l", "collect"), ("esc", "cancel")] } else { &[("s", "skip"), ("r", "replace with _"), ("l", "collect"), ("esc", "cancel")] }
-    } else if let Mode::Conflict { .. } = app.mode {
-        &[("k/enter", "keep both"), ("o", "overwrite"), ("s", "skip"), ("esc", "cancel")]
+    } else if let Mode::Conflict { request, .. } = &app.mode {
+        if crate::app::clash_sides(request).is_some() { &[("o/enter", "overwrite"), ("k", "keep both"), ("s", "sync"), ("esc", "cancel")] } else { &[("o/enter", "overwrite"), ("k", "keep both"), ("esc", "cancel")] }
     } else if app.filtering {
         &[("type", "filter"), ("↑↓", "matches"), ("enter →", "open"), ("esc", "clear"), ("bksp", "delete")]
     } else if !app.filter.is_empty() {
