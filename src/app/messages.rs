@@ -631,6 +631,8 @@ impl App {
         let shift = k.modifiers.contains(KeyModifiers::SHIFT);
         let page = (self.hits.preview.height as isize - 1).max(1);
         match k.code {
+            // the jump list, as ` (the list's key)
+            KeyCode::Down if k.modifiers == KeyModifiers::ALT && matches!(self.mode, Mode::Normal) => return false,
             // ↑↓: the previous / next file, still reading, whatever kind it is; Shift+↑↓ move
             // within it (scroll text, turn pages, seek in a video)
             KeyCode::Up | KeyCode::Down if !shift => {

@@ -257,7 +257,7 @@ impl Action {
             "help" => &["F1"],
             "search" => &["/"],
             "filter" => &["type"],
-            "jump" => &["`"],
+            "jump" => &["`", "alt-down"],
             n if n.starts_with("bookmark_") => &["shift-1…9"],
             _ => &[],
         }

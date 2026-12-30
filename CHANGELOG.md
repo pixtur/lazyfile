@@ -10,6 +10,7 @@
 - **The key hints at the bottom can be clicked**, the same as pressing the key; also the
   answers to a question there. Only deleting for good still takes the key.
 - The hints at the bottom of the list name the jump list, too: `` ` `` go to.
+- `Alt+↓` opens the jump list as well (`Alt+j` with the vim keys).
 
 ## [0.2.0] - 2026-12-30
 

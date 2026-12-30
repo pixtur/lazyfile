@@ -8469,3 +8469,30 @@ fn the_footer_names_the_jump_list_with_its_key() {
     let text = screen(&mut app);
     assert!(text.contains("^ go to"), "{text}");
 }
+
+#[test]
+fn alt_down_opens_the_jump_list() {
+    let alt = |c| KeyEvent::new(c, KeyModifiers::ALT);
+    let (_d, mut app) = fixture();
+    let at = app.cursor;
+    app.on_key(alt(KeyCode::Down));
+    assert!(matches!(app.mode, Mode::History(_)));
+    assert_eq!(app.cursor, at);
+    app.on_key(alt(KeyCode::Down));
+    assert!(matches!(app.mode, Mode::History(_)), "held: stays open");
+    app.on_key(key(KeyCode::Esc));
+    assert!(matches!(app.mode, Mode::Normal));
+    // while reading a file: as ` does
+    let opens = |k: KeyEvent| {
+        let (d, mut app) = fixture();
+        app.go_to_item(&root(&d).join("alpha.txt"));
+        app.reading = true;
+        app.on_key(k);
+        matches!(app.mode, Mode::History(_))
+    };
+    assert_eq!(opens(alt(KeyCode::Down)), opens(ch('`')));
+    // the vim keys
+    let (_d, mut app) = fixture_with(Config { keys: "vim".into(), ..Config::default() });
+    app.on_key(alt(KeyCode::Char('j')));
+    assert!(matches!(app.mode, Mode::History(_)));
+}

@@ -1037,6 +1037,8 @@ impl App {
                 // everything between the anchor and here
                 self.select_range(a, self.cursor, on);
             }
+            // (in the jump list it goes down a row: held, it opens the list and moves on)
+            KeyCode::Down if alt && !ctrl && !shift => self.open_jump(),
             KeyCode::Up => self.move_cursor(-1),
             KeyCode::Down => self.move_cursor(1),
             KeyCode::PageUp => self.move_cursor(-page),

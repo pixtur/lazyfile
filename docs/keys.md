@@ -26,7 +26,7 @@ The table writes the commands as in the `commander` scheme (`S`, `M`, `R`, …);
 | `←` `→` | `←` goes to the parent folder; `→` enters the focused folder, or on a file starts [reading](preview.md#reading-a-file) it (it never opens a file) |
 | `~` | Home folder |
 | `Alt+←` `Alt+→` | Back / forward in the folders visited (passing through quickly doesn't count; jumps always do) |
-| `` ` `` | The [jump list](../README.md#jump-list): where you are, your bookmarks, the drives, the recent folders. Typing filters, `1…9` go to a bookmark, `↑↓` shows each folder in the list at once, `Enter` stays there, `→` / `←` go into a folder and back out, `F7` makes one, `Ctrl+→` opens it as the other list, `Esc` goes back where you were |
+| `` ` `` `Alt+↓` | The [jump list](../README.md#jump-list): where you are, your bookmarks, the drives, the recent folders. Typing filters, `1…9` go to a bookmark, `↑↓` shows each folder in the list at once, `Enter` stays there, `→` / `←` go into a folder and back out, `F7` makes one, `Ctrl+→` opens it as the other list, `Esc` goes back where you were |
 | `/` `Ctrl+F` | Search below this folder |
 | `:` | [Command line](#command-line): lazyfile commands, `:!cmd` shell commands |
 | `G` `Ctrl+L` | Go to a path (Tab completes) |

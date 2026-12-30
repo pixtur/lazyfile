@@ -313,7 +313,7 @@ again and choose overwrite (`Enter`): only what's missing is copied.
 
 ### Jump list
 
-`` ` `` (the key above `Tab`, left of `1`) opens the **jump list** in a column on the left;
+`` ` `` (the key above `Tab`, left of `1`) or `Alt+↓` opens the **jump list** in a column on the left;
 the lists move right, one or both of two panels, and the preview stays while there is room (on other layouts the key above `Tab`: `^` with `keyboard_layout = "de"`, `§` with
 `"ch"`, `²` with `"fr"`; on US-International, where `` ` `` is a dead key, press it twice or
 `` ` `` then Space: the doubled one counts once): your **bookmarks**
@@ -735,7 +735,7 @@ as long.
 | `D` `F8` | `D` | to the trash |
 | `U` `Y` | `u` `y` | undo, redo |
 | `N` `T` `F7` | `N` `T` | new folder (with a selection: the items moved into it), new file |
-| `` ` `` | `` ` `` | the jump list: bookmarks, drives, recent folders |
+| `` ` `` `Alt+↓` | `` ` `` `Alt+j` | the jump list: bookmarks, drives, recent folders |
 | `Shift+1`…`9` | `Shift+1`…`9` | go to a bookmark |
 | `Tab` | `Tab` | two panels; with two: switch lists |
 | `:` | `:` | command line |
