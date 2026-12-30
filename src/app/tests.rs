@@ -5084,7 +5084,7 @@ fn a_collection_of_the_selection_acts_on_the_real_files() {
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 12)).unwrap();
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
     let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
-    assert!(screen.contains("/root/src/main.rs"), "{screen}");
+    assert!(screen.contains("/root/ ") && screen.contains(" src/main.rs"), "{screen}");
     // moved to a folder with the picker: the row leaves with the file
     let dest = r.join("sorted");
     std::fs::create_dir(&dest).unwrap();
@@ -5187,7 +5187,7 @@ fn the_collection_is_added_to_and_lasts_until_dropped() {
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 12)).unwrap();
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
     let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
-    assert!(screen.contains("root/src/main.rs"), "{screen}");
+    assert!(screen.contains("root/ ") && screen.contains(" src/main.rs"), "{screen}");
     assert!(!screen.contains("(in "), "{screen}");
     // its title: a flat tab, not where its file is kept
     assert!(screen.contains("≡ Collection") && !screen.contains("collection.collection"), "{screen}");
@@ -8815,4 +8815,54 @@ fn ctrl_c_stops_work_wherever_the_footer_says_so() {
     let stop = app.hits.stop;
     mouse_at(&mut app, stop, PRESS);
     assert!(doing.0.stopped());
+}
+
+#[test]
+fn a_collection_lists_folder_by_folder_says_what_is_in_a_snapshot_and_esc_leaves() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    for p in ["drive/b/01.mp3", "drive/b/02.mp3", "drive/a/01.mp3", "drive/a/10.mp3", "drive/a/deep/09.mp3", "drive/00.mp3"] {
+        std::fs::create_dir_all(r.join(p).parent().unwrap()).unwrap();
+        std::fs::write(r.join(p), "twelve bytes").unwrap();
+    }
+    let snap = r.join("drive/old.ncdu.json");
+    crate::snapshot::write(&r.join("drive/a"), &snap, &mut |_| {}).unwrap();
+    let c = crate::collection::the(&d.path().join("side/collections"));
+    let paths = ["00.mp3", "b/01.mp3", "a/01.mp3", "b/02.mp3", "a/10.mp3", "a/deep/09.mp3", "old.ncdu.json/01.mp3"].map(|p| r.join("drive").join(p));
+    crate::collection::write(&c, &paths).unwrap();
+    app.go_to(&r.join("src"));
+    settle(&mut app);
+    app.open_collection();
+    settle(&mut app);
+    let rows = |app: &App| -> Vec<String> { app.view.iter().map(|&i| app.entries[i].path.strip_prefix(r.join("drive")).unwrap().to_string_lossy().replace('\\', "/")).collect() };
+    assert_eq!(rows(&app), ["a/deep/09.mp3", "a/01.mp3", "a/10.mp3", "b/01.mp3", "b/02.mp3", "old.ncdu.json/01.mp3", "00.mp3"]);
+    // the record in the snapshot: not gone, its size known
+    let e = app.entries.iter().find(|e| e.path == snap.join("01.mp3")).unwrap();
+    assert_eq!((e.broken, e.size, e.inside), (false, 12, Some("in a snapshot")));
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(200, 14)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+    assert!(screen.contains("(in a snapshot)") && screen.contains("by path") && screen.contains("drive/ "), "{screen}");
+    assert!(screen.contains(" b/01.mp3") && !screen.contains("drive/b/01.mp3"), "the shared folder only in the title: {screen}");
+    // the cursor goes on from the row taken out, not to another of the same name
+    app.cursor = 3;
+    app.on_key(ch('X'));
+    settle(&mut app);
+    assert_eq!(app.focused().unwrap().path, r.join("drive/b/02.mp3"));
+    app.cursor = 5;
+    app.reload();
+    settle(&mut app);
+    assert_eq!(app.cursor, 5);
+    // Esc: the filter, the selection, then out
+    app.set_filter("mp3".into());
+    app.selection.insert(r.join("drive/00.mp3"));
+    for _ in 0..2 {
+        app.on_key(key(KeyCode::Esc));
+        assert!(app.collection.is_some());
+    }
+    assert!(app.filter.is_empty() && app.selection.is_empty());
+    app.on_key(key(KeyCode::Esc));
+    settle(&mut app);
+    assert_eq!(app.cwd, r.join("src"));
+    assert_eq!(crate::collection::count(&c), 6, "it keeps what it holds");
 }

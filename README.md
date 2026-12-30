@@ -489,14 +489,19 @@ The collection is a set of real files and folders from anywhere, gathered over t
 selection here, a search's hits there, a command's results. There is one. It lasts:
 leaving it, `Esc` and quitting keep it, until you drop it.
 
-It opens like a folder, with the filter, preview and keys of one. Each row shows its path
-as the search does (`~/Pictures/2024/photo-001.jpg`), with its size and date; there is no
-size bar, since the rows come from many folders. What you do to a row you do to the real
+It opens like a folder, with the filter, preview and keys of one. Its rows are sorted folder
+by folder (`S` for other orders). The title says which folder they are all below, and each
+row shows its path from there as the search does (`2024/photo-001.jpg`), with its size and
+date; there is no size bar, since the rows come from many folders. What you do to a row you do to the real
 file: copy, rename, trash (journaled and undoable as always). `M` moves the real files out
 of their folders, and their rows out of the collection (undo brings both back). Moved any
 other way (renamed, or from a folder list), a file stays in the collection under its new
 path. One that is gone (deleted behind lazyfile's back, or trashed) shows as "gone" until
 you take it out.
+
+A file collected inside a [snapshot](#snapshots) is only a record: the row says `in a
+snapshot` and shows the size and date from then. It doesn't stand for the real file, even
+where that still exists.
 
 - **`:collect`** adds to it: the selection; without one, a search's hits (`:collect` in the
   search, which you stay in); else the paths in the command output shown (`:!find . -name
@@ -515,7 +520,8 @@ you take it out.
   and sort (`U` undoes the copy, and the rows are the originals again).
 - **`:drop_collection`** empties it, after a question. Its file goes to the trash, so `U`
   brings it back; the files in it stay.
-- `←` (Backspace) goes back to the folder you opened it from, on the row focused if it is
+- `Esc` leaves it (after clearing a filter and the selection). `←` (Backspace) does at once:
+  back to the folder you opened it from, on the row focused if it is
   there.
 - `… | lazyfile` adds the paths piped in, and starts in the collection.
 - The collection is a small text file, `collection.collection` (a header line, then one

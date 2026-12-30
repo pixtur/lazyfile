@@ -427,10 +427,23 @@ impl App {
         self.load_dir(&cwd, focus.as_deref());
     }
 
+    /// What the list is sorted by, in words (a collection's names: with their folders).
+    pub fn sort_label(&self) -> &'static str {
+        if self.collection.is_some() && self.sort.key == listing::SortKey::Name { "path" } else { self.sort.key.label() }
+    }
+
     /// Sort, apply hidden-file setting and filter; put the cursor on `focus` if given.
     pub fn rebuild(&mut self, focus: Option<&str>) {
         // what was focused, by the list as last built (the entries may have changed since)
-        let focus = focus.map(|s| s.to_string()).or_else(|| self.last_view.get(self.cursor).cloned()).or_else(|| self.focused().map(|e| e.name.clone()));
+        // (in a collection by their paths: many may have the same name)
+        let paths = self.collection.is_some();
+        let id = |e: &Entry| if paths { e.path.to_string_lossy().into_owned() } else { e.name.clone() };
+        let last = self.last_view.get(self.cursor).cloned();
+        let focus = match focus {
+            Some(n) if paths => last.filter(|l| Path::new(l).file_name().is_some_and(|f| f.to_string_lossy() == n)).or_else(|| self.entries.iter().find(|e| e.name == n).map(id)),
+            Some(n) => Some(n.to_string()),
+            None => last.or_else(|| self.focused().map(id)),
+        };
         let sizes = &self.sizes;
         let in_archive = self.archive.is_some();
         listing::sort_entries(&mut self.entries, self.sort, &|e: &Entry| {
@@ -456,14 +469,14 @@ impl App {
         self.refilter();
         // the focused item gone (trashed, moved away): always on to the next one, whichever
         // way you were going (at the end: the one before)
-        let found = focus.as_ref().and_then(|n| self.view.iter().position(|&i| self.entries[i].name == *n));
+        let found = focus.as_ref().and_then(|n| self.view.iter().position(|&i| id(&self.entries[i]) == *n));
         let old_at = focus.as_ref().and_then(|n| self.last_view.iter().position(|o| o == n));
         self.cursor = match (found, old_at) {
             (Some(r), _) => r,
             // gone: the next item that's still there, so
             // items moved away above it don't push the cursor further down
             (None, Some(k)) => {
-                let rows: HashMap<&str, usize> = self.view.iter().enumerate().map(|(r, &i)| (self.entries[i].name.as_str(), r)).collect();
+                let rows: HashMap<String, usize> = self.view.iter().enumerate().map(|(r, &i)| (id(&self.entries[i]), r)).collect();
                 // (with a filter: one that matches, if any does)
                 let near = |ok: &dyn Fn(usize) -> bool| {
                     let row = |n: &String| rows.get(n.as_str()).copied().filter(|&r| ok(r));
@@ -476,7 +489,8 @@ impl App {
             (None, None) => self.cursor,
         };
         self.clamp_cursor();
-        self.last_view = self.view.iter().map(|&i| self.entries[i].name.clone()).collect();
+        self.last_view = self.view.iter().map(|&i| id(&self.entries[i])).collect();
+        self.collection_root = if paths { crate::collection::common_folder(&self.entries) } else { None };
     }
 
     pub(super) fn refilter(&mut self) {

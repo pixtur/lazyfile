@@ -11,6 +11,9 @@ pub struct Entry {
     pub is_symlink: bool,
     /// Symlink whose target is missing.
     pub broken: bool,
+    /// In a collection, a row that isn't a file on disk but one in an archive or a snapshot:
+    /// what the list says about it.
+    pub inside: Option<&'static str>,
     pub size: u64,
     pub modified: Option<SystemTime>,
     pub hidden: bool,
@@ -34,6 +37,7 @@ impl Entry {
             is_dir,
             is_symlink: false,
             broken: false,
+            inside: None,
             size,
             modified: u64::try_from(mtime).ok().filter(|t| *t > 0).map(|t| SystemTime::UNIX_EPOCH + std::time::Duration::from_millis(t)),
             hidden: name.starts_with('.'),
@@ -312,6 +316,7 @@ impl Entry {
         };
         let is_dir = meta.is_dir();
         Some(Entry {
+            inside: None,
             hidden: is_hidden(&name, &meta),
             kind: kind_of(&name, is_dir),
             name,
@@ -470,9 +475,31 @@ pub fn natural_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     }
 }
 
+/// Two entries anywhere, as a tree lists them: folder by folder, in each its folders first.
+fn path_cmp(a: &Entry, b: &Entry) -> std::cmp::Ordering {
+    let (mut x, mut y) = (a.path.components().peekable(), b.path.components().peekable());
+    loop {
+        match (x.next(), y.next()) {
+            (Some(p), Some(q)) if p == q => {}
+            (Some(p), Some(q)) => {
+                // (a part with more after it is a folder)
+                let dir = |more: bool, e: &Entry| more || e.is_dir;
+                let (dp, dq) = (dir(x.peek().is_some(), a), dir(y.peek().is_some(), b));
+                return dq.cmp(&dp).then_with(|| natural_cmp(&p.as_os_str().to_string_lossy(), &q.as_os_str().to_string_lossy()));
+            }
+            (p, q) => return p.is_some().cmp(&q.is_some()),
+        }
+    }
+}
+
 /// Folders first, then by the sort key. `size_of` gives folder sizes (if known).
 pub fn sort_entries(entries: &mut [Entry], sort: Sort, size_of: &dyn Fn(&Entry) -> Option<u64>) {
     entries.sort_by(|a, b| {
+        // rows from many folders (a collection): folder by folder, not by the bare names
+        if sort.key == SortKey::Name && a.path.parent() != b.path.parent() {
+            let o = path_cmp(a, b);
+            return if sort.reverse { o.reverse() } else { o };
+        }
         let dirs = b.is_dir.cmp(&a.is_dir);
         if dirs != std::cmp::Ordering::Equal {
             return dirs;

@@ -296,6 +296,7 @@ pub fn read_dir(archive: &Path, inner: &str, dir: &Path) -> std::io::Result<Vec<
             is_dir,
             is_symlink: false,
             broken: false,
+            inside: None,
             size,
             modified,
             empty: false,

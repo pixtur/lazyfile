@@ -550,11 +550,14 @@ impl App {
                 }
                 let all = crate::collection::count(&c);
                 let had = paths.len() - n;
-                self.info(match (n, had) {
+                let said = match (n, had) {
                     (0, _) => format!("All {had} are in the collection already ({all} paths; :collection shows it)"),
                     (_, 0) => format!("Added {n} to the collection ({all} paths; :collection shows it)"),
                     _ => format!("Added {n} to the collection, {had} were in it ({all} paths; :collection shows it)"),
-                });
+                };
+                // (from a snapshot: worth knowing before copying from there)
+                let records = self.archive.is_some() && paths.iter().any(|p| crate::archive::split(p).is_some_and(|(a, _)| crate::archive::index(&a).is_ok_and(|l| l.about.is_some())));
+                self.info(if records { format!("{said}. They are records in a snapshot, not files") } else { said });
             }
             Err(e) => self.fail(format!("Can't change the collection: {e}")),
         }
@@ -1179,6 +1182,12 @@ impl App {
                 } else if self.cmd_shown {
                     // a running command goes on; its end shows as a message
                     self.cmd_shown = false;
+                } else if self.collection.is_some() {
+                    // out of the collection, as ← (what it holds stays)
+                    match self.collection_from.clone().filter(|p| *p != self.cwd && super::listable(p)).or_else(dirs::home_dir) {
+                        Some(p) if self.collection_from.as_ref() != Some(&p) => self.go_to(&p),
+                        _ => self.go_up(),
+                    }
                 } else if self.panel.is_some() {
                     self.close_panel();
                 }
@@ -1255,7 +1264,7 @@ impl App {
                 self.sort.key = self.sort.key.next();
                 self.light(Lit::Sort);
                 self.rebuild(None);
-                self.info(format!("Sorted by {}", self.sort.key.label()));
+                self.info(format!("Sorted by {}", self.sort_label()));
             }
             'I' => {
                 self.sort.reverse = !self.sort.reverse;

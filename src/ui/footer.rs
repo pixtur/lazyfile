@@ -752,7 +752,7 @@ pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
     } else if !app.selection.is_empty() {
         &[("M", "move here"), ("C", "copy here"), ("esc", "clear selection"), (":", "commands")]
     } else if app.collection.is_some() {
-        &[("type", "filter"), ("X", "uncollect"), ("`", "go to"), ("tab", "two panels"), (":", "commands")]
+        &[("type", "filter"), ("X", "uncollect"), ("esc", "leave"), ("`", "go to"), ("tab", "two panels"), (":", "commands")]
     } else {
         &[("type", "filter"), ("→", "enter/read"), ("`", "go to"), ("tab", "two panels"), (":", "commands")]
     }

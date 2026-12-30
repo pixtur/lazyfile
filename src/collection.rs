@@ -50,9 +50,10 @@ pub fn read(p: &Path) -> std::io::Result<Vec<PathBuf>> {
     // name may end in one (a Mac folder's custom icon file: `Icon\r`)
     let crlf = head.ends_with('\r');
     let mut out: Vec<PathBuf> = Vec::new();
+    let mut had = std::collections::HashSet::new();
     for l in lines {
         let l = if crlf { l.strip_suffix('\r').unwrap_or(&l) } else { &l };
-        if !l.is_empty() && !out.iter().any(|o| o.as_os_str() == l) {
+        if !l.is_empty() && had.insert(l.to_string()) {
             out.push(PathBuf::from(l));
         }
     }
@@ -135,15 +136,47 @@ pub fn list(dir: &Path) -> Vec<PathBuf> {
     v.into_iter().map(|(_, p)| p).collect()
 }
 
+/// A path in an archive or a snapshot: what that knows of it. `known`: the archive of the row
+/// before, and its entries (rows of one mostly come together).
+fn archived(q: &Path, known: &mut Option<Archive>) -> Option<Entry> {
+    if known.as_ref().is_none_or(|(a, ..)| !q.starts_with(a)) {
+        let (a, _) = crate::archive::split(q)?;
+        let l = crate::archive::index(&a).ok()?;
+        let of = l.entries.iter().map(|e| (e.path.clone(), (e.is_dir, e.size, e.modified))).collect();
+        *known = Some((a, if l.about.is_some() { "in a snapshot" } else { "in an archive" }, of));
+    }
+    let (a, inside, of) = known.as_ref()?;
+    let inner = q.strip_prefix(a).ok()?.iter().map(|c| c.to_string_lossy().into_owned()).collect::<Vec<_>>().join("/");
+    let &(is_dir, size, modified) = of.get(&inner)?;
+    let name = q.file_name()?.to_string_lossy().into_owned();
+    let kind = crate::theme::kind_of(&name, is_dir);
+    Some(Entry { name, path: q.to_path_buf(), is_dir, is_symlink: false, broken: false, inside: Some(inside), size, modified, hidden: false, kind, empty: false, perm: Default::default(), mode: None, uid: 0 })
+}
+
+type Archive = (PathBuf, &'static str, std::collections::HashMap<String, (bool, u64, Option<std::time::SystemTime>)>);
+
+/// The folder all of `entries` are below (none when that is only the root).
+pub fn common_folder(entries: &[Entry]) -> Option<PathBuf> {
+    let mut rows = entries.iter();
+    let mut common = rows.next()?.path.parent()?.to_path_buf();
+    for e in rows {
+        while !e.path.parent().is_some_and(|p| p.starts_with(&common)) {
+            common = common.parent()?.to_path_buf();
+        }
+    }
+    common.file_name().is_some().then_some(common)
+}
+
 /// Its rows: an entry per path, as in a folder (a gone one: dimmed, "gone").
 pub fn entries(p: &Path) -> std::io::Result<Vec<Entry>> {
+    let mut known = None;
     Ok(read(p)?
         .into_iter()
         .map(|q| {
-            Entry::from_path(&q).unwrap_or_else(|| {
+            Entry::from_path(&q).or_else(|| archived(&q, &mut known)).unwrap_or_else(|| {
                 let name = q.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| q.display().to_string());
                 let kind = crate::theme::kind_of(&name, false);
-                Entry { name, path: q, is_dir: false, is_symlink: false, broken: true, size: 0, modified: None, hidden: false, kind, empty: false, perm: Default::default(), mode: None, uid: 0 }
+                Entry { name, path: q, is_dir: false, is_symlink: false, broken: true, inside: None, size: 0, modified: None, hidden: false, kind, empty: false, perm: Default::default(), mode: None, uid: 0 }
             })
         })
         .collect())

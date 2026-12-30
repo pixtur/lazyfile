@@ -1020,6 +1020,8 @@ pub struct App {
     pub view: Vec<usize>,
     /// The names of `view` as last built: where the cursor was, after the entries change.
     last_view: Vec<String>,
+    /// In a collection: the folder all its rows are below (in the title, not on each row).
+    pub collection_root: Option<PathBuf>,
     /// For each row of `view`: the filter's match ranges, or None if it doesn't match.
     pub matches: Vec<Option<Vec<(usize, usize)>>>,
     /// Row in `view`.
@@ -1493,6 +1495,7 @@ impl App {
             entries: Vec::new(),
             view: Vec::new(),
             last_view: Vec::new(),
+            collection_root: None,
             matches: Vec::new(),
             cursor: 0,
             offset: 0,

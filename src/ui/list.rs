@@ -167,7 +167,7 @@ pub(super) fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
             bottom.push((format!("inside selected {}/", outer.file_name().unwrap_or_default().to_string_lossy()), YELLOW, 4));
         }
     }
-    let mut sort = format!("by {}", app.sort.key.label());
+    let mut sort = format!("by {}", app.sort_label());
     if app.sort.reverse {
         sort.push_str(" ↑");
     }
@@ -608,6 +608,9 @@ fn path_parts(app: &App, dir: &Path, muted: f32) -> PathParts {
         let name = crate::collection::name(dir);
         let name = if name == crate::collection::THE { "Collection".to_string() } else { name };
         head.push(Span::styled(format!(" ≡ {name} "), Style::default().fg(BASE).bg(tab).bold()));
+        if let Some(root) = app.collection_root.as_ref().filter(|_| dir == app.cwd) {
+            head.push(Span::styled(format!(" in {}/ ", crate::ui::tilde(root)), fg(blend(TEXT, BASE, 0.5))));
+        }
         return PathParts { head, root: None, parts: Vec::new(), absolute: false, last_is_head: true };
     }
     // the bookmark or drive the folder is in (the deeper one, when a bookmark is on a drive)
@@ -1024,6 +1027,8 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
     // in a collection: a path that is gone says so
     let what = if e.broken && app.collection.is_some() {
         Some("gone")
+    } else if e.inside.is_some() {
+        e.inside
     } else if e.empty {
         Some("empty")
     } else if e.is_dir && matches!(app.sizes.get(&e.path), crate::sizes::Size::Exact(_)) && app.sizes.files(&e.path) == Some(0) {
@@ -1043,7 +1048,15 @@ pub(super) fn list_row(app: &App, r: usize, w: usize, ctx: &RowCtx) -> (Line<'st
     // then what's unusual about its permissions; the ones worth a second look in peach
     // in a collection: where each row is, before its name (rows come from anywhere), as
     // the search shows its hits: the folders shaded
-    let folder = app.collection.as_ref().and_then(|_| e.path.parent()).map(|p| format!("{}/", crate::ui::tilde(p).trim_end_matches('/')));
+    let folder = app.collection.as_ref().and_then(|_| e.path.parent()).and_then(|p| {
+        // (below the folder they all share, which the title says)
+        let shown = match app.collection_root.as_ref().and_then(|r| p.strip_prefix(r).ok()) {
+            Some(rel) if rel.as_os_str().is_empty() => return None,
+            Some(rel) => rel.to_string_lossy().into_owned(),
+            None => crate::ui::tilde(p),
+        };
+        Some(format!("{}/", shown.trim_end_matches('/')))
+    });
     let mut words: Vec<(&str, bool)> = what.map(|w| (w, false)).into_iter().collect();
     if app.cfg.permission_marks {
         words.extend(e.perm.words());
