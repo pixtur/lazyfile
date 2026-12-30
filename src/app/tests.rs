@@ -4235,6 +4235,15 @@ fn jump_list_bookmarks_numbers_and_digits() {
     assert_eq!(app.bookmarks.by_key(3), Some(0));
     let s = screen_text(&mut app);
     assert!(s.contains("bookmarks ─") && s.contains("│ ▌3 ") && s.contains("photos/"), "a heading, the mark and the number: {s}");
+    // a recent folder: no empty column where the numbers are
+    app.on_key(key(KeyCode::Delete));
+    app.on_key(key(KeyCode::Home));
+    let at = app.jump_rows().iter().position(|r| r.kind == JumpKind::Recent && r.path == photos).expect("recent again");
+    let s = screen(&mut app);
+    let y = app.hits.jump_rows.iter().find(|(_, i)| *i == at).unwrap().0;
+    let row: String = s.chars().skip(y.y as usize * 180 + y.x as usize).take(y.width as usize).collect();
+    assert!(row.chars().take_while(|c| [' ', '▌'].contains(c)).count() == 1 && row.contains("photos/"), "{row:?}");
+    app.on_key(KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL));
     // ` again: closed, back where it was opened
     backtick(&mut app);
     assert!(matches!(app.mode, Mode::Normal));

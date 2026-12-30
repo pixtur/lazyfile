@@ -397,6 +397,8 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
         // the focused row: an orange mark (the folder gone into is the heading: none)
         let marked = i == cursor;
         let heading = r.kind == JumpKind::Drilled;
+        // (these never have a number or an icon: no column for it)
+        let gutter = if matches!(r.kind, JumpKind::Recent | JumpKind::Found) { 0 } else { gutter };
         if !heading {
             spans.push(Span::styled(if marked { "▌" } else { " " }, fg(accent)));
         }
