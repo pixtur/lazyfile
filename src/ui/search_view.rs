@@ -55,6 +55,7 @@ pub(super) fn query_line(inp: &crate::input::TextInput, look: &crate::search::Lo
 
 pub(super) fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
     let selecting = !app.selection.is_empty();
+    let live = matches!(app.mode, Mode::Search(_)) && !app.reading;
     let (sort_c, matching_style) = (lit_color(app, Lit::Sort, OVERLAY0), lit_style(app, Lit::Matching, OVERLAY0));
     let s = match (&mut app.mode, &mut app.parked_search, &mut app.mode_parked) {
         (Mode::Search(s), _, _) => s,
@@ -71,7 +72,7 @@ pub(super) fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
     let filters = s.ticked.labels();
     // "12345 files" before narrowing, "123/12345 files" after
     let narrowed = !s.input.text().trim().is_empty() || !filters.is_empty() || s.grepping();
-    let count = if narrowed { format!("{}/{} files", s.hits.len(), s.paths.len()) } else { format!("{} files", s.paths.len()) };
+    let count = if !s.subfolders { format!("{} here", s.hits.len()) } else if narrowed { format!("{}/{} files", s.hits.len(), s.paths.len()) } else { format!("{} files", s.paths.len()) };
     let mut bottom = if s.checking() {
         vec![(format!("{count} · from the index, {}", if s.paused() { "checked when the drive is free" } else { "checking…" }), OVERLAY0)]
     } else if !s.done {
@@ -104,7 +105,7 @@ pub(super) fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
     }
     let block = panel_block(border)
         .title(Line::from(vec![
-            Span::styled(format!(" {} Search below ", ic.search), fg(PEACH).bold()),
+            Span::styled(format!(" {} Search {} ", ic.search, if s.subfolders { "below" } else { "only in" }), fg(PEACH).bold()),
             Span::styled(format!("{} ", trunc(&tilde(&s.root), 40)), fg(TEXT)),
             if s.bad_regex {
                 Span::styled("regex: invalid ", fg(RED))
@@ -118,14 +119,28 @@ pub(super) fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
     if inner.height < 3 {
         return;
     }
-    let w = inner.width as usize;
+    let (line, w) = (inner, inner.width as usize);
+    // the boxes at the right end of the line (not where the query needs the room)
+    let boxes = [("regex", s.regex, 'r'), ("subfolders", s.subfolders, 's')];
+    let boxes_w = if w >= 56 { boxes.iter().map(|(t, ..)| t.width() + 4).sum() } else { 0 };
+    let mut x = line.right() - boxes_w as u16;
+    for (text, on, key) in boxes.iter().filter(|_| boxes_w > 0) {
+        let r = Rect { x, y: line.y, width: text.width() as u16 + 2, height: 1 };
+        f.render_widget(Paragraph::new(Line::from(vec![Span::styled(super::stats::tick_box(*on), fg(if *on { PEACH } else { OVERLAY0 })), Span::styled(*text, fg(if *on { SUBTEXT } else { OVERLAY0 }))])), r);
+        if live {
+            use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+            app.hits.areas.push((r, crate::app::OnClick::Key(KeyEvent::new(KeyCode::Char(*key), KeyModifiers::CONTROL), false)));
+        }
+        x += r.width + 2;
+    }
     // the name query, and under it the text to look for inside files (Tab switches)
     let field = |inp: &crate::input::TextInput, focused: bool, room: usize| -> Vec<Span<'static>> {
         if focused { input_line(inp, room).spans } else { vec![Span::styled(trunc(&inp.text(), room), fg(SUBTEXT))] }
     };
     let name_focused = !s.in_grep && !s.in_filters;
     // one line: the name query on the left, the content query (or its hint) on the right
-    let right_w = if s.in_grep || s.grepping() { (w / 2).max(20).min(w.saturating_sub(10)) } else { 28.min(w / 2) };
+    let (whole, w) = (w, w - boxes_w);
+    let right_w = if s.in_grep || s.grepping() { (w / 2).max(20).min(w.saturating_sub(10)) } else if w >= 60 { 28 } else if boxes_w == 0 { 28.min(w / 2) } else { 0 };
     let left_w = w.saturating_sub(right_w);
     let mut q = vec![Span::styled(format!(" {}", ic.search), fg(if name_focused { PEACH } else { OVERLAY0 }))];
     q.extend(query_line(&s.input, &crate::search::look(&s.input.chars, s.fuzzy, s.regex), name_focused, left_w.saturating_sub(4)));
@@ -138,6 +153,7 @@ pub(super) fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
         Line::from(vec![Span::styled("tab", fg(blend(LAVENDER, BASE, 0.6)).bold()), Span::styled(" search inside files", fg(blend(OVERLAY0, BASE, 0.7)))]).right_aligned()
     };
     f.render_widget(Paragraph::new(content), Rect { x: inner.x + left_w as u16, width: right_w.saturating_sub(1) as u16, height: 1, ..inner });
+    let w = whole;
     // what's hidden: a section under the list, opened by a click on "· n hidden" in the
     // bottom border; a click on a row shows those again
     app.hits.hidden_chips.clear();
@@ -284,7 +300,7 @@ pub(super) fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
         lines.push(Line::from(spans).style(Style::default().bg(bg)));
     }
     if lines.is_empty() {
-        let msg = if s.done && !s.ticked.is_empty() { "  nothing passes the filters (untick one in the sidebar: tab goes there)" } else if s.done { "  nothing found" } else { "  looking…" };
+        let msg = if s.done && !s.ticked.is_empty() { "  nothing passes the filters (untick one in the sidebar: tab goes there)" } else if s.done && !s.subfolders { "  nothing found in this folder (ctrl-s: its subfolders too)" } else if s.done { "  nothing found" } else { "  looking…" };
         lines.push(Line::styled(msg, fg(OVERLAY0).italic()));
     }
     f.render_widget(Paragraph::new(lines), list);

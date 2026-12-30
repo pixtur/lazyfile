@@ -115,6 +115,7 @@ impl App {
         s.in_grep = old.in_grep;
         s.fuzzy = old.fuzzy;
         s.regex = old.regex;
+        s.subfolders = old.subfolders;
         s.ticked = std::mem::take(&mut old.ticked);
         s.in_filters = old.in_filters;
         s.media_on = old.media_on;
@@ -187,6 +188,8 @@ impl App {
                 self.lit.retain(|(l, _)| *l != Lit::Matching);
                 self.lit.push((Lit::Matching, Instant::now()));
             }
+            // Ctrl+S: only what is right in the folder, or below it too
+            KeyCode::Char('s') if k.modifiers.contains(KeyModifiers::CONTROL) => s.toggle_subfolders(),
             // Ctrl+G: drag the selected hits (else the focused one) into other apps; the
             // search stays
             KeyCode::Char('g') if k.modifiers.contains(KeyModifiers::CONTROL) => {

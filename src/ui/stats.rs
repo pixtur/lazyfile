@@ -5,7 +5,7 @@ use crate::search::{Filters, Group, When};
 /// Colors for the extension bar, in order (the rest is gray).
 pub(super) const EXT_COLORS: [Color; crate::search::EXTS_SHOWN] = [BLUE, PEACH, GREEN, MAUVE, TEAL, PINK];
 
-fn tick_box(ticked: bool) -> &'static str {
+pub(super) fn tick_box(ticked: bool) -> &'static str {
     if ticked { "■ " } else { "□ " }
 }
 

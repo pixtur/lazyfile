@@ -10,8 +10,12 @@ type at once.
 | Mode | Key | Matches |
 |---|---|---|
 | Text (default) | | every word appears in the path; hits in the name come first |
-| Fuzzy | `Ctrl+F` | the letters in order, gaps allowed |
+| Fuzzy | `Ctrl+F` | the letters in order, gaps allowed: `lzcfg` finds `lazyfile/config.toml` |
 | Regex | `Ctrl+R` | a regular expression (`project.*\.cs$`), any case |
+
+**Only this folder:** `Ctrl+S` leaves out everything in subfolders, `Ctrl+S` again brings it
+back. Both this and the regex mode are boxes at the right of the search line, to click
+(`□ regex  ■ subfolders`). A new search always starts with the subfolders.
 
 Words with `*` or `?` are patterns, written as in `.gitignore`:
 

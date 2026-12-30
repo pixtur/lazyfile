@@ -605,6 +605,8 @@ pub struct Search {
     pub fuzzy: bool,
     /// The query is one regular expression (any case).
     pub regex: bool,
+    /// Below the folder's own items, too (off: only what is right in it).
+    pub subfolders: bool,
     /// The regex doesn't compile (shown in the title).
     pub bad_regex: bool,
     /// What hides hits, and how many each hides: (as shown, count, from the config).
@@ -731,6 +733,7 @@ impl Search {
             stop,
             fuzzy: false,
             regex: false,
+            subfolders: true,
             bad_regex: false,
             hidden: Vec::new(),
             standing: Vec::new(),
@@ -766,7 +769,8 @@ impl Search {
     /// changed. The scan covers the files the name query matches.
     pub fn update_grep(&mut self, out: impl Fn(u64, Vec<GrepHit>, bool) + Send + 'static) {
         let want = (self.grep.text(), self.input.text(), if self.done { self.paths.len() } else { 0 });
-        if want == self.grep_for {
+        // (still matching: which files is known once that's done)
+        if want == self.grep_for || self.matching.is_some() {
             return;
         }
         self.grep_stop.store(true, Ordering::Relaxed);
@@ -935,6 +939,14 @@ impl Search {
         self.filter_in_place();
     }
 
+    /// Only the folder's own items, or those of its subfolders too: matched again, and the
+    /// contents looked through again.
+    pub fn toggle_subfolders(&mut self) {
+        self.subfolders = !self.subfolders;
+        (self.matching, self.matched_query) = (None, None);
+        self.refresh();
+    }
+
     pub fn refresh(&mut self) {
         let q = self.input.text();
         let key = (q.clone(), self.paths.len(), self.fuzzy, self.regex);
@@ -997,6 +1009,9 @@ impl Search {
         while m.next < self.paths.len() {
             let end = (m.next + 4096).min(self.paths.len());
             for (i, it) in self.paths.iter().enumerate().take(end).skip(m.next) {
+                if !self.subfolders && it.0.contains('/') {
+                    continue;
+                }
                 let Some(sc) = m.scorer.score(i, it) else { continue };
                 if !m.hide.is_empty() {
                     let s = subject(&it.0, it.1);
@@ -1023,6 +1038,8 @@ impl Search {
         self.hidden = m.entries.into_iter().zip(m.counts).map(|((w, _, standing), n)| (w, n, standing)).collect();
         self.apply_filters();
         if !m.same_query {
+            // (other files, by another way of matching too: looked into again)
+            self.grep_for = Default::default();
             self.cursor = 0;
             self.offset = 0;
         }

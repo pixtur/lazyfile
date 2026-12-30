@@ -2972,6 +2972,72 @@ fn ctrl_g_ctrl_c_and_p_in_the_search_take_the_selected_hits_or_the_focused_one()
 }
 
 #[test]
+fn a_search_can_leave_out_subfolders() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    std::fs::write(r.join("src/alpha-too.txt"), "x").unwrap();
+    app.on_key(ch('/'));
+    type_text(&mut app, "alpha");
+    wait_search(&mut app);
+    let hits = |app: &App| {
+        let s = app.search().unwrap();
+        let mut v: Vec<String> = s.hits.iter().map(|&i| s.paths[i].0.clone()).collect();
+        v.sort();
+        v
+    };
+    assert_eq!(hits(&app), ["alpha.txt", "src/alpha-too.txt"]);
+    let text = screen(&mut app);
+    assert!(text.contains("□ regex  ■ subfolders") && text.contains("Search below"), "{text}");
+    // the box clicked: only what is right here
+    let ctrl = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
+    let area = |app: &App, c| area_of(app, |a| *a == OnClick::Key(ctrl(c), false) ).expect("a box");
+    let at = app.hits.areas.iter().filter(|(a, c)| a.y == 1 && *c == OnClick::Key(ctrl('s'), false)).map(|(a, _)| *a).next().expect("the box");
+    mouse_at(&mut app, at, PRESS);
+    assert_eq!(hits(&app), ["alpha.txt"]);
+    let text = screen(&mut app);
+    assert!(text.contains("□ regex  □ subfolders") && text.contains("Search only in") && text.contains("1 here"), "{text}");
+    // nothing here: says how to look below
+    type_text(&mut app, "-too");
+    wait_search(&mut app);
+    assert!(hits(&app).is_empty() && screen(&mut app).contains("nothing found in this folder (ctrl-s: its subfolders too)"));
+    app.on_key(ctrl('s'));
+    assert_eq!(hits(&app), ["src/alpha-too.txt"]);
+    // looking inside files: the switch looks again, in the files left
+    let wait_inside = |app: &mut App| {
+        let t = Instant::now();
+        app.tick();
+        while !app.search().unwrap().grep_done && t.elapsed() < Duration::from_secs(5) {
+            if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+                app.on_msg(m);
+            }
+        }
+    };
+    if let Mode::Search(s) = &mut app.mode {
+        s.input.set("alpha");
+        s.grep.set("x");
+    }
+    app.on_key(ctrl('s'));
+    std::fs::write(r.join("alpha.txt"), "x").unwrap();
+    wait_inside(&mut app);
+    assert_eq!(hits(&app), ["alpha.txt"]);
+    app.on_key(ctrl('s'));
+    wait_inside(&mut app);
+    assert_eq!(hits(&app), ["alpha.txt", "src/alpha-too.txt"]);
+    if let Mode::Search(s) = &mut app.mode {
+        s.grep.set("");
+    }
+    app.tick();
+    // the regex box
+    screen(&mut app);
+    let at = area(&app, 'r');
+    mouse_at(&mut app, at, PRESS);
+    assert!(app.search().unwrap().regex && screen(&mut app).contains("■ regex  ■ subfolders"));
+    // narrow: the query keeps the room
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(50, 20)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+}
+
+#[test]
 fn deep_hits_fold_in_the_middle_and_the_preview_names_the_folder() {
     let (d, mut app) = fixture();
     let r = root(&d);

@@ -74,6 +74,10 @@ made room for two panels and a jump list.
 - **All longer work shows in the footer**, not only copying: `:snapshot` with its speed and
   the time left, `:find_duplicates`, `:select_missing`, `:select_doubles`, ejecting, a drive being indexed.
   `ctrl-c` stops the first four (a stopped snapshot leaves no file).
+- Search only the current folder: `Ctrl+S` in the search, or the new *subfolders* box in its
+  line, beside one for *regex*.
+- Fixed: switching to regex or fuzzy while looking inside files kept the files of the old way
+  of matching.
 - The paths in the preview (*Also in*, a search hit's folder, a link's target) have shaded
   separators, and a click on any of their folders goes there. So does a click on what the
   preview of a folder lists.
