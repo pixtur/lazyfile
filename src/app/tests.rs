@@ -9304,9 +9304,13 @@ fn quick_edit_starts_where_it_was_left() {
         screen_text(app);
         let t = Instant::now();
         while app.preview.as_ref().is_none_or(|p| p.path != r.join(name)) && t.elapsed() < Duration::from_secs(5) {
-            settle(app);
+            if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+                app.on_msg(m);
+            }
+            app.tick();
             screen_text(app);
         }
+        assert!(app.preview.as_ref().is_some_and(|p| p.path == r.join(name)), "previewed");
     };
     let at = |app: &App| match &app.mode {
         Mode::Edit(ed) => (ed.row, ed.col, ed.top),
