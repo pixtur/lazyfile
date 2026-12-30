@@ -39,6 +39,8 @@ pub struct Preview {
     /// A binary file: its first bytes, for a dump as wide as the pane allows (the body
     /// is the same at 8 a row).
     pub hex: Option<Vec<u8>>,
+    /// A folder: what the lines of the body are, a folder or not and its name.
+    pub items: Vec<(bool, String)>,
     pub pages: Option<u32>,
     /// Rendered text (Markdown): for each shown line, the source line it starts at.
     pub line_map: Option<Vec<usize>>,
@@ -251,7 +253,7 @@ fn make_safe(req: &Request) -> Preview {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| make(req))).unwrap_or_else(|e| {
         let why = e.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| e.downcast_ref::<String>().cloned()).unwrap_or_default();
         let facts = vec![("Preview".into(), format!("failed, a bug in lazyfile: {why}"))];
-        Preview { path: req.path.clone(), encoded: None, modified: req.modified, facts, body: Body::None, stats: None, page: req.page, pages: None, line_map: None, seconds: None, hex: None }
+        Preview { path: req.path.clone(), encoded: None, modified: req.modified, facts, body: Body::None, stats: None, page: req.page, pages: None, line_map: None, seconds: None, hex: None, items: Vec::new() }
     })
 }
 
@@ -259,7 +261,7 @@ fn make_safe(req: &Request) -> Preview {
 const ARCHIVE_PEEK_MAX: u64 = 512 * 1024 * 1024;
 
 fn make(req: &Request) -> Preview {
-    let mut p = Preview { path: req.path.clone(), encoded: None, modified: req.modified, facts: Vec::new(), body: Body::None, stats: None, page: req.page, pages: None, line_map: None, seconds: None, hex: None };
+    let mut p = Preview { path: req.path.clone(), encoded: None, modified: req.modified, facts: Vec::new(), body: Body::None, stats: None, page: req.page, pages: None, line_map: None, seconds: None, hex: None, items: Vec::new() };
     // a file inside an archive: unpacked to a temporary file, previewed as any file
     if !req.is_dir
         && !req.path.exists()
@@ -421,7 +423,7 @@ pub fn encode(img: &DynamicImage, how: Encode, png_max: usize) -> Option<Vec<u8>
 /// their extension dimmer, as in the list.
 fn item_name(n: String, dir: bool) -> Vec<Span<'static>> {
     if dir {
-        return vec![Span::styled(format!("{n}/"), Style::default().fg(theme::BLUE))];
+        return vec![Span::styled(n, Style::default().fg(theme::BLUE)), Span::styled("/", Style::default().fg(theme::blend(theme::BLUE, theme::BASE, 0.5)))];
     }
     match n.rfind('.').filter(|&i| i > 0 && i + 1 < n.len()) {
         Some(i) => {
@@ -442,9 +444,10 @@ fn folder(path: &Path, p: &mut Preview) {
     };
     let mut names: Vec<(bool, String)> = entries.into_iter().map(|e| (e.is_dir, e.name)).collect();
     names.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| crate::listing::natural_cmp(&a.1, &b.1)));
+    names.truncate(200);
+    p.items = names.clone();
     let lines = names
         .into_iter()
-        .take(200)
         .map(|(d, n)| {
             let k = theme::kind_of(&n, d);
             let mut v = vec![Span::styled(format!("{} ", theme::file_icon(&n, k)), Style::default().fg(theme::file_color(&n, k)))];
@@ -960,7 +963,7 @@ pub fn picture(path: &Path, kind: Kind) -> Option<DynamicImage> {
             if ext == "heic" || ext == "heif" { heif(path) } else { decode_upright(path) }.ok()?
         }
         Kind::Video | Kind::Pdf => {
-            let mut p = Preview { path: path.to_path_buf(), encoded: None, modified: None, facts: Vec::new(), body: Body::None, stats: None, page: 0, pages: None, line_map: None, seconds: None, hex: None };
+            let mut p = Preview { path: path.to_path_buf(), encoded: None, modified: None, facts: Vec::new(), body: Body::None, stats: None, page: 0, pages: None, line_map: None, seconds: None, hex: None, items: Vec::new() };
             if kind == Kind::Video { video(path, 0, (512, 512), &mut p) } else { pdf(path, 0, &mut p) }
             match p.body {
                 Body::Image(img) => img,
@@ -1154,7 +1157,7 @@ pub(crate) mod tests {
         RUN.lock().unwrap().push((r.path.clone(), n));
         std::thread::sleep(std::time::Duration::from_millis(60));
         NOW.fetch_sub(1, SeqCst);
-        Preview { path: r.path.clone(), encoded: None, modified: None, facts: Vec::new(), body: Body::None, stats: None, page: 0, pages: None, line_map: None, seconds: None, hex: None }
+        Preview { path: r.path.clone(), encoded: None, modified: None, facts: Vec::new(), body: Body::None, stats: None, page: 0, pages: None, line_map: None, seconds: None, hex: None, items: Vec::new() }
     }
 
     /// `LAZYFILE_PREVIEW=file cargo test time_preview -- --ignored --nocapture`
@@ -1366,7 +1369,7 @@ pub(crate) mod tests {
     fn small_pictures_fill_the_preview() {
         let shown = |w: u32, h: u32, max_px: (u32, u32), enlarge: u32| {
             let req = Request { max_px, enlarge, encode: Encode::No, ..req(Path::new("/x.png"), false) };
-            let p = Preview { path: req.path.clone(), encoded: None, modified: None, facts: Vec::new(), body: Body::Image(DynamicImage::new_rgb8(w, h)), stats: None, page: 0, pages: None, line_map: None, seconds: None, hex: None };
+            let p = Preview { path: req.path.clone(), encoded: None, modified: None, facts: Vec::new(), body: Body::Image(DynamicImage::new_rgb8(w, h)), stats: None, page: 0, pages: None, line_map: None, seconds: None, hex: None, items: Vec::new() };
             match finish(&req, p).body {
                 Body::Image(img) => (img.width(), img.height()),
                 _ => panic!("a picture"),

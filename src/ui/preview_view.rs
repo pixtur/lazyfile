@@ -16,7 +16,7 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
         let fs = p.font_size();
         app.preview_px = (inner.width as u32 * fs.width as u32, inner.height as u32 * fs.height as u32);
     }
-    let area = inner;
+    let (area, all) = (inner, inner);
     if app.cmd_output_shown() {
         return draw_command_output(f, area, app);
     }
@@ -34,6 +34,9 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
     // backup stick says nothing about where things are here)
     let external = |p: &Path| app.drives.iter().find(|d| !d.internal && p.starts_with(&d.root)).map(|d| d.root.clone());
     let here = external(&e.path);
+    // the folders of the paths shown can be clicked (not under a question or a dialog)
+    let can_go = matches!(app.mode, Mode::Normal | Mode::Search(_)) || matches!(&app.mode, Mode::History(h) if h.send.is_none());
+    let mut go: Vec<(Rect, crate::app::OnClick)> = Vec::new();
     let copies: Vec<std::path::PathBuf> = app.copies.as_ref().filter(|(p, _)| *p == e.path).map(|(_, c)| c.iter().filter(|c| external(c).is_none_or(|r| Some(r) == here)).cloned().collect()).unwrap_or_default();
     let area = match Some(&copies).filter(|c| !c.is_empty()) {
         Some(copies) if area.height > 8 => {
@@ -41,15 +44,19 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
             // two lines each: its folder (whole, folded only when it must be), then its name
             let rows = n.min(5).min((area.height as usize - 6) / 4).max(1);
             let mut also = vec![section_title("Also in", area.width, Some(n))];
+            let top = area.bottom() - (1 + 2 * rows + usize::from(n > rows)) as u16;
             for c in copies.iter().take(rows) {
                 let name = c.file_name().unwrap_or_default().to_string_lossy().into_owned();
                 let folder = format!("{}/", crate::ui::tilde(c.parent().unwrap_or(c)).trim_end_matches('/'));
-                let chars: Vec<char> = folder.chars().collect();
-                let shown: String = crate::ui::fold_path(&folder, width).into_iter().map(|a| a.map_or('…', |i| chars[i])).collect();
-                also.push(Line::from(list::shade_cut(vec![Span::styled(shown, fg(TEAL))], BASE)));
+                let (spans, clicks) = path_row(&folder, &crate::ui::fold_path(&folder, width), c, TEAL);
+                let y = top + also.len() as u16;
+                go.extend(clicks.into_iter().map(|(x, w, p)| (Rect { x: area.x + x, y, width: w, height: 1 }, crate::app::OnClick::Go(p))));
+                also.push(Line::from(spans));
                 // the same name as this one: quieter (the folder is what differs)
                 let same = c.file_name() == e.path.file_name();
-                also.push(Line::from(vec![Span::raw("  "), Span::styled(trunc_middle(&name, width.saturating_sub(2)), fg(if same { OVERLAY0 } else { TEXT }))]));
+                let name = trunc_middle(&name, width.saturating_sub(2));
+                go.push((Rect { x: area.x + 2, y: y + 1, width: name.width() as u16, height: 1 }, crate::app::OnClick::Go(c.clone())));
+                also.push(Line::from(vec![Span::raw("  "), Span::styled(name, fg(if same { OVERLAY0 } else { TEXT }))]));
             }
             if n > rows {
                 also.push(Line::styled(format!("and {} more · :collect_copies lists them", n - rows), fg(OVERLAY0)));
@@ -74,17 +81,16 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
     {
         let text = format!("{}/", tilde(dir).trim_end_matches('/'));
         let room = width.saturating_sub(10).max(10);
+        let mut from = 0;
         for (n, part) in wrap_path(&text, room).into_iter().enumerate() {
             let label = if n == 0 { "Folder" } else { "" };
-            // the separators shaded, as in the list
+            let to = from + part.chars().count();
+            let (path, clicks) = path_row(&text, &(from..to).map(Some).collect::<Vec<_>>(), &e.path, SUBTEXT);
+            from = to;
+            let y = area.y + lines.len() as u16;
+            go.extend(clicks.into_iter().map(|(x, w, p)| (Rect { x: area.x + 10 + x, y, width: w, height: 1 }, crate::app::OnClick::Go(p))));
             let mut spans = vec![Span::styled(format!("{label:<10}"), fg(OVERLAY0))];
-            for piece in part.split_inclusive('/') {
-                let (name, slash) = piece.strip_suffix('/').map_or((piece, ""), |n| (n, "/"));
-                spans.push(Span::styled(name.to_string(), fg(SUBTEXT)));
-                if !slash.is_empty() {
-                    spans.push(Span::styled("/", fg(blend(SUBTEXT, BASE, 0.5))));
-                }
-            }
+            spans.extend(path);
             lines.push(Line::from(spans));
         }
     }
@@ -161,7 +167,18 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
     }
     if e.is_symlink {
         let target = std::fs::read_link(&e.path).map(|t| t.display().to_string()).unwrap_or_default();
-        lines.push(kv(if e.broken { "Broken" } else { "Link to" }, target));
+        let shown = crate::search::slashed(std::path::Path::new(&target));
+        let (path, clicks) = path_row(&shown, &crate::ui::fold_path(&shown, width.saturating_sub(10)), std::path::Path::new(&target), SUBTEXT);
+        if !e.broken && std::path::Path::new(&target).is_absolute() {
+            let y = area.y + lines.len() as u16;
+            go.extend(clicks.into_iter().map(|(x, w, p)| (Rect { x: area.x + 10 + x, y, width: w, height: 1 }, crate::app::OnClick::Go(p))));
+        }
+        let mut spans = vec![Span::styled(format!("{:<10}", if e.broken { "Broken" } else { "Link to" }), fg(OVERLAY0))];
+        spans.extend(path);
+        lines.push(Line::from(spans));
+    }
+    if can_go {
+        app.hits.areas.extend(go.into_iter().map(|(r, c)| (r.intersection(all), c)).filter(|(r, _)| !r.is_empty()));
     }
     let preview = app.preview.clone().filter(|p| p.path == e.path);
     let mut film = None;
@@ -336,6 +353,8 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
                     None => l,
                 }
             };
+            // (the line on top, and how many of its rows are above)
+            let mut first_row = (at, 0);
             let shown: Vec<Line> = if app.wrap && !t.is_empty() {
                 // long lines wrap, like in quick edit (Alt+Z switches both); Markdown items
                 // hang under their text. The rows are made here, so scrolling goes by rows.
@@ -360,6 +379,7 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
                 }
                 app.hits.preview_end = n >= t.len() && rows.len() <= h;
                 rows.truncate(h);
+                first_row = (top, sub);
                 if app.preview_scroll.is_some() && (top, sub) != (app.preview_offset(&e.path), app.preview_sub(&e.path)) {
                     app.preview_scroll = Some((e.path.clone(), top, sub));
                 }
@@ -370,6 +390,19 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
             };
             let widths: Vec<usize> = shown.iter().map(|l| l.width()).collect();
             f.render_widget(Paragraph::new(shown), body);
+            // a folder's items: a click goes into a folder, onto a file
+            let (mut n, mut above) = first_row;
+            let mut y = 0;
+            while can_go && y < h && n < p.items.len().min(t.len()) {
+                let rows = if app.wrap { crate::markdown::wrap_rows(t[n].clone(), body.width as usize, false).len().saturating_sub(above) } else { 1 }.min(h - y);
+                let (dir, name) = &p.items[n];
+                let to = e.path.join(name);
+                let wide = widths[y..].iter().take(rows).max().map_or(0, |w| (*w).min(body.width as usize)) as u16;
+                app.hits.areas.push((Rect { y: body.y + y as u16, height: rows as u16, width: wide, ..body }, if *dir { crate::app::OnClick::Into(to) } else { crate::app::OnClick::Go(to) }));
+                y += rows;
+                n += 1;
+                above = 0;
+            }
             // not wrapping: a faint › where a line goes on past the edge
             if !app.wrap && body.width > 0 {
                 for (i, _) in widths.iter().enumerate().filter(|(i, w)| **w > body.width as usize && (*i as u16) < body.height) {
@@ -474,3 +507,64 @@ pub fn group_digits(n: u64) -> String {
 }
 
 // ----- footer, toast, help -----
+
+/// A path as the preview shows it, its separators shaded, and what a click on each of its
+/// folders goes to: (column, width, the item below that folder on the way to `item`, for the
+/// cursor). `text` leads to `item`: its folder with a `/` after it, or all of it. `cells`: the
+/// characters shown, by index into `text`; None is the `…` of a folded path (it belongs to the
+/// folder it cuts, or the last one it hides).
+fn path_row(text: &str, cells: &[Option<usize>], item: &std::path::Path, color: Color) -> (Vec<Span<'static>>, Vec<(u16, u16, std::path::PathBuf)>) {
+    let chars: Vec<char> = text.chars().collect();
+    let folders = chars.iter().filter(|c| **c == '/').count();
+    let folder_of = |i: usize| chars[..i].iter().filter(|c| **c == '/').count();
+    let mut spans: Vec<Span> = Vec::new();
+    // (folder, column, width)
+    let mut names: Vec<(usize, u16, u16)> = Vec::new();
+    let mut x = 0;
+    for (k, cell) in cells.iter().enumerate() {
+        let c = cell.map_or('…', |i| chars[i]);
+        let w = Span::raw(c.to_string()).width() as u16;
+        spans.push(Span::styled(c.to_string(), fg(if c == '/' { blend(color, BASE, 0.5) } else { color })));
+        if let Some(at) = cells[k..].iter().flatten().next() {
+            let n = folder_of(*at);
+            match names.last_mut() {
+                // (the root has no name: its "/")
+                _ if c == '/' && *at > 0 => {}
+                Some(last) if last.0 == n => last.2 += w,
+                _ => names.push((n, x, w)),
+            }
+        }
+        x += w;
+    }
+    let below = |n: usize| if n >= folders { Some(item) } else { item.ancestors().nth(folders - 1 - n) };
+    let clicks = names.into_iter().filter_map(|(n, x, w)| below(n).map(|p| (x, w, p.to_path_buf()))).collect();
+    (list::shade_cut(spans, BASE), clicks)
+}
+
+#[cfg(test)]
+mod path_tests {
+    use super::*;
+    use std::path::Path;
+
+    #[test]
+    fn each_folder_of_a_path_goes_there() {
+        // (the text under each click, and the item below that folder)
+        let clicks = |text: &str, cells: &[Option<usize>], item: &str| -> Vec<(String, String)> {
+            let (spans, clicks) = path_row(text, cells, Path::new(item), TEAL);
+            let shown: Vec<char> = spans.iter().flat_map(|s| s.content.chars().collect::<Vec<_>>()).collect();
+            clicks.into_iter().map(|(x, w, p)| (shown[x as usize..(x + w) as usize].iter().collect(), p.to_string_lossy().into_owned())).collect()
+        };
+        let all = |t: &str| (0..t.chars().count()).map(Some).collect::<Vec<_>>();
+        let own = |v: &[(&str, &str)]| v.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>();
+        assert_eq!(clicks("~/a/bc/", &all("~/a/bc/"), "/home/me/a/bc/x.jpg"), own(&[("~", "/home/me/a"), ("a", "/home/me/a/bc"), ("bc", "/home/me/a/bc/x.jpg")]));
+        assert_eq!(clicks("/mnt/x/", &all("/mnt/x/"), "/mnt/x/y"), own(&[("/", "/mnt"), ("mnt", "/mnt/x"), ("x", "/mnt/x/y")]));
+        assert_eq!(clicks("/", &all("/"), "/mnt"), own(&[("/", "/mnt")]));
+        // all of it, the name too
+        assert_eq!(clicks("/mnt/x", &all("/mnt/x"), "/mnt/x"), own(&[("/", "/mnt"), ("mnt", "/mnt/x"), ("x", "/mnt/x")]));
+        // folded: the … is part of the folder it cuts, or the last one hidden
+        let cut = [Some(0), Some(1), None, Some(5), Some(6), Some(7), Some(8)];
+        assert_eq!(clicks("~/abcd/e/", &cut, "/h/abcd/e/f"), own(&[("~", "/h/abcd"), ("…d", "/h/abcd/e"), ("e", "/h/abcd/e/f")]));
+        let gone = [Some(0), Some(1), None, Some(8), Some(9), Some(10)];
+        assert_eq!(clicks("~/abcd/e/f/", &gone, "/h/abcd/e/f/g"), own(&[("~", "/h/abcd"), ("…", "/h/abcd/e/f"), ("f", "/h/abcd/e/f/g")]));
+    }
+}

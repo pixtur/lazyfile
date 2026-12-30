@@ -78,9 +78,18 @@ impl App {
     /// A click on one of [`Hits::areas`]; false: there is none.
     fn click_area(&mut self, x: u16, y: u16) -> bool {
         let Some((_, click)) = self.hits.areas.iter().rev().find(|(r, _)| r.contains((x, y).into())).cloned() else { return false };
+        let into = matches!(click, OnClick::Into(_));
         match click {
             OnClick::Key(k, _) => self.on_key(k),
             OnClick::Up(p) => self.go_to_item(&p),
+            OnClick::Go(p) | OnClick::Into(p) => {
+                if let Mode::Search(s) = &mut self.mode {
+                    s.cancel();
+                }
+                self.mode = Mode::Normal;
+                self.reading = false;
+                if into { self.go_to(&p) } else { self.go_to_item(&p) }
+            }
             OnClick::Jump => self.open_jump(),
             OnClick::Undo => self.undo_last(),
             OnClick::Redo => self.redo_last(),

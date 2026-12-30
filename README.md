@@ -838,6 +838,9 @@ the mouse moves again. Besides the rows of the lists:
 
 - **the folders in the path** above the list: goes there, onto the folder you came from; the
   `…` of a path that doesn't fit opens the [jump list](#jump-list);
+- **the folders of a path in the preview** (*Also in*, the folder of a search hit, where a link
+  leads): goes there; the name of a copy: onto it;
+- **what is in a folder**, in its preview: into a folder, onto a file;
 - **the key hints** at the bottom, and the answers to a question there: as pressing the key.
   Deleting for good is the exception: that takes the key.
 

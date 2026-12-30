@@ -74,6 +74,9 @@ made room for two panels and a jump list.
 - **All longer work shows in the footer**, not only copying: `:snapshot` with its speed and
   the time left, `:find_duplicates`, `:select_missing`, `:select_doubles`, ejecting, a drive being indexed.
   `ctrl-c` stops the first four (a stopped snapshot leaves no file).
+- The paths in the preview (*Also in*, a search hit's folder, a link's target) have shaded
+  separators, and a click on any of their folders goes there. So does a click on what the
+  preview of a folder lists.
 - A new bookmark (`W`, or `Ins` in the jump list) gets the next free number, and `W` on a
   bookmarked folder removes the bookmark again (once more: back, with its number).
 - Search: a plain word after `|` hides whatever has it in its path, as a word before the `|`

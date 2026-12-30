@@ -2221,7 +2221,7 @@ fn the_picture_before_stays_while_the_next_is_made() {
         pages: None,
         line_map: None,
         seconds: None,
-        hex: None,
+        hex: None, items: Vec::new(),
     }));
     let picker = ratatui_image::picker::Picker::halfblocks();
     app.images.push((path.clone(), picker.new_resize_protocol(img)));
@@ -2259,7 +2259,7 @@ fn scrolling_a_pdf_turns_pages() {
         stats: None,
         page: 0,
         pages: Some(3),
-        hex: None,
+        hex: None, items: Vec::new(),
         line_map: None,
         seconds: None,
     }));
@@ -2986,6 +2986,7 @@ fn deep_hits_fold_in_the_middle_and_the_preview_names_the_folder() {
     let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
     assert!(screen.contains("project/build/") && screen.contains("…") && screen.contains("licenses/EULA.pdf"), "start, …, end");
     assert!(screen.contains("Folder"), "the whole folder in the preview");
+    assert!(app.hits.areas.iter().any(|(_, c)| matches!(c, OnClick::Go(_))), "its folders can be clicked");
 }
 
 #[test]
@@ -5078,6 +5079,18 @@ fn a_previewed_file_says_where_its_copies_are() {
     let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
     assert!(screen.contains("Also in ─") && screen.contains("sorted/2024/") && screen.contains("  photo-001.jpg"), "{screen}");
     assert!(screen.contains("photo-001.jpg ≡"), "the row is marked");
+    // a folder of its path clicked: there, on the way to it; its name: there, on it
+    let copy = r.join("sorted/2024/photo-001.jpg");
+    for (target, cwd, on) in [(r.join("sorted/2024"), r.join("sorted"), "2024"), (copy.clone(), r.join("sorted/2024"), "photo-001.jpg")] {
+        let at = area_of(&app, |c| *c == OnClick::Go(target.clone())).expect("shown");
+        mouse_at(&mut app, at, PRESS);
+        assert_eq!((app.cwd.clone(), app.focused().unwrap().name.clone()), (cwd, on.to_string()));
+    }
+    app.go_to(&r.join("inbox"));
+    settle(&mut app);
+    type_text(&mut app, "001");
+    app.ask_preview();
+    wait_copies(&mut app, &me);
     // :collect_copies: the collection is the file and its copy
     let ctx = app.context();
     assert!(ctx.has_copies);
@@ -7091,7 +7104,7 @@ fn page_keys_go_through_videos_and_shift_arrows_seek() {
     app.reading = true;
     app.hits.list.height = 3;
     let path = r.join("clip-002.mov");
-    app.preview = Some(std::sync::Arc::new(crate::preview::Preview { path: path.clone(), encoded: None, modified: None, facts: vec![], body: crate::preview::Body::None, stats: None, page: 0, pages: Some(9), line_map: None, seconds: None, hex: None }));
+    app.preview = Some(std::sync::Arc::new(crate::preview::Preview { path: path.clone(), encoded: None, modified: None, facts: vec![], body: crate::preview::Body::None, stats: None, page: 0, pages: Some(9), line_map: None, seconds: None, hex: None, items: Vec::new() }));
     app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT));
     let at = app.preview_offset(&path);
     assert!(at > 0 && shown(&app) == "clip-002.mov");
@@ -7108,7 +7121,7 @@ fn page_keys_go_through_videos_and_shift_arrows_seek() {
 fn home_and_end_go_all_the_way_in_a_file_with_pages() {
     let (_d, mut app, _) = reading_pictures(Config::default());
     let path = app.preview_entry().unwrap().path;
-    app.preview = Some(std::sync::Arc::new(crate::preview::Preview { path: path.clone(), encoded: None, modified: None, facts: vec![], body: crate::preview::Body::None, stats: None, page: 0, pages: Some(9), line_map: None, seconds: None, hex: None }));
+    app.preview = Some(std::sync::Arc::new(crate::preview::Preview { path: path.clone(), encoded: None, modified: None, facts: vec![], body: crate::preview::Body::None, stats: None, page: 0, pages: Some(9), line_map: None, seconds: None, hex: None, items: Vec::new() }));
     for (code, at) in [(KeyCode::PageDown, 1), (KeyCode::End, 8), (KeyCode::PageUp, 7), (KeyCode::Home, 0)] {
         app.on_key(key(code));
         assert_eq!(app.preview_offset(&path), at, "{code:?}");
@@ -7539,7 +7552,7 @@ fn facts_go_in_two_columns_where_there_is_room() {
     app.reading = true;
     let facts = [("Size", "4032 × 3024 px"), ("Camera", "Phone"), ("Lens", "4mm"), ("Exposure", "ISO 100"), ("Location", "Berlin, Germany (52.478° N, 13.424° E)")];
     let facts = facts.map(|(k, v)| (k.to_string(), v.to_string())).to_vec();
-    app.preview = Some(std::sync::Arc::new(crate::preview::Preview { path: p, encoded: None, modified: None, facts, body: crate::preview::Body::None, stats: None, page: 0, pages: None, line_map: None, seconds: None, hex: None }));
+    app.preview = Some(std::sync::Arc::new(crate::preview::Preview { path: p, encoded: None, modified: None, facts, body: crate::preview::Body::None, stats: None, page: 0, pages: None, line_map: None, seconds: None, hex: None, items: Vec::new() }));
     let mut rows = |w: u16| -> Vec<String> {
         let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, 40)).unwrap();
         term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
@@ -8446,6 +8459,39 @@ fn what_can_be_clicked_lights_up_under_the_mouse_and_nothing_else_happens() {
     mouse_at(&mut app, row, MouseEventKind::Moved);
     app.on_key(key(KeyCode::End));
     assert_eq!(ground(&mut app, row), plain);
+}
+
+#[test]
+fn items_of_a_previewed_folder_can_be_clicked() {
+    for wrap in [true, false] {
+        let (d, mut app) = fixture();
+        let r = root(&d);
+        app.wrap = wrap;
+        std::fs::create_dir_all(r.join("src/deep")).unwrap();
+        std::fs::write(r.join("src").join(format!("{}.txt", "long-name-".repeat(12))), "").unwrap();
+        std::fs::write(r.join("src/zz.txt"), "").unwrap();
+        for (what, cwd, on) in [(OnClick::Into(r.join("src/deep")), r.join("src/deep"), None), (OnClick::Go(r.join("src/zz.txt")), r.join("src"), Some("zz.txt"))] {
+            app.go_to_item(&r.join("src"));
+            settle(&mut app);
+            app.ask_preview();
+            settle(&mut app);
+            let t = Instant::now();
+            while app.preview.as_ref().is_none_or(|p| p.items.len() < 4) && t.elapsed() < Duration::from_secs(5) {
+                if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+                    app.on_msg(m);
+                }
+            }
+            let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(180, 45)).unwrap();
+            term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+            let at = area_of(&app, |c| *c == what).expect("listed in the preview");
+            // (right on it, below a name that takes several rows when it wraps)
+            let shown: String = (at.x..at.right()).map(|x| term.backend().buffer()[(x, at.y)].symbol().to_string()).collect();
+            assert!(shown.ends_with("deep/") || shown.ends_with("zz.txt"), "{shown}");
+            mouse_at(&mut app, at, PRESS);
+            assert_eq!(app.cwd, cwd);
+            assert!(on.is_none_or(|n| app.focused().unwrap().name == n));
+        }
+    }
 }
 
 #[test]

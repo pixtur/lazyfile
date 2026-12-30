@@ -935,6 +935,10 @@ pub enum OnClick {
     Key(KeyEvent, bool),
     /// Go to the folder this is in, the cursor on it.
     Up(PathBuf),
+    /// The same from a path in the preview: a search or the jump list closes.
+    Go(PathBuf),
+    /// Into this folder, listed in the preview.
+    Into(PathBuf),
     /// The part of the path that doesn't fit: the jump list.
     Jump,
     Undo,
