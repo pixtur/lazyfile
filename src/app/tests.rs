@@ -2998,7 +2998,6 @@ fn a_search_can_leave_out_subfolders() {
     assert!(text.contains("□ regex  □ subfolders") && text.contains("Search only in") && text.contains("1 here"), "{text}");
     // nothing here: says how to look below
     type_text(&mut app, "-too");
-    wait_search(&mut app);
     assert!(hits(&app).is_empty() && screen(&mut app).contains("nothing found in this folder (ctrl-s: its subfolders too)"));
     app.on_key(ctrl('s'));
     assert_eq!(hits(&app), ["src/alpha-too.txt"]);
