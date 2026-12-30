@@ -295,7 +295,7 @@ fn diff_body(d: &crate::compare::Diff, width: usize, wrap: bool, [lc, rc]: [Colo
             let first_change = |p: &crate::compare::Marked| p.iter().take_while(|(_, k)| !k).map(|(p, _)| p.width()).sum::<usize>();
             let changed_line = |pieces: crate::compare::Marked, first: usize, col: Color| -> Line<'static> {
                 // the words that were replaced: struck through
-                let mark = fg(TEXT).bold().bg(blend(col, BASE, 0.28));
+                let mark = fg(TEXT).bg(blend(col, BASE, 0.28));
                 let mark = if col == old_color() { mark.crossed_out() } else { mark };
                 let mut skip = if !wrap && first + 8 > room { first.saturating_sub(room / 3) } else { 0 };
                 let mut spans = vec![change_bar(col)];
