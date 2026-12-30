@@ -237,8 +237,17 @@ impl App {
         let on = self.jump_focused().map(|r| r.path);
         let name = self.bookmarks.list[i].name();
         self.bookmarks.remove(i);
+        self.bookmarks_gone += 1;
         self.jump_cursor_to(on);
         self.info(format!("Removed the bookmark {name} (ctrl-z brings it back)"));
+    }
+
+    /// The bookmark removed last, back at its place (said); its index.
+    pub(super) fn bookmark_back(&mut self) -> Option<usize> {
+        let i = self.bookmarks.undo_remove()?;
+        self.bookmarks_gone = self.bookmarks_gone.saturating_sub(1);
+        self.info(format!("The bookmark {} is back", self.bookmarks.list[i].name()));
+        Some(i)
     }
 
     /// In the jump list: `root` is a bookmark now (removed before: as it was), the cursor
@@ -700,12 +709,8 @@ impl App {
                 return;
             }
             KeyCode::Char('z') if k.modifiers.contains(KeyModifiers::CONTROL) => {
-                match self.bookmarks.undo_remove() {
-                    Some(i) => {
-                        let name = self.bookmarks.list[i].name();
-                        self.jump_cursor_to_bookmark(i);
-                        self.info(format!("The bookmark {name} is back"));
-                    }
+                match self.bookmark_back() {
+                    Some(i) => self.jump_cursor_to_bookmark(i),
                     None => self.info("No bookmark removed to bring back"),
                 }
                 return;

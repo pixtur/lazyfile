@@ -378,7 +378,8 @@ the active list. No row is focused when it opens: the list still shows where you
   - `F2` gives it a name of its own (empty: the folder's name again);
   - the star at the right of a row: outlined on a recent or found folder, a click bookmarks it;
     filled on a bookmark, a click removes it (as `Del` does; only the bookmark, the folder
-    stays). `Ctrl+Z` brings it back.
+    stays). `Ctrl+Z` brings it back, also after the jump list is closed (there it undoes what
+    you did last, a bookmark removed or a file operation).
 - **The `×`** at its top right closes it, back where you opened it (as `Esc`).
 - **A click beside it**, on a row of the list, a folder of its path or in the preview, closes
   the jump list and goes there; the wheel scrolls the list and leaves it open.

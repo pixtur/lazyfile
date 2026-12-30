@@ -859,6 +859,7 @@ impl App {
             let b = &self.bookmarks.list[i];
             let text = format!("Removed the bookmark {}{} (W again brings it back)", b.key.map(|k| format!("{k} ")).unwrap_or_default(), b.name());
             self.bookmarks.remove(i);
+            self.bookmarks_gone += 1;
             return self.info(text);
         }
         let i = self.bookmarks.restore(&dir).unwrap_or_else(|| self.bookmarks.add_numbered(&dir));

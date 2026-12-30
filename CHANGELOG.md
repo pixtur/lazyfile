@@ -86,6 +86,8 @@ made room for two panels and a jump list.
   jump list a click on the star of a row does the same.
 - With the jump list open, a click on a row of the list beside it closes it and goes there; the
   wheel scrolls that list.
+- Fixed: with the jump list closed again, `Ctrl+Z` after removing a bookmark undid the last file
+  operation; now it brings the bookmark back.
 - Jump list: `Shift+1`…`9` go to that bookmark, as in the list, and no longer change numbers by
   accident; `Alt+1`…`9` give a row its number now.
 - Jump list: a `×` at the top right closes it, one on the collection's row empties that (after

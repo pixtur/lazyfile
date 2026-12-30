@@ -4301,6 +4301,49 @@ fn jump_list_bookmarks_numbers_and_digits() {
 }
 
 #[test]
+fn undo_brings_a_removed_bookmark_back_also_with_the_jump_list_closed() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let undo = KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL);
+    // a file operation, then two bookmarks removed by their stars
+    app.trash_paths(vec![r.join("alpha.txt")], false);
+    settle(&mut app);
+    assert!(!r.join("alpha.txt").exists());
+    app.undo_view = None;
+    let (a, b) = (r.join("src"), d.path().join("side"));
+    std::fs::create_dir_all(&b).unwrap();
+    app.bookmarks.add_numbered(&a);
+    app.bookmarks.add_numbered(&b);
+    backtick(&mut app);
+    for p in [&a, &b] {
+        screen(&mut app);
+        let at = area_of(&app, |c| *c == OnClick::Unbookmark(p.clone())).expect("its star");
+        mouse_at(&mut app, at, PRESS);
+    }
+    assert!(app.bookmarks.list.is_empty());
+    // in the jump list, then with it closed: the bookmarks, not the file
+    app.on_key(undo);
+    assert_eq!(app.bookmarks.by_key(2), app.bookmarks.index_of(&b));
+    app.on_key(key(KeyCode::Esc));
+    assert!(matches!(app.mode, Mode::Normal));
+    app.on_key(undo);
+    settle(&mut app);
+    assert_eq!((app.bookmarks.by_key(1), app.bookmarks.list.len()), (app.bookmarks.index_of(&a), 2));
+    assert!(!r.join("alpha.txt").exists(), "the file operation stays");
+    // what was done before: the file
+    app.on_key(undo);
+    settle(&mut app);
+    assert!(r.join("alpha.txt").exists());
+    // a bookmark removed, then a file operation: that one is undone
+    app.unbookmark(&a);
+    app.trash_paths(vec![r.join("alpha.txt")], false);
+    settle(&mut app);
+    app.on_key(undo);
+    settle(&mut app);
+    assert!(r.join("alpha.txt").exists() && app.bookmarks.index_of(&a).is_none());
+}
+
+#[test]
 fn the_collections_cross_in_the_jump_list_empties_it_after_a_question() {
     let (d, mut app) = fixture();
     let r = root(&d);

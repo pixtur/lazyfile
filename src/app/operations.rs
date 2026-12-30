@@ -65,6 +65,7 @@ impl App {
         {
             self.recollecting.push((c.clone(), req.label(), sources.clone()));
         }
+        self.bookmarks_gone = 0;
         // which lane: what is quick doesn't wait behind a long copy, unless it touches
         // what is queued there; whatever touches what the quick lane has follows it
         let touches = req.touches();
@@ -471,6 +472,11 @@ impl App {
 
     /// Undo the last step; one from an earlier session only after a `y` in the popup.
     pub fn undo_last(&mut self) {
+        // a bookmark removed after the last file operation: that is what was done last (not
+        // while the queue of file operations is shown, nor in the compare view)
+        if self.bookmarks_gone > 0 && self.undo_view.is_none() && !matches!(self.mode, Mode::Compare(_)) && self.bookmark_back().is_some() {
+            return;
+        }
         if self.leaving.is_empty() && self.undo.last().is_some_and(|b| b.earlier) {
             self.undo_view = Some(UndoView { touched: Instant::now(), pinned: true, asks: true, done: None, refused: None });
             self.message = None;

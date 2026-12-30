@@ -1457,6 +1457,8 @@ pub struct App {
     /// Two panels: for which folders (and how many rows each) their files were made known
     /// to the duplicate index.
     pub across_asked: Option<(PathBuf, PathBuf, usize, usize)>,
+    /// Bookmarks removed since the last file operation: undo brings these back first.
+    pub(crate) bookmarks_gone: usize,
     /// The jump list while F7 asks for a new folder's name.
     pub(crate) jump_parked: Option<Box<History>>,
     /// F1 in a mode: the mode (and whether the command row showed) while the command panel
@@ -1565,6 +1567,7 @@ impl App {
             jumping: false,
             arrived: Instant::now(),
             parked_search: None,
+            bookmarks_gone: 0,
             jump_parked: None,
             collection: None,
             collection_from: None,
