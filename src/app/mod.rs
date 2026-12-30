@@ -949,6 +949,8 @@ pub enum OnClick {
     UndoEarlier,
     /// An index for this drive.
     Index(PathBuf),
+    /// This folder is no longer a bookmark (its × in the jump list).
+    Unbookmark(PathBuf),
 }
 
 /// Screen areas of the last frame, for the mouse.

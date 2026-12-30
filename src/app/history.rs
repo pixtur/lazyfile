@@ -230,6 +230,21 @@ impl App {
         self.mode = Mode::History(Box::new(History { cursor: 0, filter: String::new(), items, origin: self.cwd.clone(), send: None, drill: Vec::new() }));
     }
 
+    /// In the jump list: `root` is no longer a bookmark; the cursor stays on its row, unless
+    /// that is the one that goes.
+    pub(super) fn unbookmark(&mut self, root: &Path) {
+        let Some(i) = self.bookmarks.index_of(root) else { return };
+        let on = self.jump_focused().filter(|r| r.path != root);
+        let name = self.bookmarks.list[i].name();
+        self.bookmarks.remove(i);
+        let at = on.and_then(|on| self.jump_rows().iter().position(|r| r.path == on.path));
+        if let (Some(at), Mode::History(h)) = (at, &mut self.mode) {
+            h.cursor = at;
+        }
+        self.history_clamp();
+        self.info(format!("Removed the bookmark {name} (ctrl-z brings it back)"));
+    }
+
     /// Put the jump popup's cursor on bookmark `i` (after it moved or came back).
     fn jump_cursor_to_bookmark(&mut self, i: usize) {
         let at = self.jump_rows().iter().position(|r| r.kind == JumpKind::Bookmark(i));
@@ -669,11 +684,7 @@ impl App {
             // Delete: remove the bookmark (Ctrl+Z brings it back); on a drive: eject it
             KeyCode::Delete => {
                 match self.jump_focused() {
-                    Some(JumpRow { kind: JumpKind::Bookmark(i), label, .. }) => {
-                        self.bookmarks.remove(i);
-                        self.history_clamp();
-                        self.info(format!("Removed the bookmark {label} (ctrl-z brings it back)"));
-                    }
+                    Some(JumpRow { kind: JumpKind::Bookmark(_), path, .. }) => self.unbookmark(&path),
                     // (a drive: Ctrl+E ejects it; Del, the key of deleting, never does)
                     Some(JumpRow { kind: JumpKind::Drive, .. }) => self.info("Ctrl+E ejects the drive"),
                     _ => {}

@@ -41,7 +41,7 @@ impl App {
     pub(crate) fn clickable(&self, x: u16, y: u16) -> Option<(Rect, bool)> {
         let at = |r: &Rect| r.contains((x, y).into());
         if let Some((r, c)) = self.hits.areas.iter().rev().find(|(r, _)| at(r)) {
-            return Some((*r, matches!(c, OnClick::Key(_, true))));
+            return Some((*r, matches!(c, OnClick::Key(_, true) | OnClick::Unbookmark(_))));
         }
         let h = &self.hits;
         if at(&h.undo) {
@@ -96,6 +96,7 @@ impl App {
             OnClick::UndoList => self.toggle_undo_list(),
             OnClick::UndoEarlier => self.undo_now(),
             OnClick::Index(root) => self.index_drive_at(&root),
+            OnClick::Unbookmark(root) => self.unbookmark(&root),
         }
         true
     }

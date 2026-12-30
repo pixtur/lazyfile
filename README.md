@@ -376,7 +376,8 @@ the active list. No row is focused when it opens: the list still shows where you
     its own number again takes it off (the bookmark stays);
   - `Shift+↑↓` moves a bookmark up or down (its number goes along);
   - `F2` gives it a name of its own (empty: the folder's name again);
-  - `Del` removes it (only the bookmark; the folder stays), `Ctrl+Z` brings it back.
+  - a click on the `×` at the right of its row, or `Del`, removes it (only the bookmark; the
+    folder stays), `Ctrl+Z` brings it back.
 - **`Ctrl+E` on a drive** ejects it (see [Drives](#drives)). `Del` never does. `Ctrl+X` gives it an
   index.
 - Capital letters don't filter (the filter ignores case); `Shift+Q` quits lazyfile.

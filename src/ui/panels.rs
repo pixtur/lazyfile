@@ -366,6 +366,8 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
     let mut last: Option<&str> = None;
     // (row, where in it, how wide, the drive): notes that can be clicked
     let mut notes: Vec<(usize, u16, u16, std::path::PathBuf)> = Vec::new();
+    // (not while it is asked where to move or copy)
+    let can_remove = matches!(&app.mode, Mode::History(h) if h.send.is_none());
     for (i, r) in rows.iter().enumerate() {
         // where you are, with nothing typed: no row (the list shows it already; the cursor
         // there means no row is focused)
@@ -409,7 +411,9 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
         let w = w.saturating_sub(if tree { 3 } else if heading { 0 } else { 1 + gutter });
         // a drive that can be ejected: its icon at the right edge
         let ejects = can_eject(app, r) && w >= EJECT_MIN;
-        let w = if ejects { w - EJECT_W as usize } else { w };
+        // a bookmark: a × there, to remove it
+        let removes = can_remove && matches!(r.kind, JumpKind::Bookmark(_)) && w >= EJECT_MIN;
+        let w = if ejects || removes { w - EJECT_W as usize } else { w };
         // the focused row: how many folders → shows (not a drive: its free space matters, and
         // it would move away for it)
         let more = if marked && !heading && !matches!(r.kind, crate::app::JumpKind::Drive) { subfolders(&r.path, app.show_hidden).filter(|n| *n > 0).map(|n| format!("  → {n} folder{}", if n == 1 { "" } else { "s" })).unwrap_or_default() } else { String::new() };
@@ -503,6 +507,9 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
                 None => Span::styled(icons().eject, fg(if marked { TEXT } else { blend(SUBTEXT, bg, 0.6) })),
             });
         }
+        if removes {
+            spans.push(Span::styled(" ×", fg(if marked { SUBTEXT } else { blend(SUBTEXT, bg, 0.4) })));
+        }
         lines.push((Some(i), Line::from(spans).style(Style::default().bg(bg))));
     }
     // gone into a folder: it on the first line (the search under it), its subfolders below
@@ -531,6 +538,14 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
         .collect();
     app.hits.areas.extend(areas);
     let wide = |r: &Rect| r.width as usize >= EJECT_MIN + 1 + gutter;
+    let areas: Vec<_> = app
+        .hits
+        .jump_rows
+        .iter()
+        .filter(|(r, i)| can_remove && wide(r) && matches!(rows[*i].kind, JumpKind::Bookmark(_)))
+        .map(|(r, i)| (Rect { x: r.x + r.width - EJECT_W, width: EJECT_W + 1, ..*r }, crate::app::OnClick::Unbookmark(rows[*i].path.clone())))
+        .collect();
+    app.hits.areas.extend(areas);
     app.hits.jump_eject = app
         .hits
         .jump_rows

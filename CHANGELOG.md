@@ -78,7 +78,8 @@ made room for two panels and a jump list.
   separators, and a click on any of their folders goes there. So does a click on what the
   preview of a folder lists.
 - A new bookmark (`W`, or `Ins` in the jump list) gets the next free number, and `W` on a
-  bookmarked folder removes the bookmark again (once more: back, with its number).
+  bookmarked folder removes the bookmark again (once more: back, with its number). In the
+  jump list each bookmark has a `×` to click.
 - Search: a plain word after `|` hides whatever has it in its path, as a word before the `|`
   finds it (`cat*.jpg | docu` leaves out `Documents/`); before, only what had exactly that name.
 - The footer shows the file actions (select, copy, move, rename, trash, new folder) in the list,

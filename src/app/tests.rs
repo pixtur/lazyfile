@@ -4196,6 +4196,32 @@ fn jump_list_bookmarks_numbers_and_digits() {
 }
 
 #[test]
+fn a_bookmark_is_removed_by_its_cross() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let dirs = ["a", "b", "c"].map(|n| r.join(format!("dir-{n}")));
+    for p in &dirs {
+        std::fs::create_dir(p).unwrap();
+        app.bookmarks.add_numbered(p);
+    }
+    backtick(&mut app);
+    // the cursor on the last one
+    for _ in 0..3 {
+        app.on_key(key(KeyCode::Down));
+    }
+    assert_eq!(app.jump_focused().unwrap().path, dirs[2]);
+    let text = screen(&mut app);
+    assert_eq!(text.matches(" ×").count(), 3, "{text}");
+    let at = area_of(&app, |c| *c == OnClick::Unbookmark(dirs[0].clone())).expect("its cross");
+    mouse_at(&mut app, at, PRESS);
+    assert_eq!(app.bookmarks.list.iter().map(|b| b.root.clone()).collect::<Vec<_>>(), dirs[1..]);
+    assert!(matches!(app.mode, Mode::History(_)) && dirs[0].is_dir(), "only the bookmark; the list stays open");
+    assert_eq!(app.jump_focused().unwrap().path, dirs[2], "the cursor on its row");
+    app.on_key(KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL));
+    assert_eq!((app.bookmarks.list.len(), app.bookmarks.by_key(1)), (3, Some(0)));
+}
+
+#[test]
 fn jump_list_filtered_lists_a_bookmarked_here_once() {
     let (d, mut app) = fixture();
     let r = root(&d);
