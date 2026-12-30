@@ -9498,6 +9498,9 @@ fn the_strip_of_changes_stays_shows_where_you_are_and_takes_clicks() {
     let at = |t: &str| head.rfind(t).unwrap_or_else(|| panic!("{t}: {head}"));
     assert!(at("long.txt") < at("10 new · 10 old lines") && at("10 old") < at("left is newer by 2h"), "one line: {head}");
     assert_eq!(from, 0, "at the top");
+    let y = app.hits.diff_strip.as_ref().unwrap().area.y as usize;
+    let braille = |l: &str, dots: u32| l.chars().any(|c| c as u32 > 0x2800 && c as u32 <= 0x28ff && (c as u32 - 0x2800) & !dots == 0);
+    assert!(braille(&screen[y], 0xc0) && braille(&screen[y + 1], 0x09), "left above right, touching");
     // a click in the middle: the change near there, and the strip says so
     let strip = app.hits.diff_strip.as_ref().unwrap().area;
     let x = strip.x + (strip.width as u32 * 555 / 1000) as u16;
@@ -9533,7 +9536,7 @@ fn the_strip_of_changes_stays_shows_where_you_are_and_takes_clicks() {
 }
 
 #[test]
-fn long_changed_lines_wrap_under_their_text_with_the_bar() {
+fn long_changed_lines_wrap_under_their_text() {
     let (d, mut app) = fixture();
     let r = root(&d);
     let words = "word ".repeat(40);
@@ -9557,7 +9560,7 @@ fn long_changed_lines_wrap_under_their_text_with_the_bar() {
     let rows = draw(&mut app);
     let first = rows.iter().position(|l| l.contains("▎ changed one")).unwrap_or_else(|| panic!("{rows:#?}"));
     let second = rows.iter().position(|l| l.contains("▎ changed two")).unwrap();
-    assert!(second > first + 1 && rows[first + 1..second].iter().all(|l| l.contains("▎ word")), "{rows:#?}");
+    assert!(second > first + 1 && rows[first + 1..second].iter().all(|l| l.starts_with("│   word") && !l.contains('▎')), "{rows:#?}");
     // the same line above wraps too, without a bar
     assert!(rows[first - 1].starts_with("│   word"), "{rows:#?}");
     // not wrapped: a row each

@@ -47,6 +47,7 @@ made room for two panels and a jump list.
 - `:compare`, reading the differences: the name, the number of new and old lines and which side is
   newer share one line. It stays while scrolling, as does the strip of changes, which shows the
   part in view; click or drag on it to go there. `Space`, `<` and `>` choose the pair there, too.
+  Its dots are green for the left side, blue for the right one.
   Changed lines are marked more quietly, and long ones wrap under their text.
 - Text selected in a prompt (typing replaces it) shows no bar cursor beside it.
 - **What can be clicked lights up under the mouse**: a slightly lighter ground, reddish for

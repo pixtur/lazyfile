@@ -76,7 +76,7 @@ fn draw_diff(f: &mut Frame, area: Rect, d: &crate::compare::Diff, wrap: bool, sc
     let body = diff_body(d, width, wrap);
     let (n, mut area) = (body.lines.len(), area);
     let spots = if let Diff::Text { spots, .. } | Diff::Binary { spots, .. } = d { Some(spots) } else { None };
-    let strip_at = Rect { height: 2.min(area.height), ..area };
+    let strip_at = Rect { height: 3.min(area.height), ..area };
     if spots.is_some() {
         let taken = strip_at.height;
         area = Rect { y: area.y + taken, height: area.height - taken, ..area };
@@ -102,7 +102,7 @@ fn draw_diff(f: &mut Frame, area: Rect, d: &crate::compare::Diff, wrap: bool, sc
         f.render_widget(Paragraph::new(spots_lines(spots, width).to_vec()), strip_at);
         // (all of it in view: nothing to say)
         if n > fits {
-            let lit = Rect { x: strip_at.x + a as u16, width: (b - a) as u16, height: 1, ..strip_at }.intersection(strip_at);
+            let lit = Rect { x: strip_at.x + a as u16, width: (b - a) as u16, height: 2, ..strip_at }.intersection(strip_at);
             for p in lit.positions() {
                 f.buffer_mut()[p].bg = SURFACE0;
             }
@@ -145,7 +145,7 @@ fn changed_ground(col: Color) -> Style {
 }
 
 /// A line of the differences wrapped to `width`: its rows start under its text, the bar
-/// before each.
+/// only before the first.
 fn wrap_change(line: Line<'static>, width: usize) -> Vec<Line<'static>> {
     if line.width() <= width || width < 4 || line.spans.first().is_none_or(|s| s.width() != 2) {
         return vec![line];
@@ -154,7 +154,8 @@ fn wrap_change(line: Line<'static>, width: usize) -> Vec<Line<'static>> {
     let mut spans = line.spans;
     let lead = spans.remove(0);
     let rows = crate::markdown::wrap_rows(Line::from(spans).style(style), width - 2, false);
-    rows.into_iter().map(|r| { let mut v = vec![lead.clone()]; v.extend(r.spans); Line::from(v).style(style) }).collect()
+    let leads = std::iter::once(lead).chain(std::iter::repeat(Span::raw("  ")));
+    leads.zip(rows).map(|(lead, r)| Line::from(std::iter::once(lead).chain(r.spans).collect::<Vec<_>>()).style(style)).collect()
 }
 
 /// Text lines with a bar in their side's color (left green, right blue), binary rows in hex
@@ -349,23 +350,28 @@ pub(super) fn changed_pair(label: &str, l: &str, r: &str) -> Vec<Line<'static>> 
     vec![line(label, &lc), line(&" ".repeat(label.chars().count()), &rc)]
 }
 
-/// Where in a file the changes are: a dot (peach) for each spot that changed, two columns a
-/// character, on a line that is the file's length and the upper border of what follows.
-pub(super) fn spots_lines(spots: &[bool], width: usize) -> [Line<'static>; 2] {
+/// Where in a file the changes are: a dot for each spot that changed, the left side's
+/// (green) above, the right side's (blue) right below, two columns a character; then the
+/// upper border of what follows, as long as the file.
+pub(super) fn spots_lines(spots: &crate::compare::Spots, width: usize) -> [Line<'static>; 3] {
     let cols = width.max(1) * 2;
-    let n = spots.len().max(1);
-    let changed = |c: usize| {
-        let (a, b) = (c * n / cols, ((c + 1) * n / cols).max(c * n / cols + 1).min(n));
-        spots[a..b].iter().any(|&s| s)
+    // `dots`: the braille dots of the left and the right column
+    let marks = |spots: &[bool], dots: [u32; 2]| -> String {
+        let n = spots.len().max(1);
+        let changed = |c: usize| {
+            let (a, b) = (c * n / cols, ((c + 1) * n / cols).max(c * n / cols + 1).min(n));
+            spots[a..b].iter().any(|&s| s)
+        };
+        let row: String = (0..width)
+            .map(|i| {
+                let bits = (if changed(2 * i) { dots[0] } else { 0 }) | (if changed(2 * i + 1) { dots[1] } else { 0 });
+                if bits == 0 { ' ' } else { char::from_u32(0x2800 + bits).unwrap_or(' ') }
+            })
+            .collect();
+        row.trim_end().to_string()
     };
-    // the bottom dots of the left and the right column
-    let marks: String = (0..width)
-        .map(|i| {
-            let bits = (if changed(2 * i) { 0x40 } else { 0 }) | (if changed(2 * i + 1) { 0x80 } else { 0 });
-            if bits == 0 { ' ' } else { char::from_u32(0x2800 + bits).unwrap_or(' ') }
-        })
-        .collect();
-    [Line::styled(marks.trim_end().to_string(), fg(PEACH)), Line::styled("▔".repeat(width), fg(SURFACE1))]
+    // (the bottom dots, then the top ones: they touch)
+    [Line::styled(marks(&spots[0], [0x40, 0x80]), fg(GREEN)), Line::styled(marks(&spots[1], [0x01, 0x08]), fg(BLUE)), Line::styled("▔".repeat(width), fg(SURFACE1))]
 }
 
 /// The color of a compare state.
@@ -429,7 +435,7 @@ fn draw_two_files(f: &mut Frame, area: Rect, app: &mut App) {
         let at = Rect { y: inner.y + h, height: inner.height - h, ..inner };
         let (offset, total, fits) = draw_diff(f, at, d, wrap, c.diff_scroll, &mut app.hits.diff_strip);
         c.diff_scroll = offset;
-        let below = 2.min(at.height);
+        let below = 3.min(at.height);
         scrollbar(f, Rect { y: at.y + below, height: at.height - below, ..area }, total, fits, offset, LAVENDER);
     }
 }

@@ -885,16 +885,18 @@ pub struct HexRow {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Diff {
     /// Line by line, with a few same lines around each change.
-    Text { lines: Vec<DLine>, left_only: usize, right_only: usize, spots: Vec<bool> },
+    Text { lines: Vec<DLine>, left_only: usize, right_only: usize, spots: Spots },
     /// Byte by byte: the first rows that differ, and how many bytes differ in all (in the
     /// part both have).
-    Binary { rows: Vec<HexRow>, differing: u64, compared: u64, left_len: u64, right_len: u64, spots: Vec<bool> },
+    Binary { rows: Vec<HexRow>, differing: u64, compared: u64, left_len: u64, right_len: u64, spots: Spots },
     /// Can't be shown (too big, unreadable): why.
     None(String),
 }
 
-/// Where in a file the changes are: this many equal parts, each changed or not.
+/// Where in a file the changes are: this many equal parts, each changed or not, on the left
+/// and on the right side.
 pub const SPOTS: usize = 512;
+pub type Spots = [Vec<bool>; 2];
 
 /// The part of [`SPOTS`] that `at` (of `total`) falls in.
 fn spot(at: u64, total: u64) -> usize {
@@ -972,11 +974,14 @@ pub fn text_diff(a: &str, b: &str) -> Diff {
         all.extend(bm.iter().map(|l| DLine::Right(l.to_string())));
     }
     all.extend(a[a.len() - suf..].iter().map(|l| DLine::Same(l.to_string())));
-    let mut spots = vec![false; SPOTS];
+    let mut spots = [vec![false; SPOTS], vec![false; SPOTS]];
     for (i, l) in all.iter().enumerate() {
-        if !matches!(l, DLine::Same(_)) {
-            mark(&mut spots, i as u64, i as u64 + 1, all.len() as u64);
-        }
+        let side = match l {
+            DLine::Left(_) => 0,
+            DLine::Right(_) => 1,
+            _ => continue,
+        };
+        mark(&mut spots[side], i as u64, i as u64 + 1, all.len() as u64);
     }
     let left_only = all.iter().filter(|l| matches!(l, DLine::Left(_))).count();
     let right_only = all.iter().filter(|l| matches!(l, DLine::Right(_))).count();
@@ -1064,10 +1069,13 @@ fn binary_diff(left: &Path, right: &Path, left_len: u64, right_len: u64) -> Diff
     let (mut ba, mut bb) = (vec![0u8; 1 << 20], vec![0u8; 1 << 20]);
     let (mut rows, mut differing, mut at) = (Vec::new(), 0u64, 0u64);
     let total = left_len.max(right_len);
-    let mut spots = vec![false; SPOTS];
+    let mut spots = [vec![false; SPOTS], vec![false; SPOTS]];
     // what only the longer one has differs
     if both < total {
-        spots[spot(both, total)..].iter_mut().for_each(|s| *s = true);
+        // (both reached the limit: neither is the longer one there)
+        for (side, len) in [left_len, right_len].into_iter().enumerate().filter(|(_, len)| *len > both) {
+            mark(&mut spots[side], both, len, total);
+        }
     }
     while at < both {
         let want = ((both - at) as usize).min(ba.len());
@@ -1080,7 +1088,7 @@ fn binary_diff(left: &Path, right: &Path, left_len: u64, right_len: u64) -> Diff
                 if d > 0 {
                     differing += d;
                     let from = at + k as u64 * 16;
-                    mark(&mut spots, from, from + 16, total);
+                    spots.iter_mut().for_each(|s| mark(s, from, from + 16, total));
                     if rows.len() < HEX_ROWS {
                         rows.push(HexRow { offset: at + k as u64 * 16, left: ca.to_vec(), right: cb.to_vec() });
                     }
@@ -1107,7 +1115,9 @@ mod diff_tests {
         assert_eq!(lines[0], DLine::Skipped(3));
         assert!(lines.contains(&DLine::Same("four".into())), "context around the change");
         // where: the change near line 7 of 12, and the end; not the start
-        assert!(spots[spot(6, 12)] && spots[SPOTS - 1] && !spots[0]);
+        // each on its side: the end is only on the right
+        let [l, r] = spots;
+        assert!(l[spot(6, 12)] && r[spot(7, 12)] && !l[spot(7, 12) + 1] && r[SPOTS - 1] && !l[SPOTS - 1] && !l[0] && !r[0]);
     }
 
     #[test]
@@ -1138,7 +1148,8 @@ mod diff_tests {
         let Diff::Binary { rows, differing, compared, left_len, right_len, spots } = diff(&l, &r) else { panic!() };
         assert_eq!((differing, compared, left_len, right_len), (2, 100, 101, 100));
         // where: around byte 40 of 101, and the last byte (only the left has it)
-        assert!(spots[spot(32, 101)] && spots[SPOTS - 1] && !spots[spot(70, 101)]);
+        assert!(spots.iter().all(|s| s[spot(32, 101)] && !s[spot(70, 101)]));
+        assert!(spots[0][SPOTS - 1] && !spots[1][SPOTS - 1], "the longer one's end");
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].offset, 32);
         // text with a NUL byte counts as binary; plain text is diffed by lines
