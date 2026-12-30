@@ -9635,11 +9635,11 @@ fn differences_side_by_side() {
     assert!(rows.iter().any(|l| l.contains("line 150 before") && !l.contains("after")), "{rows:#?}");
     // s: beside each other, the same place still in view
     // what's left out: a dotted line to the right edge
-    let cut = |rows: &[String]| rows.iter().find(|l| l.contains(" same lines ⋯")).unwrap_or_else(|| panic!("{rows:#?}")).clone();
+    let cut = |rows: &[String]| rows.iter().find(|l| l.contains(" unchanged lines ⋯")).unwrap_or_else(|| panic!("{rows:#?}")).clone();
     assert!(cut(&rows).trim_end_matches(['│', '┃', ' ']).ends_with("⋯⋯⋯") && cut(&rows).matches('⋯').count() > 70, "{rows:#?}");
     app.on_key(ch('s'));
     let rows = draw(&mut app, 100);
-    assert_eq!(cut(&rows).matches(" same lines ⋯⋯").count(), 2, "one a side");
+    assert_eq!(cut(&rows).matches(" unchanged lines ⋯⋯").count(), 2, "one a side");
     let y = rows.iter().position(|l| l.contains("line 150 before")).unwrap_or_else(|| panic!("{rows:#?}"));
     let half = |l: &str| l.chars().position(|c| c == '│').map(|_| { let v: Vec<char> = l.chars().collect(); let m = v.iter().enumerate().skip(10).find(|(_, c)| **c == '│').unwrap().0; (v[..m].iter().collect::<String>(), v[m..].iter().collect::<String>()) }).unwrap();
     let (l, rt) = half(&rows[y]);
@@ -10019,11 +10019,25 @@ fn the_strip_shows_the_old_above_the_new_in_both_layouts() {
         };
         let (old, new) = (dots(0), dots(1));
         assert!(!old.is_empty() && old.iter().all(|d| !d.1) && !new.is_empty() && new.iter().all(|d| d.1), "beside {beside}: {old:?} {new:?}");
+        // lines left out: the whole gap between the dots before and after them, in both rows
+        let cut = (strip.text.y..strip.text.bottom()).filter(|&y| (0..110).map(|x| buf[(x, y)].symbol()).collect::<String>().contains("unchanged lines")).collect::<Vec<u16>>();
+        let (first, last) = (new[0].0, old[0].0);
+        let ends = (new[new.len() - 1].0, old[old.len() - 1].0);
+        for (y, want) in cut.iter().zip([(strip.area.x, first), (ends.0 + 1, last), (ends.1 + 1, strip.area.right())]) {
+            app.mouse = Some((strip.text.x + 5, *y));
+            term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+            let buf = term.backend().buffer();
+            for row in 0..2 {
+                let lit: Vec<u16> = strip.area.columns().map(|c| c.x).filter(|&x| buf[(x, strip.area.y + row)].bg == crate::theme::SURFACE1).collect();
+                assert_eq!(lit, (want.0..want.1).collect::<Vec<u16>>(), "beside {beside}, row {y}");
+            }
+        }
+        assert_eq!(cut.len(), 3);
         // the line under the mouse lights the row its dots are in
         for (text, row) in [("only new", 1), ("only old", 0)] {
             let at = strip.area.width;
             let y = (strip.text.y..strip.text.bottom()).find(|&y| (0..110).map(|x| buf[(x, y)].symbol()).collect::<String>().contains(text)).unwrap_or_else(|| panic!("{text}, {at}"));
-            let (_, spot) = strip.line_under(strip.text.x + 5, y).unwrap();
+            let (_, spot, _) = strip.line_under(strip.text.x + 5, y).unwrap();
             assert_eq!((spot.y, spot.height), (strip.area.y + row, 1), "{text}, beside {beside}");
         }
     }

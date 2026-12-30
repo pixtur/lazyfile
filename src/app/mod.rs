@@ -281,12 +281,15 @@ pub struct DiffRow {
     pub at: u64,
     pub changed: bool,
     pub sides: [bool; 2],
+    /// How many lines it stands for (more than one: those left out).
+    pub lines: u64,
 }
 
 impl DiffStrip {
     /// The line of the differences at (x, y): its rows (wrapped, several), and its spot on
-    /// the strip, in the dots of the side it is on (the same on both: in both).
-    pub fn line_under(&self, x: u16, y: u16) -> Option<(Rect, Rect)> {
+    /// the strip, in the dots of the side it is on (the same on both: in both). True: lines
+    /// left out, the spot is in their middle and stands for all of the gap there.
+    pub fn line_under(&self, x: u16, y: u16) -> Option<(Rect, Rect, bool)> {
         if !self.text.contains((x, y).into()) || self.area.width == 0 {
             return None;
         }
@@ -306,9 +309,10 @@ impl DiffStrip {
             [false, true] => (1, 1),
             _ => (0, 2),
         };
-        let col = (row.at as u128 * self.area.width as u128 / self.total.max(1) as u128) as u16;
+        let at = row.at + (row.lines - 1) / 2;
+        let col = (at as u128 * self.area.width as u128 / self.total.max(1) as u128) as u16;
         let spot = Rect { x: self.area.x + col.min(self.area.width - 1), y: self.area.y + top, width: 1, height }.intersection(self.area);
-        Some((line, spot))
+        Some((line, spot, row.lines > 1))
     }
 
     /// Where to scroll for the column `x`: to the change there, a few lines before it; with

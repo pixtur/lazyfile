@@ -211,12 +211,21 @@ pub fn centered(area: Rect, w: u16, h: u16) -> Rect {
 fn light_hovered(f: &mut Frame, app: &App) {
     // over a line of the differences: it a little darker, and its place on the strip above
     if let Some((x, y)) = app.mouse.filter(|_| app.focused)
-        && let Some((line, spot)) = app.hits.diff_strip.as_ref().and_then(|s| s.line_under(x, y))
+        && let Some((line, mut spot, gap)) = app.hits.diff_strip.as_ref().and_then(|s| s.line_under(x, y))
     {
         let buf = f.buffer_mut();
         for at in line.intersection(buf.area).positions() {
             let ground = if let Color::Rgb(..) = buf[at].bg { buf[at].bg } else { BASE };
             buf[at].bg = blend(Color::Rgb(0, 0, 0), ground, 0.25);
+        }
+        // (lines left out: from the dots before them to those after)
+        if gap && let Some(strip) = app.hits.diff_strip.as_ref().map(|s| s.area.intersection(buf.area)) {
+            let empty = |x: u16| (strip.y..strip.bottom().min(strip.y + 2)).all(|y| buf[(x, y)].symbol() == " ");
+            if spot.x < strip.right() && empty(spot.x) {
+                let from = (strip.x..spot.x).rev().take_while(|&x| empty(x)).last().unwrap_or(spot.x);
+                let to = (spot.x..strip.right()).take_while(|&x| empty(x)).last().unwrap_or(spot.x);
+                spot = Rect { x: from, width: to + 1 - from, ..spot };
+            }
         }
         for at in spot.intersection(buf.area).positions() {
             buf[at].bg = SURFACE1;

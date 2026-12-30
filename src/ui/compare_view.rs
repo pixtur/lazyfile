@@ -230,7 +230,10 @@ fn draw_diff(f: &mut Frame, area: Rect, d: &crate::compare::Diff, look: DiffLook
         shown.truncate(h);
         if let Some(s) = strip {
             let (at, changed) = s.at[i];
-            s.rows.resize(shown.len(), crate::app::DiffRow { at, changed, sides: body.sides[i] });
+            // (up to where the next one is)
+            let next = s.at.get(i + 1).map_or(s.total, |a| a.0);
+            let lines = if changed { 1 } else { next.saturating_sub(at).max(1) };
+            s.rows.resize(shown.len(), crate::app::DiffRow { at, changed, sides: body.sides[i], lines });
         }
     }
     f.render_widget(Paragraph::new(shown), area);
@@ -374,7 +377,7 @@ fn diff_body(d: &crate::compare::Diff, width: usize, wrap: bool, [lc, rc]: [Colo
                     (DLine::Right(t), None) => Line::from(vec![change_bar(rc), Span::styled(cut(t, room), fg(TEXT))]).style(changed_ground(rc)),
                     (DLine::Skipped(n), _) => {
                         // the dots go on to the right edge: a cut through the text
-                        let text = format!(" {n} same line{} ", if *n == 1 { "" } else { "s" });
+                        let text = format!(" {n} unchanged line{} ", if *n == 1 { "" } else { "s" });
                         let faint = fg(SURFACE1);
                         let rest = width.saturating_sub(4 + text.width());
                         Line::from(vec![Span::styled("  ⋯", faint), Span::styled(text, dim.italic()), Span::styled("⋯".repeat(rest), faint)])
