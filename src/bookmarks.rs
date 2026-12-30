@@ -173,6 +173,19 @@ impl Bookmarks {
         self.list.len() - 1
     }
 
+    /// Bookmark `root` at the end, with the lowest number no other has (all nine taken:
+    /// without one). Already one: nothing changes. Returns its index.
+    pub fn add_numbered(&mut self, root: &Path) -> usize {
+        if let Some(i) = self.index_of(root) {
+            return i;
+        }
+        let i = self.add(root);
+        if let Some(k) = (1..=KEYS).find(|k| self.by_key(*k).is_none()) {
+            self.set_key(i, Some(k));
+        }
+        i
+    }
+
     /// Remove bookmark `i`; [`Bookmarks::undo_remove`] brings it back.
     pub fn remove(&mut self, i: usize) {
         if i < self.list.len() {
@@ -185,17 +198,32 @@ impl Bookmarks {
     /// Bring the last removed bookmark back, at its place, with its number unless another
     /// has taken it since. Returns its index.
     pub fn undo_remove(&mut self) -> Option<usize> {
-        let (i, mut b) = self.removed.pop()?;
+        let (i, b) = self.removed.pop()?;
         if self.index_of(&b.root).is_some() {
             return self.undo_remove();
         }
+        Some(self.put_back(i, b))
+    }
+
+    /// Bring `root`'s bookmark back, if it was removed this session: as it was, like
+    /// [`Bookmarks::undo_remove`].
+    pub fn restore(&mut self, root: &Path) -> Option<usize> {
+        if self.index_of(root).is_some() {
+            return None;
+        }
+        let at = self.removed.iter().rposition(|(_, b)| b.root == root)?;
+        let (i, b) = self.removed.remove(at);
+        Some(self.put_back(i, b))
+    }
+
+    fn put_back(&mut self, i: usize, mut b: Bookmark) -> usize {
         if b.key.is_some_and(|k| self.by_key(k).is_some()) {
             b.key = None;
         }
         let i = i.min(self.list.len());
         self.list.insert(i, b);
         self.save();
-        Some(i)
+        i
     }
 
     /// Move bookmark `i` one up (`-1`) or down (`1`) in the list; its number goes with
@@ -268,6 +296,31 @@ mod tests {
             b.add(&p(n));
         }
         b
+    }
+
+    #[test]
+    fn a_new_one_gets_the_lowest_free_number_and_comes_back_as_it_was() {
+        let mut b = Bookmarks::default();
+        for n in ["a", "b", "c"] {
+            b.add_numbered(&p(n));
+        }
+        b.set_key(1, None);
+        let i = b.add_numbered(&p("d"));
+        assert_eq!(b.list.iter().map(|b| b.key).collect::<Vec<_>>(), [Some(1), None, Some(3), Some(2)]);
+        assert_eq!(b.add_numbered(&p("b")), 1);
+        assert_eq!(b.list[1].key, None, "one already: as it was");
+        // removed, others too: this one back, with its place and number
+        b.remove(0);
+        b.remove(0);
+        assert_eq!(b.restore(&p("a")), Some(0));
+        assert_eq!((b.list[0].root.clone(), b.list[0].key), (p("a"), Some(1)));
+        assert_eq!((b.restore(&p("a")), b.restore(&p("x"))), (None, None));
+        // more than nine: without one
+        assert_eq!(i, 3);
+        for n in 0..9 {
+            b.add_numbered(&p(&format!("n{n}")));
+        }
+        assert!(b.list.last().unwrap().key.is_none() && (1..=KEYS).all(|k| b.by_key(k).is_some()));
     }
 
     #[test]

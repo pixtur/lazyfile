@@ -54,7 +54,7 @@ pub const ACTIONS: &[Action] = &[
     a("bookmark_7", "", "", "Go to bookmark 7"),
     a("bookmark_8", "", "", "Go to bookmark 8"),
     a("bookmark_9", "", "", "Go to bookmark 9"),
-    a("bookmark", "W", "W", "Bookmark the focused folder (on a file: this one)"),
+    a("bookmark", "W", "W", "Bookmark the focused folder (on a file: this one), or remove its bookmark"),
     a("select", "space", "", "Toggle select and move down"),
     a("select_all", "A", "a", "Select all matches (again: none)"),
     a("invert_selection", "", "", "Invert the selection here: the selected rows (of the matches, in a search its hits) unselected, the others selected; elsewhere it stays"),

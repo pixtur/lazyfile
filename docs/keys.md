@@ -43,7 +43,7 @@ The table writes the commands as in the `commander` scheme (`S`, `M`, `R`, …);
 | `Ctrl+X` (two panels) | Swap the sides of the two lists; the active one stays active |
 | `Shift+1…9` | Go to [bookmark](../README.md#jump-list) 1…9, its own folder. `keyboard_layout` in the config says which characters Shift+digit makes on your keyboard |
 | `-` (vim) | The folder before, and again back (as `cd -`) |
-| `W` | [Bookmark](../README.md#jump-list) the focused folder (on a file: this folder), at the end, without a number |
+| `W` | [Bookmark](../README.md#jump-list) the focused folder (on a file: this folder), with the next free number; again: removes the bookmark |
 | `R` `F2` | Rename: the name is edited in its row (several items: the rename dialog) |
 | `N` `F7` | New folder (`a/b/c` makes nested folders). With a selection: a folder here, the selected items moved into it (named as their names begin; one undo) |
 | `T` | New file |
@@ -112,7 +112,7 @@ Each action is also a command: `:trash`, `:hidden`, `:new_folder`.
 | `command_line` | `:` | `:` | Command line |
 | `help` | `?` | `?` | The command panel, which is the help (also `F1`) |
 | `bookmark_1` … `bookmark_9` | | | Go to bookmark 1 … 9 (`Shift+1…9` in both schemes) |
-| `bookmark` | `W` | `W` | Bookmark the focused folder (on a file: this folder) |
+| `bookmark` | `W` | `W` | Bookmark the focused folder (on a file: this folder), or remove its bookmark |
 | `select` | `space` | `space` | Toggle select and move down |
 | `select_all` | `A` | `a` | Select all matches (again: none) |
 | `invert_selection` | | | Invert the selection here: selected rows (of the matches, in a search its hits) unselected, the others selected; elsewhere it stays |

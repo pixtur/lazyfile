@@ -4163,6 +4163,7 @@ fn jump_list_bookmarks_numbers_and_digits() {
     assert_eq!(app.bookmarks.index_of(&photos), Some(0));
     assert_eq!(app.jump_focused().unwrap().kind, JumpKind::Bookmark(0));
     assert!(!app.jump_rows().iter().any(|r| r.kind == JumpKind::Recent && r.path == photos), "not twice");
+    assert_eq!(app.bookmarks.by_key(1), Some(0), "the first free number");
     // Shift+3 (the US layout's #) gives it number 3
     app.on_key(ch('#'));
     assert_eq!(app.bookmarks.by_key(3), Some(0));
@@ -4372,14 +4373,17 @@ fn a_doubled_backtick_is_one_press() {
 fn bookmarks_remember_the_place_inside() {
     let (d, mut app) = fixture();
     let r = root(&d);
-    // W bookmarks src (at the end, no number); going deeper is remembered
+    // W bookmarks src (the next free number), again removes it; going deeper is remembered
     app.go_to(&r.join("src"));
     app.on_key(ch('W'));
     assert_eq!(app.bookmarks.index_of(&r.join("src")), Some(0));
-    assert!(app.message.as_ref().is_some_and(|m| m.0.starts_with("Bookmarked src")), "{:?}", app.message);
+    assert!(app.message.as_ref().is_some_and(|m| m.0.starts_with("Bookmarked src as 1 (W again")), "{:?}", app.message);
+    app.bookmarks.set_key(0, Some(4));
     app.on_key(ch('W'));
-    assert!(app.message.as_ref().is_some_and(|m| m.0.contains("already")), "{:?}", app.message);
-    assert_eq!(app.bookmarks.list.len(), 1);
+    assert!(app.message.as_ref().is_some_and(|m| m.0.starts_with("Removed the bookmark 4 src")), "{:?}", app.message);
+    assert!(app.bookmarks.list.is_empty() && r.join("src").is_dir());
+    app.on_key(ch('W'));
+    assert_eq!((app.bookmarks.list.len(), app.bookmarks.by_key(4)), (1, Some(0)), "back with its number");
     std::fs::create_dir(r.join("src/deep")).unwrap();
     app.go_to(&r.join("src/deep"));
     app.go_to(&r);

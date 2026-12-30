@@ -370,7 +370,7 @@ the active list. No row is focused when it opens: the list still shows where you
   ([two panels](#two-panels)); yours stays where it was.
 - **Bookmarks** exist only because you added them, and nothing replaces them:
   - `Insert` bookmarks the folder under the cursor (a recent folder, a drive, where you
-    are), at the end, without a number;
+    are), at the end, with the lowest free number (none once all nine are taken);
   - `Shift+1`…`9` gives the row that number (a folder that isn't a bookmark yet becomes
     one); a bookmark that had the number loses it. A number changes only when you change it;
     its own number again takes it off (the bookmark stays);
@@ -380,8 +380,8 @@ the active list. No row is focused when it opens: the list still shows where you
 - **`Ctrl+E` on a drive** ejects it (see [Drives](#drives)). `Del` never does. `Ctrl+X` gives it an
   index.
 - Capital letters don't filter (the filter ignores case); `Shift+Q` quits lazyfile.
-- `W` in the list bookmarks the focused folder (on a file: the one shown), at the end,
-  without a number.
+- `W` in the list bookmarks the focused folder (on a file: the one shown) in the same way.
+  `W` on a bookmarked folder removes the bookmark, and once more brings it back as it was.
 
 **A typed path.** Text that starts with `.`, `~` or `/`, or holds a `/`, is a path from the
 folder you're in: `..` up one, `../archive` beside it, `sub/dir` below it, `~/Pictures` or

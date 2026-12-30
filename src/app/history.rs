@@ -639,15 +639,14 @@ impl App {
                 self.history_follow();
                 return;
             }
-            // Insert: bookmark the folder under the cursor (at the end, no number)
+            // Insert: bookmark the folder under the cursor (at the end, the next free number)
             KeyCode::Insert => {
                 match self.jump_focused() {
                     Some(r) if matches!(r.kind, JumpKind::Bookmark(_)) => self.info(format!("{} is a bookmark already", r.label)),
                     Some(r) if r.path.is_dir() => {
-                        let i = self.bookmarks.add(&r.path);
-                        let name = self.bookmarks.list[i].name();
+                        let i = self.bookmarks.add_numbered(&r.path);
                         self.jump_cursor_to_bookmark(i);
-                        self.info(format!("Bookmarked {name} (Shift+1-9 gives it a number)"));
+                        self.info(format!("{} (Shift+1-9: another number, Del removes it)", self.bookmarked(i)));
                     }
                     _ => {}
                 }

@@ -851,17 +851,28 @@ impl App {
         p.dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.dir.display().to_string())
     }
 
-    /// W: bookmark the focused folder (on a file: this folder), at the end, without a number.
+    /// W: bookmark the focused folder (on a file: this folder), at the end, with the next
+    /// free number; one already: no longer (and again: back as it was).
     pub(super) fn bookmark_here(&mut self) {
         let dir = self.focused().filter(|e| e.is_dir && e.name != "..").map_or_else(|| self.cwd.clone(), |e| e.path.clone());
         if let Some(i) = self.bookmarks.index_of(&dir) {
             let b = &self.bookmarks.list[i];
-            let n = b.key.map(|k| format!(" {k}")).unwrap_or_default();
-            return self.info(format!("{} is bookmark{n} already", b.name()));
+            let text = format!("Removed the bookmark {}{} (W again brings it back)", b.key.map(|k| format!("{k} ")).unwrap_or_default(), b.name());
+            self.bookmarks.remove(i);
+            return self.info(text);
         }
-        let i = self.bookmarks.add(&dir);
-        let k = self.jump_key;
-        self.info(format!("Bookmarked {} ({k} lists it; there, Shift+1-9 gives it a number)", self.bookmarks.list[i].name()));
+        let i = self.bookmarks.restore(&dir).unwrap_or_else(|| self.bookmarks.add_numbered(&dir));
+        self.info(format!("{} (W again removes it)", self.bookmarked(i)));
+    }
+
+    /// "Bookmarked photos as 6", or why it has no number.
+    pub(super) fn bookmarked(&self, i: usize) -> String {
+        let b = &self.bookmarks.list[i];
+        match b.key {
+            Some(k) => format!("Bookmarked {} as {k}", b.name()),
+            None if (1..=crate::bookmarks::KEYS).all(|k| self.bookmarks.by_key(k).is_some()) => format!("Bookmarked {} without a number, 1-9 are taken", b.name()),
+            None => format!("Bookmarked {} without a number", b.name()),
+        }
     }
 }
 
