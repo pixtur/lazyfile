@@ -108,6 +108,13 @@ pub(super) fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
     if app.archive.is_some() {
         title.push(Span::styled(format!("{} ", file_icon("a.zip", crate::theme::Kind::Archive)), fg(PEACH)));
     }
+    if matches!(app.mode, Mode::Normal) && !app.reading && coming.is_none() {
+        // (after the frame's corner)
+        let x = area.x as usize + 1 + title.iter().map(|s| s.width()).sum::<usize>();
+        for (at, w, click) in path_clicks(app, &app.cwd, area.width as usize * 3 / 4) {
+            app.hits.areas.push((Rect { x: (x + at) as u16, y: area.y, width: w as u16, height: 1 }, click));
+        }
+    }
     title.extend(match coming {
         Some(k) => path_title_of(app, &app.cwd, area.width as usize * 3 / 4, 1.0 - k),
         None => path_title(app, area.width as usize * 3 / 4),
@@ -544,6 +551,40 @@ pub(super) fn path_title_of(app: &App, dir: &Path, max: usize, muted: f32) -> Ve
         }
     }
     spans
+}
+
+/// The folders of [`path_title_of`] a click goes to: where each is in the title (column,
+/// width), and what it does. Not the folder shown itself; none while the title slides.
+pub(super) fn path_clicks(app: &App, dir: &Path, max: usize) -> Vec<(usize, usize, crate::app::OnClick)> {
+    use crate::app::OnClick;
+    let p = path_parts(app, dir, 0.0);
+    if p.last_is_head || p.parts.is_empty() || app.turn.as_ref().is_some_and(|t| t.start.elapsed() < app.turn_len()) {
+        return Vec::new();
+    }
+    // the folder on the way here that is `up` levels above: going to the one it is in puts
+    // the cursor on it
+    let above = |up: usize| dir.ancestors().nth(up).map(|p| OnClick::Up(p.to_path_buf()));
+    let n = p.parts.len();
+    let head_w: usize = p.head.iter().map(|s| s.width()).sum();
+    let from = first_shown(&p.parts, p.absolute, max.saturating_sub(head_w + 1));
+    let mut out = Vec::new();
+    let mut x = head_w;
+    if p.root.is_some() {
+        // (without the space after it)
+        out.extend(above(n - 1).map(|c| (0, head_w.saturating_sub(1), c)));
+    }
+    if from > 0 {
+        out.push((x, 1, OnClick::Jump));
+        x += 2;
+    } else if p.absolute {
+        out.extend(above(n - 1).map(|c| (x, 1, c)));
+        x += 1;
+    }
+    for (k, part) in p.parts.iter().enumerate().take(n - 1).skip(from) {
+        out.extend(above(n - 2 - k).map(|c| (x, part.width(), c)));
+        x += part.width() + 1;
+    }
+    out
 }
 
 /// A path as the title shows it: the bookmark or drive it is in (as a tab), then the

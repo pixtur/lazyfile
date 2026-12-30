@@ -784,6 +784,15 @@ scrollbars of the list, the search results, the rename dialog and `:compare` can
 dragged; a click on one jumps there. The cursor stays where it was (in `:compare` it is
 what moves).
 
+What a click acts on **lights up** under the mouse: a slightly lighter ground, reddish for
+what removes or stops something. Hovering does nothing else, and a key puts it out until
+the mouse moves again. Besides the rows of the lists:
+
+- **the folders in the path** above the list: goes there, onto the folder you came from; the
+  `…` of a path that doesn't fit opens the [jump list](#jump-list);
+- **the key hints** at the bottom, and the answers to a question there: as pressing the key.
+  Deleting for good is the exception: that takes the key.
+
 ## Preview
 
 Text and code highlighted, Markdown and documents (Word, OpenDocument, PowerPoint,

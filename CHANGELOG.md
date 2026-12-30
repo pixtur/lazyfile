@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- **What can be clicked lights up under the mouse**: a slightly lighter ground, reddish for
+  what removes or stops something (trash, eject, stopping a copy). Hovering does nothing
+  else, and a key puts it out until the mouse moves again.
+- **The folders in the path can be clicked**: you land on the folder you came from. The `…`
+  of a path that doesn't fit opens the jump list.
+- **The key hints at the bottom can be clicked**, the same as pressing the key; also the
+  answers to a question there. Only deleting for good still takes the key.
+
 ## [0.2.0] - 2026-12-30
 
 Slow drives no longer make you wait, folders are merged when you copy, and the sidebar has

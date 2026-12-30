@@ -29,8 +29,56 @@ impl App {
         }
     }
 
+    /// What a click at (x, y) would act on, to light it up: where it is, and whether it
+    /// removes or stops something. None where a click does nothing.
+    pub(crate) fn clickable(&self, x: u16, y: u16) -> Option<(Rect, bool)> {
+        let at = |r: &Rect| r.contains((x, y).into());
+        if let Some((r, c)) = self.hits.areas.iter().rev().find(|(r, _)| at(r)) {
+            return Some((*r, matches!(c, OnClick::Key(_, true))));
+        }
+        let h = &self.hits;
+        // a row of a list showing `rows` rows from `offset` on
+        let row = |list: Rect, offset: usize, rows: usize| (at(&list) && offset + ((y - list.y) as usize) < rows).then_some(Rect { y, height: 1, ..list });
+        let calm = |r: Option<Rect>| r.map(|r| (r, false));
+        match &self.mode {
+            Mode::Compare(c) => calm(row(h.list, c.offset, c.view.len())),
+            Mode::History(_) => match h.jump_eject.iter().find(|(r, _)| at(r)) {
+                Some((r, _)) => Some((*r, true)),
+                None => calm(h.jump_rows.iter().map(|(r, _)| *r).find(|r| at(r))),
+            },
+            Mode::Command if self.cmd_list_shown() => calm(h.topics.iter().chain(&h.commands).map(|(r, _)| *r).find(|r| at(r))),
+            Mode::Search(s) => calm(
+                (h.hidden_chips.iter().map(|(r, _)| *r).chain(h.hidden_count).chain(h.facets.iter().map(|(r, _)| *r)).find(|r| at(r))).or_else(|| row(h.list, s.offset, s.hits.len())),
+            ),
+            Mode::MultiRename(d) => calm(h.rename_fields.iter().filter(|(_, n)| *n >= 10).map(|(r, _)| *r).find(|r| at(r)).or_else(|| row(h.rename_preview, d.scroll, d.items.len()))),
+            Mode::Normal => {
+                if self.pending > 0 && at(&h.stop) {
+                    return Some((h.stop, true));
+                }
+                calm((h.preview_facets.iter().map(|(r, _)| *r).chain(h.folders.iter().map(|(r, _)| *r)).find(|r| at(r))).or_else(|| row(h.list, h.list_offset, self.view.len())))
+            }
+            _ => None,
+        }
+    }
+
+    /// A click on one of [`Hits::areas`]; false: there is none.
+    fn click_area(&mut self, x: u16, y: u16) -> bool {
+        let Some((_, click)) = self.hits.areas.iter().rev().find(|(r, _)| r.contains((x, y).into())).cloned() else { return false };
+        match click {
+            OnClick::Key(k, _) => self.on_key(k),
+            OnClick::Up(p) => self.go_to_item(&p),
+            OnClick::Jump => self.open_jump(),
+        }
+        true
+    }
+
     pub fn on_mouse(&mut self, m: MouseEvent) {
         let (x, y) = (m.column, m.row);
+        // (while something is dragged nothing lights up)
+        self.mouse = (!matches!(m.kind, MouseEventKind::Drag(_))).then_some((x, y));
+        if m.kind == MouseEventKind::Moved {
+            return;
+        }
         // a scrollbar: pressed, it jumps there; dragged, it follows; let go, done
         match m.kind {
             MouseEventKind::Down(MouseButton::Left) => {
@@ -42,6 +90,11 @@ impl App {
             MouseEventKind::Drag(MouseButton::Left) if let Some(b) = self.dragging => return self.drag_bar(b, y),
             MouseEventKind::Up(_) if self.dragging.take().is_some() => return,
             _ => {}
+        }
+        if m.kind == MouseEventKind::Down(MouseButton::Left) && self.click_area(x, y) {
+            // (still there: a key was pressed only so to say)
+            self.mouse = Some((x, y));
+            return;
         }
         // compare: the wheel moves through the pairs, or over the differences scrolls them;
         // a click focuses a pair

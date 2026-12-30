@@ -762,9 +762,23 @@ pub struct ScrollBar {
     pub view: usize,
 }
 
+/// What a click on an area does.
+#[derive(Clone, Debug, PartialEq)]
+pub enum OnClick {
+    /// The same as pressing this key; `true`: it removes or stops something.
+    Key(KeyEvent, bool),
+    /// Go to the folder this is in, the cursor on it.
+    Up(PathBuf),
+    /// The part of the path that doesn't fit: the jump list.
+    Jump,
+}
+
 /// Screen areas of the last frame, for the mouse.
 #[derive(Default)]
 pub struct Hits {
+    /// What a click does where, the topmost last (made anew every frame): the folders of the
+    /// path, the key hints. (Rows have lists of their own below; [`App::clickable`] knows all.)
+    pub areas: Vec<(Rect, OnClick)>,
     pub list: Rect,
     /// The rows of the list of commands (a click runs one).
     pub commands: Vec<(Rect, &'static str)>,
@@ -1024,6 +1038,8 @@ pub struct App {
     last_click: Option<(Instant, usize)>,
     /// A scrollbar being dragged.
     pub(crate) dragging: Option<ScrollBar>,
+    /// Where the mouse is, once it moved; None again after a key: what it is over lights up.
+    pub(crate) mouse: Option<(u16, u16)>,
     /// Shift+digit characters on this keyboard layout.
     shift_digits: Vec<char>,
     pub mode: Mode,
@@ -1453,6 +1469,7 @@ impl App {
             rx,
             last_click: None,
             dragging: None,
+            mouse: None,
         };
         app.restore_session();
         // the unpinned spaces, read once into the bookmarks, go into the history (oldest end)

@@ -54,6 +54,8 @@ pub fn paste_runs(events: Vec<Event>) -> Vec<Event> {
 
 impl App {
     pub fn on_key(&mut self, k: KeyEvent) {
+        // (back to the keys: nothing stays lit under a mouse lying there)
+        self.mouse = None;
         self.handle_key(k);
         self.go_on_reading();
     }

@@ -7,33 +7,25 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     if let Mode::Compare(c) = &app.mode
         && let Some(q) = &c.asking
     {
-        let line = Line::from(vec![
-            Span::styled(format!(" {} {q} ", icons().warn), fg(BASE).bg(PEACH).bold()),
-            Span::styled("  y/enter", fg(LAVENDER).bold()),
-            Span::styled(" yes   ", fg(OVERLAY0)),
-            Span::styled("any other key", fg(LAVENDER).bold()),
-            Span::styled(" cancel", fg(OVERLAY0)),
-        ]);
-        f.render_widget(Paragraph::new(line), area);
+        let q = Span::styled(format!(" {} {q} ", icons().warn), fg(BASE).bg(PEACH).bold());
+        draw_question(f, area, app, q, &[("y/enter", "yes", Some(false)), ("any other key", "cancel", Some(false))]);
         return;
     }
     let confirm = match &app.mode {
         Mode::Confirm { question, request, dont_ask } => {
-            Some((question, matches!(request, crate::ops::Request::Delete { .. }), dont_ask.then_some(" yes, don't ask again for folders   ")))
+            Some((question, matches!(request, crate::ops::Request::Delete { .. }), matches!(request, crate::ops::Request::Trash { .. }), *dont_ask))
         }
         _ => None,
     };
-    if let Some((question, red, dont_ask)) = confirm {
-        let color = if red { RED } else { PEACH };
-        let mut spans = vec![Span::styled(format!(" {} {question} ", icons().warn), fg(BASE).bg(color).bold()), Span::styled("  y/enter", fg(LAVENDER).bold()), Span::styled(" yes   ", fg(OVERLAY0))];
-        if let Some(label) = dont_ask {
-            spans.push(Span::styled("a", fg(LAVENDER).bold()));
-            spans.push(Span::styled(label, fg(OVERLAY0)));
+    if let Some((question, for_good, trash, dont_ask)) = confirm {
+        let q = Span::styled(format!(" {} {question} ", icons().warn), fg(BASE).bg(if for_good { RED } else { PEACH }).bold());
+        // (gone for good: only with the key, a click slips too easily)
+        let mut answers = vec![("y/enter", "yes", (!for_good).then_some(trash))];
+        if dont_ask {
+            answers.push(("a", "yes, don't ask again for folders", Some(trash)));
         }
-        spans.push(Span::styled("any other key", fg(LAVENDER).bold()));
-        spans.push(Span::styled(" cancel", fg(OVERLAY0)));
-        let line = Line::from(spans);
-        f.render_widget(Paragraph::new(line), area);
+        answers.push(("any other key", "cancel", Some(false)));
+        draw_question(f, area, app, q, &answers);
         return;
     }
     let mut stop_at: Option<u16> = None;
@@ -132,6 +124,9 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
         if used + wid > room {
             break;
         }
+        if let Some(key) = hint_key(k) {
+            app.hits.areas.push((Rect { x: area.x + used as u16, width: (wid - 2) as u16, ..area }, OnClick::Key(key, removes(d))));
+        }
         used += wid;
         spans.push(key);
         spans.push(desc);
@@ -141,12 +136,67 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     app.hits.stop = Rect::default();
     if w > 0 && w < area.width {
         let r = Rect { x: area.x + area.width - w, width: w, ..area };
+        // the undo hint (not where its letter would be typed)
+        if app.progress.is_none()
+            && matches!(app.mode, Mode::Normal)
+            && !app.filtering
+            && let Some(k) = hint_key(if app.cfg.vim_keys() { "u" } else { "U" })
+        {
+            app.hits.areas.push((Rect { x: r.x + 1, width: w.saturating_sub(2), ..r }, OnClick::Key(k, false)));
+        }
         if let Some(at) = stop_at {
             // "ctrl-c stop" is clickable
             app.hits.stop = Rect { x: r.x + at, width: w.saturating_sub(at), ..r };
         }
         f.render_widget(Paragraph::new(right).style(Style::default().bg(MANTLE)), r);
     }
+}
+
+/// A question in the footer and its answers: key, label, and whether a click counts (and
+/// if it removes something).
+fn draw_question(f: &mut Frame, area: Rect, app: &mut App, question: Span<'static>, answers: &[(&'static str, &'static str, Option<bool>)]) {
+    let mut x = question.width() + 2;
+    let mut spans = vec![question, Span::raw("  ")];
+    for (k, d, click) in answers {
+        let w = k.width() + 1 + d.width();
+        let key = if *k == "any other key" { hint_key("esc") } else { hint_key(k) };
+        if let (Some(key), Some(red)) = (key, click) {
+            app.hits.areas.push((Rect { x: area.x + x as u16, width: w as u16, ..area }.intersection(area), OnClick::Key(key, *red)));
+        }
+        x += w + 3;
+        spans.extend([Span::styled(*k, fg(LAVENDER).bold()), Span::styled(format!(" {d}   "), fg(OVERLAY0))]);
+    }
+    f.render_widget(Paragraph::new(Line::from(spans)), area);
+}
+
+/// The key a hint stands for, to press it with a click: of several that do the same
+/// (`o/enter`, `← esc`) the first. None where it names several things (`↑↓`, `1-9`, `type`).
+fn hint_key(label: &str) -> Option<ratatui::crossterm::event::KeyEvent> {
+    let label = label.strip_suffix("/enter").unwrap_or(label);
+    let first = match label.split_once(' ') {
+        None => label,
+        // (`h ←` in the vim keys, `→ E`)
+        Some((a, "esc" | "enter" | "a" | "E")) => a,
+        Some((a @ ("h" | "l"), "←" | "→")) => a,
+        Some(("enter", "→")) => "enter",
+        Some(_) => return None,
+    };
+    let (shift, key) = first.strip_prefix('⇧').map_or(("", first), |k| ("shift-", k));
+    let (ctrl, key) = key.strip_prefix("ctrl-").map_or(("", key), |k| ("ctrl-", k));
+    let key = match key {
+        "←" => "left",
+        "→" => "right",
+        "↑" => "up",
+        "↓" => "down",
+        "spc" => "space",
+        k => k,
+    };
+    crate::keymap::parse(&format!("{ctrl}{shift}{key}")).ok()
+}
+
+/// Whether what a hint names removes, cuts off or stops something: red under the mouse.
+fn removes(label: &str) -> bool {
+    matches!(label.split(' ').next(), Some("trash" | "delete" | "eject" | "stop" | "discard"))
 }
 
 /// An operation's name while it runs: "Delete 3 items" is "Deleting 3 items".
@@ -648,6 +698,22 @@ mod tests {
         assert_eq!(two(0.75, 0.25, false), "⣿⠿⠿⣀");
         assert_eq!(two(0.75, 0.25, true), "⣿⡿⠿⣀", "the file's next dot blinks");
         assert_eq!(two(0.25, 1.0, true), "⣿⣀⣀⣀", "(lit, further than the whole)");
+    }
+
+    #[test]
+    fn hints_that_name_one_key_can_be_clicked() {
+        use ratatui::crossterm::event::{KeyCode::*, KeyModifiers as M};
+        let key = |l: &str| hint_key(l).map(|k| (k.code, k.modifiers));
+        for (l, k) in [("o/enter", Char('o')), ("y/enter", Char('y')), ("← esc", Left), ("tab esc", Tab), ("space a", Char(' ')), ("spc", Char(' ')), ("bksp", Backspace), ("h ←", Char('h')), ("→ E", Right), (":", Char(':')), ("F5", F(5)), ("enter →", Enter)] {
+            assert_eq!(key(l), Some((k, M::NONE)), "{l}");
+        }
+        assert_eq!(key("⇧D"), Some((Char('D'), M::SHIFT)));
+        assert_eq!(key("D"), Some((Char('D'), M::SHIFT)));
+        assert_eq!(key("ctrl-→"), Some((Right, M::CONTROL)));
+        assert_eq!(key("alt-z"), Some((Char('z'), M::ALT)));
+        for l in ["type", "↑↓", "→ ←", "1-9", "⇧1-9", "⇧↑↓", "< >", "[ ]", "jk", "pgup pgdn", "ctrl-c/x/v", "tab ↑↓", ".. ~/ /", "alt-↑↓", "⇧↑↓ pgup pgdn"] {
+            assert_eq!(key(l), None, "{l}: several things");
+        }
     }
 
     #[test]

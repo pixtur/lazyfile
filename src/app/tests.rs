@@ -8328,3 +8328,129 @@ fn names_taken_can_be_synced_file_by_file() {
     app.on_key(ch('s'));
     assert!(matches!(app.mode, Mode::Conflict { .. }));
 }
+
+fn mouse_at(app: &mut App, r: Rect, kind: MouseEventKind) {
+    app.on_mouse(MouseEvent { kind, column: r.x, row: r.y, modifiers: KeyModifiers::NONE });
+}
+
+const PRESS: MouseEventKind = MouseEventKind::Down(MouseButton::Left);
+
+/// The area doing `what`, as last drawn.
+fn area_of(app: &App, what: impl Fn(&OnClick) -> bool) -> Option<Rect> {
+    app.hits.areas.iter().find(|(_, c)| what(c)).map(|(r, _)| *r)
+}
+
+/// The ground of the cell at a place, drawn now.
+fn ground(app: &mut App, r: Rect) -> ratatui::style::Color {
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(180, 20)).unwrap();
+    term.draw(|f| crate::ui::draw(f, app)).unwrap();
+    term.backend().buffer()[(r.x, r.y)].bg
+}
+
+#[test]
+fn what_can_be_clicked_lights_up_under_the_mouse_and_nothing_else_happens() {
+    let (_d, mut app) = fixture();
+    screen(&mut app);
+    let l = app.hits.list;
+    let row = Rect { x: l.x + 4, y: l.y + 2, width: 1, height: 1 };
+    let (plain, cursor) = (ground(&mut app, row), app.cursor);
+    mouse_at(&mut app, row, MouseEventKind::Moved);
+    assert_ne!(ground(&mut app, row), plain, "lit");
+    assert_eq!((app.cursor, app.selection.len()), (cursor, 0));
+    // below the last row nothing is clicked, nothing lights up
+    let below = Rect { y: l.y + app.view.len() as u16, ..row };
+    assert!(app.clickable(below.x, below.y).is_none());
+    // without the focus: not either
+    app.focused = false;
+    let quiet = ground(&mut app, row);
+    app.mouse = None;
+    assert_eq!(ground(&mut app, row), quiet);
+    app.focused = true;
+    // a key puts it out until the mouse moves again
+    mouse_at(&mut app, row, MouseEventKind::Moved);
+    app.on_key(key(KeyCode::End));
+    assert_eq!(ground(&mut app, row), plain);
+}
+
+#[test]
+fn folders_of_the_path_can_be_clicked() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let deep = r.join("src/one/two");
+    std::fs::create_dir_all(&deep).unwrap();
+    app.go_to(&deep);
+    app.turn = None;
+    let text = screen(&mut app);
+    let top: String = text.chars().take(180).collect();
+    // each area is right on its folder's name
+    for (r, c) in app.hits.areas.clone() {
+        if let OnClick::Up(p) = c
+            && r.y == 0
+        {
+            let name: String = top.chars().skip(r.x as usize).take(r.width as usize).collect();
+            // (`p` is the folder below it on the way here)
+            assert_eq!(p.parent().unwrap().file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or("/".into()), name, "{top}");
+        }
+    }
+    let src = area_of(&app, |c| *c == OnClick::Up(r.join("src/one"))).expect("src/ is there");
+    mouse_at(&mut app, src, PRESS);
+    assert_eq!((app.cwd.clone(), app.focused().unwrap().name.clone()), (r.join("src"), "one".into()), "there, on the folder it came from");
+    // too narrow for all of it: the … opens the jump list
+    app.go_to(&deep);
+    app.turn = None;
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(40, 20)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let dots = area_of(&app, |c| *c == OnClick::Jump).expect("cut");
+    assert_eq!(term.backend().buffer()[(dots.x, dots.y)].symbol(), "…");
+    mouse_at(&mut app, dots, PRESS);
+    assert!(matches!(app.mode, Mode::History(_)));
+}
+
+#[test]
+fn key_hints_can_be_clicked_and_what_removes_is_red() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let press = |c: char| move |x: &OnClick| matches!(x, OnClick::Key(k, _) if k.code == KeyCode::Char(c));
+    screen(&mut app);
+    let commands = area_of(&app, press(':')).expect("the : hint");
+    mouse_at(&mut app, commands, PRESS);
+    assert!(matches!(app.mode, Mode::Command));
+    app.on_key(key(KeyCode::Esc));
+    // selected: D trash, red under the mouse
+    app.selection.insert(r.join("alpha.txt"));
+    app.selection.insert(r.join("beta.rs"));
+    screen(&mut app);
+    let trash = area_of(&app, press('D')).expect("the D hint");
+    assert_eq!(app.clickable(trash.x, trash.y), Some((trash, true)));
+    mouse_at(&mut app, trash, PRESS);
+    assert!(matches!(app.mode, Mode::Confirm { .. }), "asks as the key does");
+    screen(&mut app);
+    // cancelled, then answered with a click
+    let cancel = area_of(&app, |c| matches!(c, OnClick::Key(k, false) if k.code == KeyCode::Esc)).unwrap();
+    mouse_at(&mut app, cancel, PRESS);
+    assert!(matches!(app.mode, Mode::Normal) && app.pending == 0);
+    app.last_weighty = None;
+    app.on_key(ch('D'));
+    screen(&mut app);
+    let yes = area_of(&app, press('y')).unwrap();
+    mouse_at(&mut app, yes, PRESS);
+    settle(&mut app);
+    assert!(!r.join("alpha.txt").exists() && !r.join("beta.rs").exists());
+    // undone with a click, too
+    screen(&mut app);
+    let undo = area_of(&app, press('U')).expect("the undo hint");
+    app.last_weighty = None;
+    mouse_at(&mut app, undo, PRESS);
+    settle(&mut app);
+    assert!(r.join("alpha.txt").exists() && r.join("beta.rs").exists());
+}
+
+#[test]
+fn deleting_for_good_takes_the_key() {
+    let (d, mut app) = fixture();
+    app.selection.insert(root(&d).join("alpha.txt"));
+    app.on_key(KeyEvent::new(KeyCode::Delete, KeyModifiers::SHIFT));
+    let text = screen(&mut app);
+    assert!(matches!(app.mode, Mode::Confirm { .. }) && text.contains("for good"), "{text}");
+    assert_eq!(app.hits.areas.iter().filter(|(r, _)| r.y == 19).count(), 1, "only to cancel");
+}

@@ -205,8 +205,28 @@ pub fn centered(area: Rect, w: u16, h: u16) -> Rect {
     Rect { x: area.x + (area.width - w) / 2, y: area.y + (area.height - h) / 2, width: w, height: h }
 }
 
+/// What a click would act on, under the mouse: its ground a little lighter; reddish where
+/// it removes or stops something. Weaker than a cursor row, and only where a click does
+/// something: that is what it says.
+fn light_hovered(f: &mut Frame, app: &App) {
+    let Some((r, danger)) = app.mouse.filter(|_| app.focused).and_then(|(x, y)| app.clickable(x, y)) else { return };
+    let buf = f.buffer_mut();
+    for at in r.intersection(buf.area).positions() {
+        let cell = &mut buf[at];
+        let ground = if let Color::Rgb(..) = cell.bg { cell.bg } else { BASE };
+        // (the tab of a bookmark is bright already)
+        let bright = matches!(ground, Color::Rgb(r, g, b) if r as u16 + g as u16 + b as u16 > 330);
+        cell.bg = match (danger, bright) {
+            (true, _) => blend(RED, ground, 0.3),
+            (false, true) => blend(Color::Rgb(255, 255, 255), ground, 0.3),
+            (false, false) => blend(TEXT, ground, 0.08),
+        };
+    }
+}
+
 pub fn draw(f: &mut Frame, app: &mut App) {
     draw_all(f, app);
+    light_hovered(f, app);
     place_cursor(f);
     // the window without the focus, like an inactive window: the frames go quiet gray
     // and the cursor bar faint, so the eye sees at once that keys don't go here; the
@@ -257,6 +277,7 @@ fn draw_all(f: &mut Frame, app: &mut App) {
     app.hits.width = area.width;
     app.hits.panel = Rect::default();
     app.hits.scrollbars.clear();
+    app.hits.areas.clear();
     // the compare view takes everything but the footer (and the command line)
     if matches!(app.mode, Mode::Compare(_)) {
         draw_compare(f, main, app);
