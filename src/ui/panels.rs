@@ -514,7 +514,7 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
             });
         }
         if star {
-            let (icon, c) = if matches!(r.kind, JumpKind::Bookmark(_)) { (icons().star, blend(accent, bg, if marked { 1.0 } else { 0.6 })) } else { (icons().no_star, blend(SUBTEXT, bg, if marked { 1.0 } else { 0.3 })) };
+            let (icon, c) = if matches!(r.kind, JumpKind::Bookmark(_)) { (icons().star, blend(SUBTEXT, bg, if marked { 1.0 } else { 0.6 })) } else { (icons().no_star, blend(SUBTEXT, bg, if marked { 1.0 } else { 0.3 })) };
             spans.push(Span::styled(format!(" {icon}"), fg(c)));
         }
         lines.push((Some(i), Line::from(spans).style(Style::default().bg(bg))));
