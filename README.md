@@ -822,8 +822,8 @@ Any action can get keys of your own in the config (`[bindings]`, `unbind`); see
 ### Command line
 
 `:` runs lazyfile's commands (every action is one: `:trash`, `:chmod +x`, `:sort date`),
-listed as you type, with the keys of each: the command panel is also the help. `:!cmd`
-runs shell commands in the shown folder. See [docs/keys.md](docs/keys.md#command-line).
+listed as you type, with the keys of each: the command panel is also the help, and
+says which version this is (at the bottom left). `:!cmd` runs shell commands in the shown folder. See [docs/keys.md](docs/keys.md#command-line).
 
 ## Mouse
 

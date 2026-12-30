@@ -55,9 +55,14 @@ pub(super) fn draw_commands(f: &mut Frame, area: Rect, app: &mut App) {
     let text = app.cmd.input.text();
     let naming = crate::command::naming(&text).is_some();
     let (vim, direct) = (app.cfg.vim_keys(), app.cfg.direct_keys());
-    let block = panel_block(line_c)
+    let mut block = panel_block(line_c)
         .title(Line::from(vec![Span::raw(" "), Span::styled("Commands", fg(accent).bold()), Span::raw(" ")]))
         .title_bottom(segs(&[("! runs a shell command".into(), OVERLAY0)], line_c));
+    // which version this is, at the left (where both have room)
+    let version = format!("lazyfile {}", crate::VERSION);
+    if area.width as usize >= version.width() + 31 {
+        block = block.title_bottom(Line::from(vec![Span::styled("─ ", fg(line_c)), Span::styled(version, fg(OVERLAY0)), Span::raw(" ")]).left_aligned());
+    }
     let framed = block.inner(area);
     f.render_widget(block, area);
     let body = Rect { x: framed.x + 1, width: framed.width.saturating_sub(2), ..framed };

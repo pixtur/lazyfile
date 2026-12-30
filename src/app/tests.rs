@@ -4700,6 +4700,14 @@ fn frames_fade_between_active_and_quiet_on_tab() {
 }
 
 #[test]
+fn the_command_panel_says_the_version() {
+    let (_d, mut app) = fixture();
+    app.on_key(key(KeyCode::F(1)));
+    let text = screen(&mut app);
+    assert!(text.contains(&format!("╰─ lazyfile {} ─", crate::VERSION)) && text.contains("! runs a shell command"), "{text}");
+}
+
+#[test]
 fn question_mark_and_f1_open_the_command_panel_and_the_footer_points_there() {
     let (_d, mut app) = fixture();
     let screen = |app: &mut App| {
