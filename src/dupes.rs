@@ -8,6 +8,9 @@
 //!   indexed, and a file is never its own copy (the same path, or a hard link to it).
 use std::collections::{BTreeMap, HashMap};
 use std::io::{BufRead, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
+use crate::work::Work;
+use std::sync::Arc;
+use std::sync::atomic::Ordering::Relaxed;
 use std::path::{Path, PathBuf};
 
 const HEADER: &str = "#lazyfile-hashes 1";
@@ -64,15 +67,21 @@ pub fn quick_hash(path: &Path, size: u64) -> Option<u64> {
     Some(h.digest())
 }
 
-/// All of the file's bytes (xxh3-128).
-pub fn full_hash(path: &Path) -> Option<u128> {
+/// All of the file's bytes (xxh3-128); None too when `work` is stopped.
+fn full_hash(path: &Path, work: &Work) -> Option<u128> {
     let mut f = std::fs::File::open(path).ok()?;
     let mut h = xxhash_rust::xxh3::Xxh3::new();
     let mut buf = vec![0u8; 1 << 20];
     loop {
         match f.read(&mut buf) {
             Ok(0) => return Some(h.digest128()),
-            Ok(n) => h.update(&buf[..n]),
+            Ok(n) => {
+                h.update(&buf[..n]);
+                work.add(n as u64);
+                if work.stopped() {
+                    return None;
+                }
+            }
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
             Err(_) => return None,
         }
@@ -160,7 +169,7 @@ impl HashIndex {
     /// most: FAT keeps no finer) counts as there, not read either (renaming and copying
     /// keep the date); otherwise the hashes decide. Returns how many matched by size and
     /// date, and the missing ones in `source`'s order.
-    pub fn missing(&mut self, source: &[PathBuf], target: &[PathBuf]) -> (usize, Vec<PathBuf>) {
+    pub fn missing(&mut self, source: &[PathBuf], target: &[PathBuf], work: &Work) -> (usize, Vec<PathBuf>) {
         let mut by_size: HashMap<u64, Vec<(PathBuf, u128)>> = HashMap::new();
         for p in target {
             if let Some((size, mtime)) = stat(p) {
@@ -168,8 +177,16 @@ impl HashIndex {
             }
         }
         let (mut probable, mut missing) = (0, Vec::new());
-        for p in source {
-            let Some((size, mtime)) = stat(p) else { continue };
+        let source: Vec<(&PathBuf, u64, u128)> = source.iter().filter_map(|p| stat(p).map(|(size, mtime)| (p, size, mtime))).collect();
+        work.total.store(source.iter().map(|(_, size, _)| size).sum(), Relaxed);
+        let mut upto = 0;
+        for (p, size, mtime) in source {
+            // (reading for one file counts at most as that file)
+            work.done.store(upto, Relaxed);
+            upto += size;
+            if work.stopped() {
+                break;
+            }
             let Some(candidates) = by_size.get(&size) else {
                 missing.push(p.clone());
                 continue;
@@ -183,8 +200,8 @@ impl HashIndex {
                 && candidates.iter().any(|(c, _)| {
                     self.record(c)
                         && self.files.get(p).map(|e| e.quick) == self.files.get(c).map(|e| e.quick)
-                        && self.full(p).is_some()
-                        && self.full(p) == self.full(c)
+                        && self.full(p, work).is_some()
+                        && self.full(p, work) == self.full(c, work)
                 });
             if !found {
                 missing.push(p.clone());
@@ -194,7 +211,7 @@ impl HashIndex {
     }
 
     /// The full hash of an indexed file, computed once (None: unreadable or changed since).
-    fn full(&mut self, path: &Path) -> Option<u128> {
+    fn full(&mut self, path: &Path, work: &Work) -> Option<u128> {
         let e = self.files.get(path)?;
         if let Some(h) = e.full {
             return Some(h);
@@ -203,7 +220,7 @@ impl HashIndex {
         if stat(path) != Some((e.size, e.mtime)) {
             self.record(path);
         }
-        let h = full_hash(path)?;
+        let h = full_hash(path, work)?;
         if let Some(e) = self.files.get_mut(path) {
             e.full = Some(h);
             self.dirty = true;
@@ -233,7 +250,7 @@ impl HashIndex {
             if same_file(path, &c) {
                 continue;
             }
-            let (Some(a), Some(b)) = (self.full(path), self.full(&c)) else { continue };
+            let (Some(a), Some(b)) = (self.full(path, &Work::default()), self.full(&c, &Work::default())) else { continue };
             if a == b {
                 out.push(c);
             }
@@ -244,7 +261,7 @@ impl HashIndex {
 
     /// Groups of files with the same content among `paths` (recorded first), each group
     /// sorted, the groups by their first path; only groups of two or more.
-    pub fn groups(&mut self, paths: &[PathBuf]) -> Vec<Vec<PathBuf>> {
+    pub fn groups(&mut self, paths: &[PathBuf], work: &Work) -> Vec<Vec<PathBuf>> {
         // sizes first (no reading): only files that share theirs are hashed
         let mut by_size: BTreeMap<u64, Vec<PathBuf>> = BTreeMap::new();
         for p in paths {
@@ -253,7 +270,16 @@ impl HashIndex {
             }
         }
         let mut out = Vec::new();
-        for (_, same_size) in by_size.into_iter().filter(|(_, v)| v.len() > 1) {
+        by_size.retain(|_, v| v.len() > 1);
+        work.total.store(by_size.iter().map(|(size, v)| size * v.len() as u64).sum(), Relaxed);
+        let mut upto = 0;
+        for (size, same_size) in by_size {
+            // (those told apart by their start and end weren't read whole: counted now)
+            work.done.store(upto, Relaxed);
+            upto += size * same_size.len() as u64;
+            if work.stopped() {
+                break;
+            }
             let same_size: Vec<PathBuf> = same_size.into_iter().filter(|p| self.record(p)).collect();
             let mut by_quick: HashMap<u64, Vec<PathBuf>> = HashMap::new();
             for p in same_size {
@@ -264,7 +290,7 @@ impl HashIndex {
             for (_, v) in by_quick.into_iter().filter(|(_, v)| v.len() > 1) {
                 let mut by_full: HashMap<u128, Vec<PathBuf>> = HashMap::new();
                 for p in v {
-                    if let Some(h) = self.full(&p) {
+                    if let Some(h) = self.full(&p, work) {
                         by_full.entry(h).or_default().push(p);
                     }
                 }
@@ -349,10 +375,13 @@ pub const FIND_MAX: usize = 200_000;
 
 /// The files below `folder` (not into folders named in `skip`, never through a link),
 /// `max` at most.
-pub fn files_below(folder: &Path, skip: &[String], max: usize) -> Vec<PathBuf> {
+pub fn files_below(folder: &Path, skip: &[String], max: usize, work: &Work) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let mut stack = vec![folder.to_path_buf()];
     while let Some(dir) = stack.pop() {
+        if work.stopped() {
+            break;
+        }
         let Ok(rd) = std::fs::read_dir(&dir) else { continue };
         for e in rd.flatten() {
             let Ok(t) = e.file_type() else { continue };
@@ -362,6 +391,7 @@ pub fn files_below(folder: &Path, skip: &[String], max: usize) -> Vec<PathBuf> {
                 }
             } else if t.is_file() {
                 out.push(e.path());
+                work.files.fetch_add(1, Relaxed);
                 if out.len() >= max {
                     return out;
                 }
@@ -385,11 +415,11 @@ pub enum Job {
     Save(std::sync::mpsc::Sender<()>),
     /// `:find_duplicates`: every file below `folder` (not into `skip`, nor through links),
     /// grouped by content; `reply` gets how many were checked and the groups.
-    Find { folder: PathBuf, skip: Vec<String>, reply: Box<dyn FnOnce(usize, Vec<Vec<PathBuf>>) + Send> },
+    Find { folder: PathBuf, skip: Vec<String>, work: Arc<Work>, reply: Box<dyn FnOnce(usize, Vec<Vec<PathBuf>>) + Send> },
     /// `:collect_missing`: the files below `from` whose content is nowhere below `to`;
     /// `reply` gets how many were checked, how many matched by size and date alone (not
     /// read), and the missing ones.
-    Missing { from: PathBuf, to: PathBuf, skip: Vec<String>, reply: Box<dyn FnOnce(usize, usize, Vec<PathBuf>) + Send> },
+    Missing { from: PathBuf, to: PathBuf, skip: Vec<String>, work: Arc<Work>, reply: Box<dyn FnOnce(usize, usize, Vec<PathBuf>) + Send> },
 }
 
 impl HashIndex {
@@ -443,15 +473,15 @@ pub fn spawn(file: Option<PathBuf>, out: impl Fn(PathBuf, Vec<PathBuf>) + Send +
                             out(p, copies);
                         }
                         Job::Look(_) => {}
-                        Job::Find { folder, skip, reply } => {
-                            let files = files_below(&folder, &skip, FIND_MAX);
-                            let groups = ix.groups(&files);
+                        Job::Find { folder, skip, work, reply } => {
+                            let files = files_below(&folder, &skip, FIND_MAX, &work);
+                            let groups = ix.groups(&files, &work);
                             reply(files.len(), groups);
                         }
-                        Job::Missing { from, to, skip, reply } => {
-                            let source = files_below(&from, &skip, FIND_MAX);
-                            let target = files_below(&to, &skip, FIND_MAX);
-                            let (probable, missing) = ix.missing(&source, &target);
+                        Job::Missing { from, to, skip, work, reply } => {
+                            let source = files_below(&from, &skip, FIND_MAX, &work);
+                            let target = files_below(&to, &skip, FIND_MAX, &work);
+                            let (probable, missing) = ix.missing(&source, &target, &work);
                             reply(source.len(), probable, missing);
                         }
                         Job::Save(done) => {
@@ -484,6 +514,23 @@ mod tests {
     use super::*;
 
     #[test]
+    fn looking_for_duplicates_says_how_much_there_is_and_stops() {
+        let d = tempfile::tempdir().unwrap();
+        for (n, b) in [("a", "same"), ("b", "same"), ("c", "alone here")] {
+            write(&d.path().join(n), b.as_bytes());
+        }
+        let work = Work::default();
+        let files = files_below(d.path(), &[], 100, &work);
+        assert_eq!(work.files.load(Relaxed), 3);
+        assert_eq!(HashIndex::default().groups(&files, &work).len(), 1);
+        assert_eq!(work.total.load(Relaxed), 8, "only those of the same size are read");
+        assert_eq!(work.done.load(Relaxed), 8);
+        work.stop();
+        assert!(files_below(d.path(), &[], 100, &work).is_empty());
+        assert!(HashIndex::default().groups(&files, &work).is_empty());
+    }
+
+    #[test]
     fn missing_by_size_then_date_then_content() {
         let d = tempfile::tempdir().unwrap();
         let src = |n: &str| d.path().join("phone").join(n);
@@ -504,10 +551,10 @@ mod tests {
         // same size, other content, other date: missing
         write(&src("IMG_0004.jpg"), b"photo four byte");
         at(&src("IMG_0004.jpg"), 1_700_000_200);
-        let source = files_below(&d.path().join("phone"), &[], 100);
-        let target = files_below(&d.path().join("target"), &[], 100);
+        let source = files_below(&d.path().join("phone"), &[], 100, &Work::default());
+        let target = files_below(&d.path().join("target"), &[], 100, &Work::default());
         let mut ix = HashIndex::default();
-        let (probable, mut missing) = ix.missing(&source, &target);
+        let (probable, mut missing) = ix.missing(&source, &target, &Work::default());
         missing.sort();
         assert_eq!(probable, 1, "matched by size and date");
         assert_eq!(missing, [src("IMG_0001.jpg"), src("IMG_0004.jpg")]);
@@ -624,7 +671,7 @@ mod tests {
         }
         let all: Vec<PathBuf> = ["x/1.txt", "y/1.txt", "z/1.txt", "x/2.txt", "y/2.txt", "x/3.txt"].iter().map(|n| p(n)).collect();
         let mut ix = HashIndex::default();
-        let g = ix.groups(&all);
+        let g = ix.groups(&all, &Work::default());
         assert_eq!(g, vec![vec![p("x/1.txt"), p("y/1.txt"), p("z/1.txt")], vec![p("x/2.txt"), p("y/2.txt")]]);
         let file = d.path().join("state/hashes.txt");
         ix.save(&file).unwrap();

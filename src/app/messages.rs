@@ -13,6 +13,7 @@ impl App {
     /// Called every frame.
     pub fn tick(&mut self) {
         self.go_on_reading();
+        self.works.retain(|w| !w.over());
         // the folder index walked again when stale (checked now and then)
         if self.folders_checked.is_some_and(|t| t.elapsed() > Duration::from_secs(600)) {
             self.start_folder_index();
@@ -942,6 +943,51 @@ impl App {
     /// The encoded image for `path`, if one was made.
     pub fn image_for(&mut self, path: &Path) -> Option<&mut ratatui_image::protocol::StatefulProtocol> {
         self.images.iter_mut().find(|(p, _)| p == path).map(|(_, i)| i)
+    }
+
+    /// Work of a command begins: the footer shows it until what is returned is dropped.
+    pub(super) fn begin(&mut self, w: crate::work::Work) -> crate::work::Doing {
+        let w = Arc::new(w);
+        self.works.push(w.clone());
+        crate::work::Doing(w)
+    }
+
+    /// The work the footer shows (while no file operation runs): one that can be stopped
+    /// first, as Ctrl+C stops the one shown.
+    pub fn work_shown(&self) -> Option<&Arc<crate::work::Work>> {
+        let mut on = self.works.iter().filter(|w| !w.over());
+        on.clone().find(|w| w.can_stop).or(on.next())
+    }
+
+    /// Whether Ctrl+C stops something now, as the footer says.
+    pub fn can_stop(&self) -> bool {
+        self.pending > 0 || self.work_shown().is_some_and(|w| w.can_stop)
+    }
+
+    /// Ctrl+C: the running operation, or the work shown.
+    pub(super) fn stop_running(&mut self) {
+        if self.pending > 0 {
+            self.worker.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        } else if let Some(w) = self.work_shown() {
+            w.stop();
+        }
+        self.info("Cancelling…");
+    }
+
+    /// The drive being indexed: its name, bytes counted, bytes in use on it.
+    pub fn indexing(&self) -> Option<(String, u64, u64)> {
+        let (root, done) = self.sizes.indexing()?;
+        let d = self.drives.iter().find(|d| d.root == root)?;
+        Some((d.label.clone(), done, d.total.saturating_sub(d.free)))
+    }
+
+    /// Quitting: work stops, and gets a moment to clear up (a snapshot half written).
+    pub fn stop_works(&mut self) {
+        self.works.iter().for_each(|w| w.stop());
+        let t = Instant::now();
+        while self.works.iter().any(|w| w.can_stop && !w.over()) && t.elapsed() < Duration::from_secs(1) {
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     pub fn animating(&self) -> bool {

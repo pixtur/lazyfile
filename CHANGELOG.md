@@ -11,6 +11,9 @@
   answers to a question there. Only deleting for good still takes the key.
 - The hints at the bottom of the list name the jump list, too: `` ` `` go to.
 - `Alt+↓` opens the jump list as well (`Alt+j` with the vim keys).
+- **All longer work shows in the footer**, not only copying: `:snapshot` with its speed and
+  the time left, `:find_duplicates`, `:collect_missing`, ejecting, a drive being indexed.
+  `ctrl-c` stops the first three (a stopped snapshot leaves no file).
 
 ## [0.2.0] - 2026-12-30
 

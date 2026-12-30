@@ -302,9 +302,23 @@ impl App {
         }
         let what = folder.file_name().unwrap_or(folder.as_os_str()).to_string_lossy().into_owned();
         self.info(if items.is_empty() { format!("Taking a snapshot of {what}…") } else { format!("Taking a snapshot of {} selected in {what}…", items.len()) });
+        // (what there is to read, if the sizes are known: a bar and the time left)
+        let mut whole = Some((0, false));
+        for p in if items.is_empty() { std::slice::from_ref(&folder) } else { &items } {
+            let size = match self.sizes.get(p) {
+                crate::sizes::Size::Exact(b) => Some((b, false)),
+                crate::sizes::Size::Estimate(b) => Some((b, true)),
+                // (a file: listed here, or not known without asking the disk)
+                _ => self.entries.iter().find(|e| e.path == *p && !e.is_dir).map(|e| (e.size, false)),
+            };
+            whole = whole.zip(size).map(|((a, x), (b, y))| (a + b, x || y));
+        }
+        let (total, about) = whole.unwrap_or_default();
+        let doing = self.begin(crate::work::Work { label: format!("Snapshot of {what}"), total: total.into(), about, steady: true, ..Default::default() });
         let tx = self.tx.clone();
         std::thread::spawn(move || {
-            let msg = match crate::snapshot::write_items(&folder, &items, &out, &mut |_| {}) {
+            let msg = match crate::snapshot::write_items(&folder, &items, &out, &doing.0, &mut |_| {}) {
+                Err(_) if doing.0.stopped() => "Snapshot stopped: nothing written".to_string(),
                 Ok(s) => format!(
                     "Snapshot written: {} ({} files, {}{})",
                     out.file_name().unwrap_or_default().to_string_lossy(),
@@ -362,13 +376,16 @@ impl App {
         if from.starts_with(&to) || to.starts_with(&from) {
             return self.fail("One folder is inside the other: nothing to compare");
         }
-        let Some(d) = &self.dupes else { return self.fail("The duplicate index is off (duplicates = false)") };
+        let Some(d) = self.dupes.clone() else { return self.fail("The duplicate index is off (duplicates = false)") };
         let tx = self.tx.clone();
         let t = to.clone();
+        let doing = self.begin(crate::work::Work { label: "Looking for missing files".into(), ..Default::default() });
+        let work = doing.0.clone();
         let reply = Box::new(move |checked, probable, missing| {
-            let _ = tx.send(Msg::Missing(t, checked, probable, missing));
+            // (stopped: what it has is only a part, the collection stays)
+            let _ = tx.send(if doing.0.stopped() { Msg::Note("Stopped: the collection is as it was".into()) } else { Msg::Missing(t, checked, probable, missing) });
         });
-        let _ = d.send(crate::dupes::Job::Missing { from: from.clone(), to: to.clone(), skip: self.cfg.search_skip.clone(), reply });
+        let _ = d.send(crate::dupes::Job::Missing { from: from.clone(), to: to.clone(), skip: self.cfg.search_skip.clone(), work, reply });
         self.info(format!("Looking for what {} has that {} doesn't… (in the background)", crate::ui::tilde(&from), crate::ui::tilde(&to)));
     }
 
@@ -517,14 +534,17 @@ impl App {
         if self.archive.is_some() {
             return self.fail("Inside an archive: nothing to look through");
         }
-        let Some(d) = &self.dupes else { return self.fail("duplicates = false in the config") };
+        let Some(d) = self.dupes.clone() else { return self.fail("duplicates = false in the config") };
         let folder = self.focused().filter(|e| e.is_dir && !e.is_symlink).map_or_else(|| self.cwd.clone(), |e| e.path.clone());
         let tx = self.tx.clone();
         let at = folder.clone();
+        let name = folder.file_name().unwrap_or(folder.as_os_str()).to_string_lossy().into_owned();
+        let doing = self.begin(crate::work::Work { label: format!("Looking for duplicates in {name}"), ..Default::default() });
+        let work = doing.0.clone();
         let reply = Box::new(move |checked, groups| {
-            let _ = tx.send(Msg::Duplicates(at, checked, groups));
+            let _ = tx.send(if doing.0.stopped() { Msg::Note("Stopped looking for duplicates".into()) } else { Msg::Duplicates(at, checked, groups) });
         });
-        let _ = d.send(crate::dupes::Job::Find { folder: folder.clone(), skip: self.cfg.search_skip.clone(), reply });
+        let _ = d.send(crate::dupes::Job::Find { folder: folder.clone(), skip: self.cfg.search_skip.clone(), work, reply });
         self.info(format!("Looking for duplicates in {}… (in the background)", crate::ui::tilde(&folder)));
     }
 
@@ -1091,10 +1111,7 @@ impl App {
             KeyCode::Char('z') if ctrl => self.undo_last(),
             KeyCode::Char('l') if ctrl => self.start_input(InputKind::GoTo),
             KeyCode::Char('f') if ctrl => self.start_search(),
-            KeyCode::Char('c') if ctrl && self.pending > 0 => {
-                self.worker.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
-                self.info("Cancelling…");
-            }
+            KeyCode::Char('c') if ctrl && self.can_stop() => self.stop_running(),
             KeyCode::Char('c') if ctrl => self.copy_files(),
             KeyCode::Char('v') if ctrl => self.paste_files(),
             KeyCode::Char('g') if ctrl => self.drag(),
@@ -1215,12 +1232,14 @@ impl App {
             self.go_to(&home);
         }
         self.info(format!("Ejecting {}…", d.label));
+        let doing = self.begin(crate::work::Work { label: format!("Ejecting {}", d.label), can_stop: false, ..Default::default() });
         let (tx, pause, let_go) = (self.tx.clone(), self.pause.clone(), self.sizes.let_go());
         std::thread::spawn(move || {
             // (a folder being counted there would keep it in use)
             let _hold = pause.hold_folders(std::iter::once(d.root.as_path()));
             let_go(&d.root);
             let res = crate::drives::eject(&d);
+            drop(doing);
             let _ = tx.send(Msg::Ejected(d.label.clone(), d.root.clone(), res));
         });
     }

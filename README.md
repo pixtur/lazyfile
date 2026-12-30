@@ -192,7 +192,8 @@ end
   large file on the way, the bottom row of dots is that file's own), the item being copied
   (after a few seconds the time left instead, `~20min left`), how fast it goes (`~3.2MB/s`,
   over the last 5 s; from 100 columns on), and `ctrl-c stop` (press it or click it; `Esc`
-  never stops a copy). With several jobs queued it numbers them (`Job 2/4: …`). Quitting while something runs asks first:
+  never stops a copy). A snapshot, the search for duplicates or missing files, ejecting and
+  indexing a drive show there too, when nothing is copied; quitting stops them. With several jobs queued it numbers them (`Job 2/4: …`). Quitting while something runs asks first:
   wait until it's done and then quit, stop it and quit, or keep working. New folders and files, renames, and moves on
   the same drive don't wait for a running copy, unless they touch what it touches (its
   sources, or the names it is making): those wait their turn.

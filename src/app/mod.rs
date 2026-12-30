@@ -90,6 +90,11 @@ pub struct Speed {
 impl Speed {
     const OVER: Duration = Duration::from_secs(5);
 
+    /// The same for work of a command.
+    pub(crate) fn add_work(&mut self, label: &str, done: u64, now: Instant) {
+        self.add(&ops::Progress { label: label.into(), done, bytes: true, ..Default::default() }, now);
+    }
+
     pub(crate) fn add(&mut self, p: &ops::Progress, now: Instant) {
         // (another operation, or the same begun again)
         if self.label != p.label || self.seen.back().is_some_and(|(_, d)| p.done < *d) {
@@ -1067,6 +1072,10 @@ pub struct App {
     /// Requests sent to the worker and not finished yet.
     pub pending: usize,
     pub progress: Option<ops::Progress>,
+    /// Longer work of commands (a snapshot, …) under way, oldest first.
+    pub works: Vec<Arc<crate::work::Work>>,
+    /// The speed of the one the footer shows.
+    pub work_speed: Speed,
     /// When the running batch started (its label and total): for the time left.
     pub progress_clock: Option<((String, u64), Instant)>,
     /// How fast it goes.
@@ -1317,6 +1326,8 @@ impl App {
             undo_path: env.undo.clone(),
             pending: 0,
             progress: None,
+            works: Vec::new(),
+            work_speed: Speed::default(),
             progress_clock: None,
             speed: Default::default(),
             rename_history: Vec::new(),

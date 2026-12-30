@@ -8496,3 +8496,55 @@ fn alt_down_opens_the_jump_list() {
     app.on_key(alt(KeyCode::Char('j')));
     assert!(matches!(app.mode, Mode::History(_)));
 }
+
+/// The footer's row, 180 wide.
+fn footer(app: &mut App) -> String {
+    screen(app).chars().skip(180 * 19).collect()
+}
+
+#[test]
+fn work_of_a_command_shows_in_the_footer_and_stops() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let (_d, mut app) = fixture();
+    let work = |label: &str| crate::work::Work { label: label.into(), ..Default::default() };
+    // no total: how many files so far
+    let first = app.begin(work("Looking for duplicates in photos"));
+    first.0.files.store(1234, Relaxed);
+    let text = footer(&mut app);
+    assert!(text.contains("Looking for duplicates in photos · 1,234 files") || text.contains("Looking for duplicates in photos · 1 234 files") || text.contains("1234 files"), "{text}");
+    assert!(text.contains("ctrl-c stop"), "{text}");
+    // with one: percent; an even pace: the time left
+    drop(first);
+    let began = Instant::now() - Duration::from_secs(30);
+    let snap = app.begin(crate::work::Work { total: 4000.into(), done: 1000.into(), steady: true, started: began, ..work("Snapshot of photos") });
+    let eject = app.begin(crate::work::Work { can_stop: false, ..work("Ejecting STICK") });
+    let text = footer(&mut app);
+    assert!(text.contains("Snapshot of photos") && text.contains(" 25%") && text.contains("~2min left") && text.contains("1 more"), "{text}");
+    // Ctrl+C, or a click, stops the one shown; then it is over
+    let stop = app.hits.stop;
+    assert_eq!(app.clickable(stop.x, stop.y), Some((stop, true)));
+    app.on_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
+    assert!(snap.0.stopped() && !eject.0.stopped());
+    drop(snap);
+    app.tick();
+    let text = footer(&mut app);
+    assert!(text.contains("Ejecting STICK") && !text.contains("ctrl-c"), "can't be stopped: {text}");
+    assert!(!app.can_stop());
+    drop(eject);
+    app.tick();
+    assert!(app.works.is_empty() && !footer(&mut app).contains("Ejecting"));
+}
+
+#[test]
+fn a_snapshot_is_work_and_ends() {
+    let (d, mut app) = fixture();
+    app.write_snapshot();
+    assert_eq!(app.works.len(), 1);
+    let t = Instant::now();
+    while !app.works.is_empty() {
+        assert!(t.elapsed() < Duration::from_secs(5), "over");
+        app.tick();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(std::fs::read_dir(root(&d)).unwrap().flatten().any(|e| e.file_name().to_string_lossy().ends_with(".ncdu.json")));
+}

@@ -7,6 +7,7 @@
 //! so ncdu and gdu read it too. Each file adds `"xxh3"`: a 64-bit XXH3 checksum of its
 //! bytes as 16 hex digits (a fast checksum: it shows that a file changed, it isn't
 //! made to resist forgery). Readers that don't know it pass over it.
+use crate::work::Work;
 use std::io::{BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -23,13 +24,24 @@ pub struct Stats {
 
 /// The checksum of a file's bytes (None: unreadable).
 pub fn checksum(path: &Path) -> Option<u64> {
+    checksum_for(path, &Work::default())
+}
+
+/// The same, counted as part of `work` (None too when that is stopped).
+fn checksum_for(path: &Path, work: &Work) -> Option<u64> {
     let mut f = std::fs::File::open(path).ok()?;
     let mut h = xxhash_rust::xxh3::Xxh3::new();
     let mut buf = vec![0u8; 1 << 20];
     loop {
         match f.read(&mut buf) {
             Ok(0) => return Some(h.digest()),
-            Ok(n) => h.update(&buf[..n]),
+            Ok(n) => {
+                h.update(&buf[..n]);
+                work.add(n as u64);
+                if work.stopped() {
+                    return None;
+                }
+            }
             Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
             Err(_) => return None,
         }
@@ -51,7 +63,7 @@ fn secs(t: Option<SystemTime>) -> Option<u64> {
 /// `progress` hears the files read so far and their bytes. Links are listed, never
 /// followed; `out` itself is left out when it lies inside `root`.
 pub fn write(root: &Path, out: &Path, progress: &mut dyn FnMut(&Stats)) -> std::io::Result<Stats> {
-    write_items(root, &[], out, progress)
+    write_items(root, &[], out, &Work::default(), progress)
 }
 
 /// The folder a snapshot of `items` (a selection, maybe across folders) stands in: one
@@ -73,7 +85,7 @@ pub fn root_of(items: &[PathBuf]) -> Option<PathBuf> {
 
 /// As [`write`], with only `items` inside `root` (and the folders leading to them); none:
 /// all of it. Each item goes in whole, a folder with everything below it.
-pub fn write_items(root: &Path, items: &[PathBuf], out: &Path, progress: &mut dyn FnMut(&Stats)) -> std::io::Result<Stats> {
+pub fn write_items(root: &Path, items: &[PathBuf], out: &Path, work: &Work, progress: &mut dyn FnMut(&Stats)) -> std::io::Result<Stats> {
     let part = PathBuf::from(format!("{}.part", out.display()));
     let mut w = BufWriter::new(std::fs::File::create(&part)?);
     let mut stats = Stats::default();
@@ -83,7 +95,7 @@ pub fn write_items(root: &Path, items: &[PathBuf], out: &Path, progress: &mut dy
         writeln!(w, "[1,2,{{\"progname\":\"lazyfile\",\"progver\":{},\"timestamp\":{now}}},", json(env!("CARGO_PKG_VERSION")))?;
         let root_name = crate::ops::real_path(root).unwrap_or_else(|_| root.to_path_buf());
         let m = std::fs::metadata(root)?;
-        let mut walk = Walk { leave_out: &[out, &part], stats: &mut stats, progress };
+        let mut walk = Walk { work, leave_out: &[out, &part], stats: &mut stats, progress };
         walk.folder(&mut w, root, &root_name.to_string_lossy(), &m, &only)?;
         writeln!(w, "]")?;
         w.flush()
@@ -105,8 +117,13 @@ fn json(s: &str) -> String {
     serde_json::to_string(s).unwrap_or_else(|_| "\"\"".into())
 }
 
+fn stopped() -> std::io::Error {
+    std::io::Error::other("stopped")
+}
+
 /// Walking the folders: what stays out, what was found so far.
 struct Walk<'a> {
+    work: &'a Work,
     leave_out: &'a [&'a Path],
     stats: &'a mut Stats,
     progress: &'a mut dyn FnMut(&Stats),
@@ -136,6 +153,9 @@ impl Walk<'_> {
         write!(w, "}}")?;
         for e in items {
             let path = e.path();
+            if self.work.stopped() {
+                return Err(stopped());
+            }
             if self.leave_out.iter().any(|p| *p == path) {
                 continue;
             }
@@ -169,7 +189,12 @@ impl Walk<'_> {
             }
             stats.files += 1;
             stats.bytes += m.len();
-            match checksum(&path) {
+            self.work.files.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let sum = checksum_for(&path, self.work);
+            if self.work.stopped() {
+                return Err(stopped());
+            }
+            match sum {
                 Some(h) => write!(w, ",\"xxh3\":\"{h:016x}\"}}")?,
                 None => {
                     stats.unreadable += 1;
@@ -257,6 +282,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn counts_what_it_reads_and_stopped_leaves_no_file() {
+        let d = tempfile::tempdir().unwrap();
+        let folder = d.path().join("photos");
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("photo-001.jpg"), vec![1u8; 3000]).unwrap();
+        std::fs::write(folder.join("photo-002.jpg"), vec![2u8; 500]).unwrap();
+        let out = d.path().join("out.ncdu.json");
+        let work = Work::default();
+        work.stop();
+        assert!(write_items(&folder, &[], &out, &work, &mut |_| {}).is_err());
+        assert_eq!(std::fs::read_dir(d.path()).unwrap().count(), 1, "neither it nor a part of it");
+        let work = Work::default();
+        write_items(&folder, &[], &out, &work, &mut |_| {}).unwrap();
+        assert_eq!(work.done.into_inner(), 3500);
+        assert!(out.exists());
+    }
+
+    #[test]
     fn a_selection_in_one_snapshot() {
         let d = tempfile::tempdir().unwrap();
         let drive = d.path().join("archive");
@@ -274,7 +317,7 @@ mod tests {
         assert_eq!(root, drive, "across folders: the deepest one holding them all");
         let out = d.path().join(file_name(&root));
         assert!(out.to_string_lossy().contains("archive-"), "named after that folder");
-        let stats = write_items(&root, &picked, &out, &mut |_| {}).unwrap();
+        let stats = write_items(&root, &picked, &out, &Work::default(), &mut |_| {}).unwrap();
         assert_eq!(stats.files, 4);
         let (entries, about) = read(&out).unwrap();
         assert!(about.root.ends_with("archive"));

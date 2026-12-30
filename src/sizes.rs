@@ -125,6 +125,9 @@ struct State {
     /// Drives whose unfinished index is being filled in: folders it has, unchanged, are
     /// taken from it instead of read again (`:index_drive` counts afresh).
     resuming: HashSet<PathBuf>,
+    /// Bytes counted so far of a folder counted in full (it only goes up: interrupted, it
+    /// starts over, quickly past what it has).
+    counted: Option<(PathBuf, Arc<AtomicU64>)>,
     /// All there is to count is on drives in use by an operation: it waits.
     waiting: bool,
 }
@@ -418,6 +421,7 @@ impl Sizes {
         let mut st = m.lock().unwrap();
         // asked for: counted afresh, nothing taken from the index
         st.resuming.remove(root);
+        st.counted = None;
         st.background_wanted.insert(root.to_path_buf());
         if !st.background.iter().any(|b| b == root) {
             st.background.push(root.to_path_buf());
@@ -462,6 +466,14 @@ impl Sizes {
         let (m, _) = &*self.state;
         let st = m.lock().unwrap();
         st.scanning.is_some() || !st.queue.is_empty() || !st.background.is_empty()
+    }
+
+    /// The drive being counted in full (or next to be), and how many bytes of it so far.
+    pub fn indexing(&self) -> Option<(PathBuf, u64)> {
+        let st = self.state.0.lock().unwrap();
+        let root = st.scanning.as_ref().filter(|s| st.background_wanted.contains(*s)).or(st.background.first())?;
+        let bytes = st.counted.as_ref().filter(|(r, _)| r == root).map_or(0, |(_, n)| n.load(Ordering::Relaxed));
+        Some((root.clone(), bytes))
     }
 
     /// Counting waits for an operation on the drive.
@@ -563,7 +575,16 @@ fn scanner(state: Arc<(Mutex<State>, Condvar)>, generation: Arc<AtomicU64>, scan
             st.scanning_mtime = Some(folder_mtime(&root, &meta));
             (st.indexes.iter().find(|i| root.starts_with(&i.root)).map(|i| i.attached), st.resuming.contains(&root))
         };
-        let mut ctx = Scan { state: &state, generation: &generation, my_gen, pause: &pause, dev: dev_of(&meta), seen: &mut seen, index, resume, gave_way: false.into(), waited: false.into() };
+        let counted = {
+            let mut st = state.0.lock().unwrap();
+            st.background_wanted.contains(&root).then(|| {
+                if st.counted.as_ref().is_none_or(|(r, _)| *r != root) {
+                    st.counted = Some((root.clone(), Arc::default()));
+                }
+                st.counted.as_ref().map(|(_, n)| n.clone()).unwrap_or_default()
+            })
+        };
+        let mut ctx = Scan { counted, so_far: 0, state: &state, generation: &generation, my_gen, pause: &pause, dev: dev_of(&meta), seen: &mut seen, index, resume, gave_way: false.into(), waited: false.into() };
         let mut stats = Stats::default();
         let finished = ctx.dir(&root, &meta, Some(&mut stats), true).is_some();
         let gave_way = ctx.gave_way.get();
@@ -572,6 +593,9 @@ fn scanner(state: Arc<(Mutex<State>, Condvar)>, generation: Arc<AtomicU64>, scan
         if finished {
             st.background.retain(|b| *b != root);
             st.background_wanted.remove(&root);
+            if st.counted.as_ref().is_some_and(|(r, _)| *r == root) {
+                st.counted = None;
+            }
             st.resuming.remove(&root);
             drop(st);
             done();
@@ -586,6 +610,9 @@ fn scanner(state: Arc<(Mutex<State>, Condvar)>, generation: Arc<AtomicU64>, scan
 }
 
 struct Scan<'a> {
+    /// Says how far it is ([`State::counted`]), counting a drive in full.
+    counted: Option<Arc<AtomicU64>>,
+    so_far: u64,
     state: &'a (Mutex<State>, Condvar),
     generation: &'a AtomicU64,
     my_gen: u64,
@@ -640,6 +667,13 @@ impl Scan<'_> {
 
     /// Total of one folder (bytes, files); None when cancelled. With `stats`, its files
     /// are also counted by extension and size; `root` stores them with the folder.
+    fn count(&mut self, bytes: u64) {
+        self.so_far += bytes;
+        if let Some(n) = &self.counted {
+            n.fetch_max(self.so_far, Ordering::Relaxed);
+        }
+    }
+
     fn dir(&mut self, path: &Path, meta: &std::fs::Metadata, mut stats: Option<&mut Stats>, root: bool) -> Option<(u64, u64)> {
         self.wait();
         if self.cancelled() {
@@ -657,7 +691,11 @@ impl Scan<'_> {
                 if let (Some(acc), Some(own)) = (stats.as_deref_mut(), n.stats.as_deref()) {
                     acc.merge(own);
                 }
-                return Some((n.bytes, n.files));
+                let bytes = n.bytes;
+                let r = Some((n.bytes, n.files));
+                drop(st);
+                self.count(bytes);
+                return r;
             }
             // filling in an index: a folder it has (so all below it), unchanged, is taken
             // from it; only the gaps are read
@@ -672,7 +710,11 @@ impl Scan<'_> {
                 {
                     acc.merge(&own);
                 }
-                return Some((n.bytes, n.files));
+                let bytes = n.bytes;
+                let r = Some((n.bytes, n.files));
+                drop(st);
+                self.count(bytes);
+                return r;
             }
         }
         let (mut bytes, mut files) = (0u64, 0u64);
@@ -709,6 +751,7 @@ impl Scan<'_> {
                         continue;
                     }
                     bytes += m.len();
+                    self.count(m.len());
                     files += 1;
                     if let Some(s) = stats.as_deref_mut() {
                         s.add(&e.file_name().to_string_lossy(), m.len(), dir_mtime(&m));
@@ -1035,6 +1078,29 @@ mod tests {
         let s = Sizes::start(true, false, None, Default::default(), || {});
         s.want(vec![root.join("x")]);
         assert_eq!(wait(&s, &root.join("x")), Size::Exact(100));
+    }
+
+    #[test]
+    fn a_drive_counted_in_full_says_how_far_it_is() {
+        let d = tempfile::tempdir().unwrap();
+        let drive = d.path().join("drive");
+        std::fs::create_dir_all(drive.join("a/deep")).unwrap();
+        std::fs::write(drive.join("a/f"), "12345").unwrap();
+        std::fs::write(drive.join("a/deep/g"), "123").unwrap();
+        let pause = Arc::new(Pause::default());
+        let s = Sizes::start(true, false, None, pause.clone(), || {});
+        assert_eq!(s.indexing(), None);
+        // (its drive held: it waits)
+        let hold = pause.hold_folders([d.path()].into_iter());
+        s.count_all(&drive);
+        assert_eq!(s.indexing(), Some((drive.clone(), 0)));
+        drop(hold);
+        assert_eq!(wait(&s, &drive), Size::Exact(8));
+        let t = Instant::now();
+        while s.indexing().is_some() {
+            assert!(t.elapsed() < Duration::from_secs(5), "done");
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     #[test]

@@ -48,6 +48,7 @@ mod session;
 mod taken;
 mod theme;
 mod ui;
+mod work;
 
 
 use anyhow::Result;
@@ -223,6 +224,7 @@ fn main() -> Result<()> {
     restore_terminal();
     app.sizes.save();
     app.save_folders();
+    app.stop_works();
     app.save_dupes();
     app.save_session();
     if let Some(f) = &cli.cwd_file {

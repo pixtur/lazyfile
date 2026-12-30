@@ -65,6 +65,15 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
         spans.push(Span::styled("ctrl-c", fg(LAVENDER).bold()));
         spans.push(Span::styled(" stop ", fg(OVERLAY0)));
         Line::from(spans)
+    } else if let Some((spans, stop)) = work_spans(app, area.width) {
+        stop_at = stop.then(|| spans.iter().map(|s| s.width() as u16).sum::<u16>() + 2);
+        let mut spans = spans;
+        if stop {
+            spans.extend([Span::raw("  "), Span::styled("ctrl-c", fg(LAVENDER).bold()), Span::styled(" stop ", fg(OVERLAY0))]);
+        } else {
+            spans.push(Span::raw(" "));
+        }
+        Line::from(spans)
     } else if !app.undo.is_empty() {
         // how many steps back there are; just after an operation it lights up, fading
         let key = if app.cfg.vim_keys() { "u" } else { "U" };
@@ -75,6 +84,7 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     } else {
         Line::raw("")
     };
+    let undo_shown = app.progress.is_none() && !app.undo.is_empty() && work_now(app).is_none();
     let hints = mode_hints(app);
     let mut hints: Vec<(String, String)> = hints.iter().map(|(k, d)| (k.to_string(), d.to_string())).collect();
     // a prompt: its keys are in its own frame; here only those that didn't fit there
@@ -141,7 +151,7 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     if w > 0 && w < area.width {
         let r = Rect { x: area.x + area.width - w, width: w, ..area };
         // the undo hint (not where its letter would be typed)
-        if app.progress.is_none()
+        if undo_shown
             && matches!(app.mode, Mode::Normal)
             && !app.filtering
             && let Some(k) = hint_key(if app.cfg.vim_keys() { "u" } else { "U" })
@@ -154,6 +164,73 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
         }
         f.render_widget(Paragraph::new(right).style(Style::default().bg(MANTLE)), r);
     }
+}
+
+/// What the footer says of longer work besides the file operations: that of a command, or
+/// a drive being indexed.
+struct Now {
+    label: String,
+    done: u64,
+    total: u64,
+    about: bool,
+    files: u64,
+    /// How long it has run, for the time left (None: its pace says nothing).
+    since: Option<std::time::Duration>,
+    can_stop: bool,
+    /// How many more there are.
+    more: usize,
+}
+
+fn work_now(app: &App) -> Option<Now> {
+    use std::sync::atomic::Ordering::Relaxed;
+    // just after an operation the undo hint, lit, comes first
+    if app.lit(Lit::Undo).is_some() && !app.undo.is_empty() {
+        return None;
+    }
+    if let Some(w) = app.work_shown() {
+        let more = app.works.iter().filter(|w| !w.over()).count() - 1;
+        return Some(Now { label: w.label.clone(), done: w.done.load(Relaxed), total: w.total.load(Relaxed), about: w.about, files: w.files.load(Relaxed), since: w.steady.then(|| w.started.elapsed()), can_stop: w.can_stop, more });
+    }
+    let (label, done, total) = app.indexing()?;
+    Some(Now { label: format!("Indexing {label}"), done, total, about: true, files: 0, since: None, can_stop: false, more: 0 })
+}
+
+/// It as in a copy: the name, the bar and percent (no total known: a spinner and how many
+/// files so far), the speed and the time left. And whether Ctrl+C stops it.
+fn work_spans(app: &mut App, width: u16) -> Option<(Vec<Span<'static>>, bool)> {
+    let w = work_now(app)?;
+    let mut spans = Vec::new();
+    if w.total == 0 {
+        spans.extend([super::list::busy_mark(true, MANTLE), Span::raw(" ")]);
+    }
+    spans.push(Span::styled(format!("{} ", trunc(&w.label, 40)), fg(YELLOW)));
+    if w.total == 0 {
+        if w.files > 0 {
+            spans.push(Span::styled(format!("· {} files", super::grouped(w.files)), fg(SUBTEXT)));
+        }
+    } else {
+        // (never quite there: the last of it, or more than was thought)
+        let share = (w.done as f64 / w.total as f64).min(0.99);
+        spans.extend(progress_bar(share, None, 10, blink(), MANTLE));
+        spans.push(Span::styled(format!(" {:>4}", format!("{}{}%", if w.about { "~" } else { "" }, (share * 100.0) as u64)), fg(YELLOW)));
+    }
+    if let Some(since) = w.since {
+        let now = std::time::Instant::now();
+        app.work_speed.add_work(&w.label, w.done, now);
+        if let Some(v) = app.work_speed.now(w.done, now).filter(|_| width >= 100) {
+            spans.push(Span::styled(format!(" · {:>9}", speed_text(v)), fg(SUBTEXT)));
+        }
+        if w.total > 0 {
+            // (in room of its own: what is left of it stays put)
+            let text = time_left(w.done, w.total, since).unwrap_or_default();
+            let pad = " ".repeat(LEFT_W.saturating_sub(text.width()));
+            spans.push(Span::styled(format!(" {} {text}{pad}", if text.is_empty() { ' ' } else { '·' }), fg(SUBTEXT)));
+        }
+    }
+    if w.more > 0 {
+        spans.push(Span::styled(format!(" · {} more", w.more), fg(OVERLAY0)));
+    }
+    Some((spans, w.can_stop))
 }
 
 /// A question in the footer and its answers: key, label, and whether a click counts (and

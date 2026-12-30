@@ -52,7 +52,7 @@ impl App {
             ),
             Mode::MultiRename(d) => calm(h.rename_fields.iter().filter(|(_, n)| *n >= 10).map(|(r, _)| *r).find(|r| at(r)).or_else(|| row(h.rename_preview, d.scroll, d.items.len()))),
             Mode::Normal => {
-                if self.pending > 0 && at(&h.stop) {
+                if self.can_stop() && at(&h.stop) {
                     return Some((h.stop, true));
                 }
                 calm((h.preview_facets.iter().map(|(r, _)| *r).chain(h.folders.iter().map(|(r, _)| *r)).find(|r| at(r))).or_else(|| row(h.list, h.list_offset, self.view.len())))
@@ -326,9 +326,8 @@ impl App {
         }
         let inside = |r: Rect| x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
         let click = matches!(m.kind, MouseEventKind::Down(MouseButton::Left));
-        if click && self.pending > 0 && inside(self.hits.stop) {
-            self.worker.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
-            self.info("Cancelling…");
+        if click && self.can_stop() && inside(self.hits.stop) {
+            self.stop_running();
             return;
         }
         if click && self.panel.is_some() && inside(self.hits.panel_close) {
