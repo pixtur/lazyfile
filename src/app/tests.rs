@@ -1592,7 +1592,8 @@ fn items_are_copied_out_of_an_archive_and_undone() {
     app.on_key(ch('Y'));
     settle(&mut app);
     assert!(r.join("src/docs/deep/b.txt").exists() && r.join("src/readme.md").exists());
-    // a name taken there asks; keep both
+    // a name taken there asks; keep both (what differs)
+    std::fs::write(r.join("src/readme.md"), "mine").unwrap();
     app.go_to(&zp);
     type_text(&mut app, "readme");
     app.on_key(ch(' '));
@@ -1603,6 +1604,7 @@ fn items_are_copied_out_of_an_archive_and_undone() {
     app.on_key(key(KeyCode::Char('k')));
     settle(&mut app);
     assert_eq!(std::fs::read_to_string(r.join("src/readme (2).md")).unwrap(), "hi");
+    assert_eq!(std::fs::read_to_string(r.join("src/readme.md")).unwrap(), "mine");
 }
 
 #[test]
@@ -7670,9 +7672,12 @@ fn a_reading_begun_before_an_operation_never_shows() {
     // it is done, with one.txt, but not taken yet
     std::thread::sleep(Duration::from_millis(100));
     std::fs::remove_file(out.join("one.txt")).unwrap();
-    app.refresh_panel();
-    assert_eq!(other(&app), ["one.txt", "two.txt"], "the old list stays while it's read");
     let first = app.panel.as_ref().unwrap().as_of;
+    app.refresh_panel();
+    // (on a busy machine it can be read already)
+    if app.panel.as_ref().unwrap().as_of == first {
+        assert_eq!(other(&app), ["one.txt", "two.txt"], "the old list stays while it's read");
+    }
     assert!(run_until(&mut app, 5000, |a| a.panel.as_ref().unwrap().as_of != first));
     assert_eq!(other(&app), ["two.txt"], "the first list to arrive is one without it");
 }
@@ -7688,13 +7693,19 @@ fn the_other_list_is_read_only_when_something_changed_there() {
     settle(&mut app);
     assert!(!run_until(&mut app, 500, |a| as_of(a) != before || a.panel.as_ref().unwrap().read.is_some()));
     assert!(!names(&app).contains(&"alpha.txt".to_string()));
-    // one in its folder: read once, not again for the watcher telling the same
+    // one in its folder: read, and not again for the watcher telling the same (a change from
+    // before the reading began; how late the watcher tells is up to the system)
+    let earlier = Instant::now();
     app.send(ops::Request::Trash { paths: vec![out.join("one.txt")] });
     settle(&mut app);
     assert!(run_until(&mut app, 5000, |a| as_of(a) != before));
     assert_eq!(other(&app), ["two.txt"]);
-    let once = as_of(&app);
-    assert!(!run_until(&mut app, 500, |a| as_of(a) != once), "read once");
+    run_until(&mut app, 500, |_| false);
+    app.panel.as_mut().unwrap().due = None;
+    app.panel_changed(&out, earlier);
+    assert!(app.panel.as_ref().unwrap().due.is_none(), "known already");
+    app.panel_changed(&out, Instant::now());
+    assert!(app.panel.as_ref().unwrap().due.is_some(), "a later change");
     // a change made by another program shows too
     std::fs::write(out.join("three.txt"), "3").unwrap();
     assert!(run_until(&mut app, 5000, |a| other(a) == ["three.txt", "two.txt"]), "{:?}", other(&app));

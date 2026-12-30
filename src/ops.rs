@@ -3348,6 +3348,11 @@ mod tests {
         let b = t.ok(Request::Copy { sources: vec![t.p("x.zip/x")], dest: t.p("there"), conflict: Conflict::Overwrite, names: Names::Refuse, under: None });
         let after = tree(&t.p("there/x"));
         assert_eq!(after.iter().map(|(f, s)| (f.as_str(), s.as_str())).collect::<Vec<_>>(), [("a.txt", "from the zip"), ("only.txt", "theirs"), ("sub/b.txt", "b")]);
+        // again: what came out of it before is known by its date (a zip's is local time)
+        for conflict in [Conflict::Overwrite, Conflict::KeepBoth] {
+            let again = t.ok(Request::Copy { sources: vec![t.p("x.zip/x")], dest: t.p("there"), conflict, names: Names::Refuse, under: None });
+            assert!(again.steps.is_empty(), "{:?}", again.steps);
+        }
         let undone = t.ok(Request::Undo(b));
         assert_eq!(t.read("there/x/a.txt"), "old");
         let again = t.ok(Request::Redo(undone));

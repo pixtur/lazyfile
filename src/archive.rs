@@ -144,7 +144,7 @@ pub fn list(path: &Path, format: Format, max: usize) -> Result<Listing, String> 
                 let Ok(name) = e.name() else { continue };
                 let path = name.trim_end_matches('/').to_string();
                 out.encrypted += usize::from(e.encrypted());
-                let modified = e.last_modified().and_then(zip_time);
+                let modified = e.last_modified().and_then(zip_local_time);
                 out.entries.push(Entry { path, is_dir: e.is_dir(), size: e.size(), modified, hash: None });
             }
         }
@@ -177,23 +177,6 @@ pub fn list(path: &Path, format: Format, max: usize) -> Result<Listing, String> 
         }
     }
     Ok(out)
-}
-
-/// A zip's date (local time, no zone: taken as UTC, close enough for a list).
-fn zip_time(t: zip::DateTime) -> Option<SystemTime> {
-    let (y, m, d) = (t.year() as i64, t.month() as i64, t.day() as i64);
-    if !(1..=12).contains(&m) || d < 1 {
-        return None;
-    }
-    // days since 1970-01-01 (civil calendar)
-    let (y2, m2) = if m <= 2 { (y - 1, m + 9) } else { (y, m - 3) };
-    let era = y2.div_euclid(400);
-    let yoe = y2 - era * 400;
-    let doy = (153 * m2 + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146_097 + doe - 719_468;
-    let secs = days * 86_400 + t.hour() as i64 * 3600 + t.minute() as i64 * 60 + t.second() as i64;
-    (secs >= 0).then(|| SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(secs as u64))
 }
 
 /// Entries kept for browsing an archive (more than the preview lists).

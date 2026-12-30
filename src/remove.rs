@@ -1,7 +1,8 @@
 //! Deleting for good, file by file: it can be stopped anywhere and counts what went.
 //! Links are removed, never followed, also when a folder is swapped for a link meanwhile
 //! (each folder is opened from the one above it, refusing links, as the standard library's
-//! `remove_dir_all` does, which can't be stopped or asked how far it is).
+//! `remove_dir_all` does, which can't be stopped or asked how far it is; on Windows it is held
+//! open while it is emptied).
 use anyhow::{Context, Result};
 use std::path::Path;
 
@@ -62,15 +63,31 @@ fn empty_at(dir: &std::os::fd::OwnedFd, path: &Path, gone: &mut dyn FnMut(&Path)
     Ok(())
 }
 
-/// (Elsewhere: what is directly in it one by one, each by the standard library.)
-#[cfg(not(unix))]
+/// The folder is held open meanwhile without letting others rename or delete it: it can't
+/// be swapped for a link (nor can one above it).
+#[cfg(windows)]
 fn empty(path: &Path, gone: &mut dyn FnMut(&Path) -> Result<()>) -> Result<()> {
-    let items: Vec<std::fs::DirEntry> = std::fs::read_dir(path)?.collect::<std::io::Result<_>>()?;
+    use std::os::windows::fs::OpenOptionsExt;
+    const LIST: u32 = 0x1; // FILE_LIST_DIRECTORY
+    const SHARE_READ_WRITE: u32 = 0x1 | 0x2; // (no FILE_SHARE_DELETE)
+    const FOLDER_ITSELF: u32 = 0x0200_0000 | 0x0020_0000; // BACKUP_SEMANTICS, OPEN_REPARSE_POINT
+    let shown = || path.display().to_string();
+    let held = std::fs::OpenOptions::new().access_mode(LIST).share_mode(SHARE_READ_WRITE).custom_flags(FOLDER_ITSELF).open(path).with_context(shown)?;
+    if !held.metadata().with_context(shown)?.is_dir() {
+        anyhow::bail!("{} is no longer a folder", path.display());
+    }
+    let items: Vec<std::fs::DirEntry> = std::fs::read_dir(path).with_context(shown)?.collect::<std::io::Result<_>>().with_context(shown)?;
     for e in items {
         let full = e.path();
-        let folder = e.file_type()?.is_dir();
-        if folder { std::fs::remove_dir_all(&full) } else { std::fs::remove_file(&full).or_else(|_| std::fs::remove_dir(&full)) }.with_context(|| full.display().to_string())?;
-        gone(&full)?;
+        let shown = || full.display().to_string();
+        // (a link to a folder, or a junction, isn't one: it goes itself)
+        if e.file_type().with_context(shown)?.is_dir() {
+            empty(&full, gone)?;
+            std::fs::remove_dir(&full).with_context(shown)?;
+        } else {
+            std::fs::remove_file(&full).or_else(|err| std::fs::remove_dir(&full).map_err(|_| err)).with_context(shown)?;
+            gone(&full)?;
+        }
     }
     Ok(())
 }

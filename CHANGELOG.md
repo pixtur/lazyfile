@@ -191,6 +191,9 @@ made room for two panels and a jump list.
   copy went to the trash as well (folders, items from an archive, a changed original).
 - Fixed: a long folder name anywhere in the path kept the title from sliding along when
   going into or out of a folder, even out of sight.
+- Fixed: dates inside a zip were shown in the wrong time zone (hours off).
+- Windows: deleting a folder for good counts every file and can be stopped anywhere in it,
+  as on Linux.
 - Windows: the "keep their folders?" question shows its paths with `/`, as everywhere else.
 - `:compare`: while it looks for moved files, the frame says how far it got and the time
   left (`comparing… moved files 40 %  ~12min left`), as during the walk.
