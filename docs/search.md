@@ -35,8 +35,11 @@ Patterns and plain words mix: `*.obj tree`.
 ## Hiding
 
 Words after `|` hide what they match: `*.obj | build/ bin/` lists `.obj` files, but
-none inside `build` or `bin`. A plain word there is a name: `| bin` hides anything
-named `bin`.
+none inside `build` or `bin`. A plain word hides whatever has it anywhere in its path, just
+as a plain word before the `|` finds it: `cat*.jpg | docu` leaves out everything in
+`Documents/`. To hide only what has exactly that name, write a folder with `/` (`| bin/`) or
+use a wildcard (`| *.tmp`). Entries of `search_hide` in the config are names: `bin` is only
+what is named `bin`.
 
 The bottom border counts what's hidden (`· 1234 hidden ▴`). Click it for a list with
 one row per word; click a row to show those hits again.

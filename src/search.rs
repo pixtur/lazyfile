@@ -977,7 +977,7 @@ impl Search {
         // the config's first (not in regex mode either: its hits stay as typed)
         let mut entries: Vec<(String, String, bool)> = if self.regex { Vec::new() } else { self.standing.iter().map(|(w, p)| (w.clone(), p.clone(), true)).collect() };
         entries.extend(hide.iter().map(|w| (w.to_string(), w.to_string(), false)));
-        let hide: Vec<regex::Regex> = entries.iter().map(|e| regex::RegexBuilder::new(&exclude_regex(&e.1)).case_insensitive(true).build().expect("escaped")).collect();
+        let hide: Vec<regex::Regex> = entries.iter().map(|(_, p, standing)| regex::RegexBuilder::new(&if *standing { exclude_regex(p) } else { typed_exclude_regex(p) }).case_insensitive(true).build().expect("escaped")).collect();
         let counts = vec![0; hide.len()];
         self.matching = Some(Matching { key, scorer, hide, entries, counts, hits: Vec::new(), next: 0, same_query });
         self.work();
@@ -1611,7 +1611,13 @@ pub fn standing_pattern(w: &str, root: &Path, home: Option<&Path>) -> Option<Str
     Some(format!("/{}{}", slashed(rel), if folder { "/" } else { "" }))
 }
 
-/// What a word after `|` hides, as a regex on [`subject`]: a gitignore pattern (here a
+/// What a word typed after `|` hides, as a regex on [`subject`]: a plain word whatever has
+/// it anywhere in its path, as before the `|`; with a wildcard or a `/` see [`exclude_regex`].
+pub fn typed_exclude_regex(w: &str) -> String {
+    if w.contains(['*', '?', '/']) { exclude_regex(w) } else { regex::escape(w) }
+}
+
+/// What an entry of `search_hide` hides (and a pattern after `|`): a gitignore pattern (a
 /// plain word is one too: `build` is anything named build) matching the path or a folder
 /// it is in, so a hidden folder takes everything below it.
 pub fn exclude_regex(w: &str) -> String {
@@ -1948,6 +1954,11 @@ mod tests {
         // anchored, and wildcards
         assert!(hides("/out/", "out/x", false) && !hides("/out/", "src/out/x", false));
         assert!(hides("*.tmp", "a/b/c.TMP", false));
+        // typed after the bar a plain word is anywhere in the path, as before the bar
+        let hides = |w: &str, p: &str, d: bool| regex::RegexBuilder::new(&super::typed_exclude_regex(w)).case_insensitive(true).build().unwrap().is_match(&super::subject(p, d));
+        assert!(hides("docu", "Documents/images/cat.jpg", false) && hides("docu", "a/my-docu.txt", false) && !hides("docu", "a/doc.txt", false));
+        assert!(hides(".bak", "a/x.bak.txt", false) && !hides(".bak", "a/xbak", false), "no wildcard");
+        assert!(hides("bin/", "a/bin/x", false) && !hides("bin/", "a/cabin/x", false), "with a / still a name");
     }
 
     #[test]
