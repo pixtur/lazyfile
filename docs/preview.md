@@ -134,7 +134,8 @@ own editor instead; `editor = "external"` makes `→` do that too.
 | mouse | click, drag to select, double-click a word, wheel |
 
 A bar beside the line numbers marks changed (peach), added (green) and removed (red)
-lines.
+lines: bright until they are saved, muted for what you saved since you opened the file.
+`↓` on the last line goes to its end, to go on writing there.
 
 Saving is safe: it refuses if the file changed on disk since, keeps line endings and a
 BOM as they were, writes a new file and renames it over, and keeps the old content so

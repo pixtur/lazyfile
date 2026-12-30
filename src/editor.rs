@@ -43,7 +43,7 @@ struct Snap {
 /// Undo steps kept.
 const UNDO_STEPS: usize = 300;
 
-/// How a line differs from the file as loaded.
+/// How a line differs from an earlier version of the file.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Mark {
     Same,
@@ -51,11 +51,22 @@ pub enum Mark {
     Added,
 }
 
+/// What changed in the file; the flag says whether it is saved already.
+pub struct Marks {
+    pub lines: Vec<(Mark, bool)>,
+    /// Where lines were removed: before this line (or after the last).
+    pub removed: Vec<(usize, bool)>,
+}
+
 pub struct Editor {
     pub path: PathBuf,
     pub lines: Vec<String>,
     /// The file as loaded (or last saved).
     original: Vec<String>,
+    /// The file as it was when it was opened: what was saved since stays marked.
+    opened: Vec<String>,
+    /// From the last drawing; None after an edit or a save.
+    marks: Option<Marks>,
     /// Cursor: line, and position in it in characters.
     pub row: usize,
     pub col: usize,
@@ -153,6 +164,8 @@ impl Editor {
         Editor {
             path: path.to_path_buf(),
             original: lines.clone(),
+            opened: lines.clone(),
+            marks: None,
             lines,
             row: 0,
             col: 0,
@@ -206,6 +219,7 @@ impl Editor {
     /// Saved: this is now the file.
     pub fn saved(&mut self, stamp: Stamp) {
         self.original = self.lines.clone();
+        self.marks = None;
         self.stamp = stamp;
         self.saving = false;
     }
@@ -753,6 +767,7 @@ impl Editor {
     }
 
     fn changed(&mut self, from_row: usize) {
+        self.marks = None;
         self.hl.states.truncate(from_row + 1);
         self.hl.done.truncate(from_row);
     }
@@ -804,11 +819,16 @@ impl Editor {
         }
     }
 
+    /// Up/down. Down on the last line goes to its end: to go on writing there.
     fn vertical(&mut self, d: isize) {
         if self.wrap {
             return self.vertical_wrapped(d);
         }
         let want = *self.want.get_or_insert_with(|| display_col(&self.lines[self.row], self.col));
+        if d > 0 && self.row + 1 == self.lines.len() {
+            self.col = self.len(self.row);
+            return;
+        }
         self.row = self.row.saturating_add_signed(d).min(self.lines.len() - 1);
         self.col = col_at(&self.lines[self.row], want);
     }
@@ -820,6 +840,10 @@ impl Editor {
         let x0 = display_col(&self.lines[self.row], starts[sub]);
         let want = *self.want.get_or_insert_with(|| display_col(&self.lines[self.row], self.col) - x0);
         let (mut row, mut starts) = (self.row, starts);
+        if d > 0 && row + 1 == self.lines.len() && sub + 1 == starts.len() {
+            self.col = self.len(row);
+            return;
+        }
         for _ in 0..d.unsigned_abs() {
             if d < 0 {
                 if sub > 0 {
@@ -951,21 +975,18 @@ impl Editor {
         self.hl.done[from.min(to)..to].to_vec()
     }
 
-    /// How each line differs from the file as loaded, and where lines were removed (the
-    /// line they were before). Lines the same at the start and at the end are the same;
-    /// in between, as many as there were are changed, the rest added.
-    pub fn marks(&self) -> (Vec<Mark>, Option<usize>) {
-        let (a, b) = (&self.original, &self.lines);
-        let pre = a.iter().zip(b).take_while(|(x, y)| x == y).count();
-        let max_suf = a.len().min(b.len()) - pre;
-        let suf = a.iter().rev().zip(b.iter().rev()).take(max_suf).take_while(|(x, y)| x == y).count();
-        let (old_mid, new_mid) = (a.len() - pre - suf, b.len() - pre - suf);
-        let mut marks = vec![Mark::Same; b.len()];
-        for (j, m) in marks[pre..pre + new_mid].iter_mut().enumerate() {
-            *m = if j < old_mid { Mark::Changed } else { Mark::Added };
+    /// What changed, line by line: since the last save, and before it since the file was
+    /// opened. Worked out again only after an edit.
+    pub fn marks(&mut self) -> &Marks {
+        if self.marks.is_none() {
+            let (new, gone) = marks_between(&self.original, &self.lines);
+            let (old, old_gone) = marks_between(&self.opened, &self.lines);
+            let lines = new.into_iter().zip(old).map(|(n, o)| if n == Mark::Same { (o, true) } else { (n, false) }).collect();
+            let mut removed: Vec<(usize, bool)> = gone.iter().map(|&at| (at, false)).collect();
+            removed.extend(old_gone.into_iter().filter(|at| !gone.contains(at)).map(|at| (at, true)));
+            self.marks = Some(Marks { lines, removed });
         }
-        let removed = (old_mid > new_mid).then_some(pre + new_mid);
-        (marks, removed)
+        self.marks.as_ref().expect("just made")
     }
 
     /// What to draw: up to `height` rows from the top line (wrapped, or cut at the
@@ -1183,6 +1204,100 @@ fn detect_indent(lines: &[String]) -> String {
     " ".repeat(n)
 }
 
+/// How the lines of `b` differ from `a`, and where lines of `a` are gone. In each changed
+/// place, as many lines as there were are changed, the rest added (or removed).
+fn marks_between(a: &[String], b: &[String]) -> (Vec<Mark>, Vec<usize>) {
+    let mut marks = vec![Mark::Same; b.len()];
+    let mut removed = Vec::new();
+    for (old, new) in changes(a, b) {
+        for (j, m) in marks[new.clone()].iter_mut().enumerate() {
+            *m = if j < old.len() { Mark::Changed } else { Mark::Added };
+        }
+        if old.len() > new.len() {
+            removed.push(new.end);
+        }
+    }
+    (marks, removed)
+}
+
+/// Above this many lines removed and added, what's between the first and the last change
+/// counts as one (this runs after every key).
+const EDITS_MAX: usize = 400;
+
+/// The places where `a` and `b` differ: the lines there in each (Myers' shortest edit).
+fn changes(a: &[String], b: &[String]) -> Vec<(std::ops::Range<usize>, std::ops::Range<usize>)> {
+    let pre = a.iter().zip(b).take_while(|(x, y)| x == y).count();
+    let suf = a[pre..].iter().rev().zip(b[pre..].iter().rev()).take_while(|(x, y)| x == y).count();
+    let (am, bm) = (&a[pre..a.len() - suf], &b[pre..b.len() - suf]);
+    let (n, m) = (am.len(), bm.len());
+    if n == 0 && m == 0 {
+        return Vec::new();
+    }
+    let whole = vec![(pre..pre + n, pre..pre + m)];
+    if n == 0 || m == 0 {
+        return whole;
+    }
+    // how far into `a` each diagonal (k = x - y) got with `d` edits; every round is kept
+    let max = (n + m).min(EDITS_MAX);
+    let at = |k: isize| (k + max as isize + 1) as usize;
+    let mut far = vec![0usize; 2 * max + 3];
+    let mut rounds: Vec<Vec<usize>> = Vec::new();
+    let down = |far: &[usize], k: isize, d: isize| k == -d || (k != d && far[at(k - 1)] < far[at(k + 1)]);
+    let mut found = false;
+    'search: for d in 0..=max as isize {
+        // (only the diagonals this round looks at)
+        rounds.push(far[at(-d - 1)..=at(d + 1)].to_vec());
+        for k in (-d..=d).step_by(2) {
+            let mut x = if down(&far, k, d) { far[at(k + 1)] } else { far[at(k - 1)] + 1 };
+            // (off the edge: such a way leads nowhere)
+            let y = x as isize - k;
+            if x > n || y < 0 || y as usize > m {
+                far[at(k)] = x;
+                continue;
+            }
+            let mut y = y as usize;
+            while x < n && y < m && am[x] == bm[y] {
+                x += 1;
+                y += 1;
+            }
+            far[at(k)] = x;
+            if x == n && y == m {
+                found = true;
+                break 'search;
+            }
+        }
+    }
+    if !found {
+        return whole;
+    }
+    // back from the end: the lines on a diagonal are the same, the steps between are edits
+    let mut same = Vec::new();
+    let (mut x, mut y) = (n as isize, m as isize);
+    for (d, far) in rounds.iter().enumerate().rev() {
+        let (d, k) = (d as isize, x - y);
+        let get = |k: isize| far[(k + d + 1) as usize] as isize;
+        let from = if k == -d || (k != d && get(k - 1) < get(k + 1)) { k + 1 } else { k - 1 };
+        let (px, py) = if d == 0 { (0, 0) } else { (get(from), get(from) - from) };
+        while x > px && y > py {
+            x -= 1;
+            y -= 1;
+            same.push((x as usize, y as usize));
+        }
+        (x, y) = (px, py);
+    }
+    same.reverse();
+    same.push((n, m));
+    let mut out = Vec::new();
+    let (mut i, mut j) = (0, 0);
+    for (x, y) in same {
+        if x > i || y > j {
+            out.push((pre + i..pre + x, pre + j..pre + y));
+        }
+        (i, j) = (x + 1, y + 1);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1239,19 +1354,109 @@ mod tests {
         assert_eq!(e.col, 6, "back to where it was");
     }
 
+    /// The marks in short: `=` same, `c` changed, `a` added; a capital: saved already.
+    /// Removed lines: before which line.
+    fn shown(e: &mut Editor) -> (String, Vec<(usize, bool)>) {
+        let m = e.marks();
+        let c = |(m, saved): &(Mark, bool)| match (m, saved) {
+            (Mark::Same, _) => '=',
+            (Mark::Changed, false) => 'c',
+            (Mark::Changed, true) => 'C',
+            (Mark::Added, false) => 'a',
+            (Mark::Added, true) => 'A',
+        };
+        (m.lines.iter().map(c).collect(), m.removed.clone())
+    }
+
     #[test]
     fn marks_changed_added_removed() {
         let mut e = ed("a\nb\nc\nd\n");
         e.lines[1] = "B".into();
         e.lines.insert(2, "new".into());
-        let (m, removed) = e.marks();
-        assert_eq!(m, [Mark::Same, Mark::Changed, Mark::Added, Mark::Same, Mark::Same]);
-        assert_eq!(removed, None);
+        assert_eq!(shown(&mut e), ("=ca==".into(), vec![]));
         let mut e = ed("a\nb\nc\n");
         e.lines.remove(1);
-        let (m, removed) = e.marks();
-        assert_eq!(m, [Mark::Same, Mark::Same]);
-        assert_eq!(removed, Some(1), "removed before line 2");
+        assert_eq!(shown(&mut e), ("==".into(), vec![(1, false)]), "removed before line 2");
+        // two places: what's between them is the same
+        let mut e = ed("a\nb\nc\nd\ne\nf\ng\n");
+        e.lines[1] = "B".into();
+        e.lines.remove(3);
+        e.lines.push("h".into());
+        assert_eq!(shown(&mut e), ("=c====a".into(), vec![(3, false)]));
+    }
+
+    #[test]
+    fn what_was_saved_stays_marked_apart() {
+        let mut e = ed("a\nb\nc\nd\n");
+        typ(&mut e, "x");
+        assert_eq!(shown(&mut e).0, "c===");
+        e.saved(e.stamp);
+        assert_eq!(shown(&mut e).0, "C===", "saved: changed since it was opened");
+        // another change, not saved yet
+        e.go_to_line(2);
+        typ(&mut e, "y");
+        assert_eq!(shown(&mut e).0, "C=c=");
+        // the saved one taken back: differs from the file again
+        for _ in 0..2 {
+            e.on_key(ctrl('z'), 10);
+        }
+        assert_eq!(e.lines[0], "a");
+        assert_eq!(shown(&mut e).0, "c===");
+        e.saved(e.stamp);
+        assert_eq!(shown(&mut e).0, "====", "as it was opened");
+        // lines removed and saved
+        e.lines.remove(1);
+        e.saved(e.stamp);
+        assert_eq!(shown(&mut e), ("===".into(), vec![(1, true)]));
+    }
+
+    #[test]
+    fn changes_lead_from_one_text_to_the_other() {
+        // all sorts of small texts of few different lines
+        let mut seed = 7u32;
+        let mut next = |n: u32| {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            (seed >> 16) % n
+        };
+        for _ in 0..3000 {
+            let mut text = || (0..next(9)).map(|_| next(4).to_string()).collect::<Vec<_>>();
+            let (a, b) = (text(), text());
+            let mut out = Vec::new();
+            let mut i = 0;
+            for (old, new) in changes(&a, &b) {
+                assert!(old.start >= i && !(old.is_empty() && new.is_empty()));
+                out.extend_from_slice(&a[i..old.start]);
+                assert_eq!(out.len(), new.start, "{a:?} {b:?}");
+                out.extend_from_slice(&b[new]);
+                i = old.end;
+            }
+            out.extend_from_slice(&a[i..]);
+            assert_eq!(out, b, "from {a:?}");
+        }
+        // too much changed: one place, quickly
+        let many = |c: &str| (0..5000).map(|i| format!("{c}{i}")).collect::<Vec<_>>();
+        assert_eq!(changes(&many("a"), &many("b")), [(0..5000, 0..5000)]);
+    }
+
+    #[test]
+    fn down_on_the_last_line_goes_to_its_end() {
+        for wrap in [true, false] {
+            for text in ["abc\nlast line", "abc\nlast line\n"] {
+                let mut e = ed(text);
+                e.wrap = wrap;
+                e.on_key(key(KeyCode::Right), 10);
+                e.on_key(key(KeyCode::Down), 10);
+                assert_eq!((e.row, e.col), (1, 1));
+                e.on_key(key(KeyCode::Down), 10);
+                assert_eq!((e.row, e.col), (1, 9), "wrap {wrap}");
+                e.on_key(key(KeyCode::Up), 10);
+                assert_eq!((e.row, e.col), (0, 1), "the column kept");
+                e.on_key(key(KeyCode::Down), 10);
+                e.on_key(key(KeyCode::Down), 10);
+                e.on_key(key(KeyCode::Enter), 10);
+                assert_eq!(e.lines, ["abc", "last line", ""]);
+            }
+        }
     }
 
     #[test]
@@ -1460,5 +1665,18 @@ mod tests {
         assert_eq!(detect_indent(&["a".into()]), "    ");
         assert_eq!(display_col("\tab", 2), 5);
         assert_eq!(col_at("\tab", 4), 1);
+    }
+
+    #[test]
+    fn markdown_lists_arent_red() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("list.md");
+        std::fs::write(&p, "- item **b**\n1. one\n").unwrap();
+        let mut e = Editor::open(&p, 1000).unwrap();
+        for l in e.highlighted(0, 2) {
+            let red = ratatui::style::Color::Rgb(0xf2, 0x77, 0x7a);
+            assert!(l.spans.iter().all(|s| s.style.fg != Some(red)), "{l:?}");
+            assert_eq!(l.spans[0].style.fg, Some(ratatui::style::Color::Rgb(0x66, 0xcc, 0xcc)), "{l:?}");
+        }
     }
 }

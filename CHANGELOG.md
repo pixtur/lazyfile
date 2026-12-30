@@ -191,6 +191,11 @@ made room for two panels and a jump list.
   copy went to the trash as well (folders, items from an archive, a changed original).
 - Fixed: a long folder name anywhere in the path kept the title from sliding along when
   going into or out of a folder, even out of sight.
+- Quick edit: changes you saved stay marked beside the line numbers, muted, until you leave
+  the editor; unsaved ones are bright. Lines between two changes no longer count as changed.
+  `↓` on the last line goes to its end, to go on writing there.
+- Markdown source: list items are plain text with a teal bullet. They were all red, like
+  removed lines.
 - Fixed: dates inside a zip were shown in the wrong time zone (hours off).
 - Windows: deleting a folder for good counts every file and can be stopped anywhere in it,
   as on Linux.

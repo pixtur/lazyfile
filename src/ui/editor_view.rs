@@ -2,7 +2,8 @@
 use super::*;
 
 /// Quick edit: the file's lines with numbers, highlighted, changed lines marked on the
-/// left (peach changed, green added, a red mark where lines were removed).
+/// left (peach changed, green added, a red mark where lines were removed; muted once they
+/// are saved).
 pub(super) fn draw_editor(f: &mut Frame, area: Rect, app: &mut App) {
     let wrap_style = lit_style(app, Lit::Wrap, OVERLAY0);
     let Mode::Edit(ed) = &mut app.mode else { return };
@@ -32,19 +33,20 @@ pub(super) fn draw_editor(f: &mut Frame, area: Rect, app: &mut App) {
     ed.origin = (text_area.x + gutter as u16, text_area.y);
     let (rows, (cx, cy)) = ed.view(text_area.height as usize, text_w);
     let row = ed.row;
-    let (marks, removed) = ed.marks();
     let last = ed.lines.len().saturating_sub(1);
+    let marks = ed.marks();
+    let shade = |c: Color, saved: bool| if saved { blend(c, BASE, 0.4) } else { c };
     let cur_bg = blend(SURFACE0, BASE, 0.6);
     let out: Vec<Line> = rows
         .into_iter()
         .map(|r| {
             let n = r.line;
-            let (bar, color) = match marks.get(n) {
-                Some(crate::editor::Mark::Changed) => ("▎", PEACH),
-                Some(crate::editor::Mark::Added) => ("▎", GREEN),
-                // removed lines were just before this one (or after the last)
-                _ if r.first && (removed == Some(n) || (removed == Some(n + 1) && n == last)) => ("▔", RED),
-                _ => (" ", BASE),
+            // removed lines were just before this one (or after the last)
+            let gone = || marks.removed.iter().find(|(at, _)| r.first && (*at == n || (*at == n + 1 && n == last)));
+            let (bar, color) = match marks.lines.get(n) {
+                Some((crate::editor::Mark::Changed, saved)) => ("▎", shade(PEACH, *saved)),
+                Some((crate::editor::Mark::Added, saved)) => ("▎", shade(GREEN, *saved)),
+                _ => gone().map_or((" ", BASE), |(_, saved)| ("▔", shade(RED, *saved))),
             };
             // the number on a line's first row only; wrapped rows get a faint mark
             let num = if r.first { format!("{:>digits$} ", n + 1) } else { format!("{:>digits$} ", "·") };

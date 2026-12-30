@@ -532,7 +532,16 @@ pub fn theme_set() -> &'static syntect::highlighting::Theme {
     static T: OnceLock<syntect::highlighting::Theme> = OnceLock::new();
     T.get_or_init(|| {
         let ts = syntect::highlighting::ThemeSet::load_defaults();
-        ts.themes.get("base16-eighties.dark").or_else(|| ts.themes.values().next()).cloned().expect("a syntect theme")
+        let mut t = ts.themes.get("base16-eighties.dark").or_else(|| ts.themes.values().next()).cloned().expect("a syntect theme");
+        // Markdown's list items are all red there, like removed lines: plain text instead,
+        // only the bullet or number colored
+        for (scope, (r, g, b)) in [("markup.list", (0xd3, 0xd0, 0xc8)), ("markup.list.unnumbered.bullet, markup.list.numbered.bullet", (0x66, 0xcc, 0xcc))] {
+            let scope: syntect::highlighting::ScopeSelectors = scope.parse().expect("a scope");
+            t.scopes.retain(|i| i.scope != scope);
+            let foreground = Some(syntect::highlighting::Color { r, g, b, a: 0xff });
+            t.scopes.push(syntect::highlighting::ThemeItem { scope, style: syntect::highlighting::StyleModifier { foreground, ..Default::default() } });
+        }
+        t
     })
 }
 
