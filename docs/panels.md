@@ -87,7 +87,7 @@ rate so far, and choosing and syncing wait until it's done.
 
 | Key | |
 |---|---|
-| `↑` `↓`, wheel | move through the pairs |
+| `↑` `↓` | move through the pairs (the wheel only scrolls them) |
 | `→` | read the differences (`↑↓` the next pair, `Shift+↑↓` scroll, `s` side by side, `Space` `<` `>` choose as in the list, `←` back) |
 | `f` | list: changed and new, all, only changed, moved (kept; an empty list says what the others hold: `No changed files. f switches the view: 2 new · 15 moved`) |
 | `b` | by content, or by size and date |

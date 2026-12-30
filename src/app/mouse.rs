@@ -131,7 +131,7 @@ impl App {
             self.mouse = Some((x, y));
             return;
         }
-        // compare: the wheel moves through the pairs, or over the differences scrolls them;
+        // compare: the wheel scrolls the pairs, or over the differences scrolls them;
         // a click focuses a pair
         if matches!(self.mode, Mode::Compare(_)) {
             // a file on one side only, previewed: the wheel scrolls it
@@ -150,8 +150,11 @@ impl App {
             match m.kind {
                 MouseEventKind::ScrollDown if inside(facts) => c.diff_scroll += 3,
                 MouseEventKind::ScrollUp if inside(facts) => c.diff_scroll = c.diff_scroll.saturating_sub(3),
-                MouseEventKind::ScrollDown if inside(list) => c.cursor = (c.cursor + 3).min(n.saturating_sub(1)),
-                MouseEventKind::ScrollUp if inside(list) => c.cursor = c.cursor.saturating_sub(3),
+                // (the cursor stays where it is, as in the other lists)
+                MouseEventKind::ScrollDown | MouseEventKind::ScrollUp if inside(list) => {
+                    c.follow = false;
+                    c.offset = if m.kind == MouseEventKind::ScrollDown { (c.offset + 3).min(n.saturating_sub(list.height as usize)) } else { c.offset.saturating_sub(3) };
+                }
                 MouseEventKind::Down(MouseButton::Left) if inside(list) => {
                     let row = c.offset + (y - list.y) as usize;
                     if row < n {
@@ -503,9 +506,9 @@ impl App {
             }
             crate::app::Scrolls::Compare => {
                 if let Mode::Compare(c) = &mut self.mode {
-                    c.cursor = (k * b.total.saturating_sub(1) as f32).round() as usize;
+                    c.follow = false;
+                    c.offset = offset;
                 }
-                self.ask_diff();
             }
             crate::app::Scrolls::Differences => {
                 if let Mode::Compare(c) = &mut self.mode {

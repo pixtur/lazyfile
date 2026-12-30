@@ -89,6 +89,9 @@ impl App {
         if let Mode::Search(s) = &mut self.mode {
             s.follow = true;
         }
+        if let Mode::Compare(c) = &mut self.mode {
+            c.follow = true;
+        }
         // Ctrl+C stops what the footer says it does, wherever you are (not where it copies
         // text, stops a command, or answers a question)
         if k.code == KeyCode::Char('c') && k.modifiers == KeyModifiers::CONTROL && self.can_stop() && self.ctrl_c_stops() {

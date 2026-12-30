@@ -760,13 +760,16 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
         f.render_widget(Paragraph::new(Line::styled(format!(" {}", progress_text(&app.sizes, c)), fg(OVERLAY0))), list);
         return;
     };
-    // scrolled so the cursor shows
+    // scrolled so the cursor shows (unless the mouse scrolled away)
     let h = list.height as usize;
-    if c.cursor < c.offset {
-        c.offset = c.cursor;
-    } else if c.cursor >= c.offset + h {
-        c.offset = c.cursor + 1 - h;
+    if c.follow {
+        if c.cursor < c.offset {
+            c.offset = c.cursor;
+        } else if c.cursor >= c.offset + h {
+            c.offset = c.cursor + 1 - h;
+        }
     }
+    c.offset = c.offset.min(c.view.len().saturating_sub(h));
     // on the border beside the rows only, so the rounded corners stay
     scrollbar(f, &mut app.hits.scrollbars, Rect { y: list.y, height: list.height, ..list_area }, crate::app::Scrolls::Compare, [c.view.len(), h, c.offset], border);
     // two equal halves (name, size, date) and the state between them; the dates go
@@ -916,7 +919,7 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
             } else {
                 // between: down the middle; at the list's edge, where it goes on
                 let last = c.offset + h - 1;
-                cells[1] = if row == last && vj > last { '↓' } else if row == c.offset && vj < c.offset { '↑' } else { '│' };
+                cells[1] = if row == last && vj.max(c.cursor) > last { '↓' } else if row == c.offset && vj.min(c.cursor) < c.offset { '↑' } else { '│' };
             }
             if row == vj {
                 for s in if cur_left { &mut rspans } else { &mut lspans } {

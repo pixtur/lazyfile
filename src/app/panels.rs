@@ -231,6 +231,7 @@ impl App {
             view: Vec::new(),
             cursor: 0,
             offset: 0,
+            follow: true,
             generation: 0,
             seen: Arc::default(),
             stop: Arc::default(),

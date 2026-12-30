@@ -325,6 +325,8 @@ pub struct CompareView {
     pub view: Vec<usize>,
     pub cursor: usize,
     pub offset: usize,
+    /// The cursor stays in view (until the mouse scrolls the list; a key brings it back).
+    pub follow: bool,
     /// Which run the arriving outcome belongs to.
     pub generation: u64,
     /// How far the run got (items, bytes), and a way to stop it.
@@ -819,7 +821,7 @@ pub enum Scrolls {
     Search,
     /// The search's filters.
     Filters,
-    /// (moves its cursor: the pairs follow it)
+    /// The pairs of `:compare`.
     Compare,
     /// Two files' differences.
     Differences,

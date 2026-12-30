@@ -205,7 +205,7 @@ fn a_click_runs_a_command_from_the_list() {
 }
 
 #[test]
-fn the_wheel_moves_through_the_compare_view() {
+fn a_click_focuses_a_row_of_the_compare_view_the_wheel_does_not() {
     let (d, mut app) = fixture();
     let r = root(&d);
     let (a, b) = (r.join("a"), r.join("b"));
@@ -227,10 +227,9 @@ fn the_wheel_moves_through_the_compare_view() {
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
     let l = app.hits.list;
     let wheel = |kind| MouseEvent { kind, column: l.x + 3, row: l.y + 2, modifiers: KeyModifiers::NONE };
+    // (all rows in view: nothing to scroll)
     app.on_mouse(wheel(MouseEventKind::ScrollDown));
-    assert!(matches!(&app.mode, Mode::Compare(c) if c.cursor == 3));
-    app.on_mouse(wheel(MouseEventKind::ScrollUp));
-    assert!(matches!(&app.mode, Mode::Compare(c) if c.cursor == 0));
+    assert!(matches!(&app.mode, Mode::Compare(c) if c.cursor == 0 && c.offset == 0));
     // a click focuses that row
     app.on_mouse(wheel(MouseEventKind::Down(MouseButton::Left)));
     assert!(matches!(&app.mode, Mode::Compare(c) if c.cursor == 2));
@@ -9822,4 +9821,63 @@ fn the_line_under_the_mouse_lights_its_place_on_the_strip() {
             assert_eq!(lit, want.into_iter().collect::<Vec<u16>>(), "row {y}, beside {beside}");
         }
     }
+}
+
+#[test]
+fn the_wheel_scrolls_the_compare_list_and_leaves_its_cursor() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let (a, b) = (r.join("a"), r.join("b"));
+    std::fs::create_dir(&a).unwrap();
+    std::fs::create_dir(&b).unwrap();
+    for i in 100..200 {
+        std::fs::write(a.join(format!("f{i}.txt")), "x").unwrap();
+    }
+    app.go_to(&a);
+    settle(&mut app);
+    app.open_panel(&b);
+    app.active_left = true;
+    app.start_compare();
+    app.on_key(ch('f'));
+    let t = Instant::now();
+    while !matches!(&app.mode, Mode::Compare(c) if c.outcome.is_some() && c.view.len() == 100) {
+        assert!(t.elapsed() < Duration::from_secs(5));
+        if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+            app.on_msg(m);
+        } else if matches!(&app.mode, Mode::Compare(c) if c.outcome.is_some()) {
+            app.on_key(ch('f'));
+        }
+    }
+    let draw = |app: &mut App| {
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
+        term.draw(|f| crate::ui::draw(f, app)).unwrap();
+        let Mode::Compare(c) = &app.mode else { panic!() };
+        (c.cursor, c.offset)
+    };
+    assert_eq!(draw(&mut app), (0, 0));
+    let list = app.hits.list;
+    let mouse = |kind, x, y| MouseEvent { kind, column: x, row: y, modifiers: KeyModifiers::NONE };
+    for _ in 0..2 {
+        app.on_mouse(mouse(MouseEventKind::ScrollDown, list.x + 3, list.y + 3));
+    }
+    assert_eq!(draw(&mut app), (0, 6), "only scrolled");
+    // the bar, too: to the end
+    let bar = *app.hits.scrollbars.iter().find(|b| b.scrolls == crate::app::Scrolls::Compare).expect("the list's bar");
+    app.on_mouse(mouse(MouseEventKind::Down(MouseButton::Left), bar.at.x, bar.at.bottom() - 1));
+    app.on_mouse(mouse(MouseEventKind::Up(MouseButton::Left), bar.at.x, bar.at.bottom() - 1));
+    let most = 100 - list.height as usize;
+    assert_eq!(draw(&mut app), (0, most));
+    app.on_mouse(mouse(MouseEventKind::ScrollDown, list.x + 3, list.y + 3));
+    assert_eq!(draw(&mut app), (0, most), "no further");
+    // a click takes the row under the mouse; nothing moves
+    app.on_mouse(mouse(MouseEventKind::Down(MouseButton::Left), list.x + 3, list.y + 2));
+    assert_eq!(draw(&mut app), (most + 2, most));
+    // scrolled away, a key goes on from the cursor and brings it back
+    for _ in 0..30 {
+        app.on_mouse(mouse(MouseEventKind::ScrollUp, list.x + 3, list.y + 3));
+    }
+    assert_eq!(draw(&mut app), (most + 2, 0));
+    app.on_key(key(KeyCode::Down));
+    let (cursor, offset) = draw(&mut app);
+    assert!(cursor == most + 3 && (offset..offset + list.height as usize).contains(&cursor));
 }
