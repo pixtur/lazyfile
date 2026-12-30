@@ -162,7 +162,7 @@ fn draw_diff(f: &mut Frame, area: Rect, d: &crate::compare::Diff, look: DiffLook
     let scroll = keep.and_then(|k| body.at.iter().position(|a| a.0 >= k)).unwrap_or(scroll);
     let (n, mut area) = (body.lines.len(), area);
     let spots = if let Diff::Text { spots, .. } | Diff::Binary { spots, .. } = d { Some(spots) } else { None };
-    let strip_at = Rect { height: 3.min(area.height), ..area };
+    let strip_at = Rect { height: 2.min(area.height), ..area };
     if spots.is_some() {
         let taken = strip_at.height;
         area = Rect { y: area.y + taken, height: area.height - taken, ..area };
@@ -449,9 +449,8 @@ pub(super) fn changed_pair(label: &str, l: &str, r: &str) -> Vec<Line<'static>> 
 }
 
 /// Where in a file the changes are: a dot for each spot that changed, the left side's
-/// above, the right side's right below, in their colors, two columns a character; then the
-/// upper border of what follows, as long as the file.
-pub(super) fn spots_lines(spots: &crate::compare::Spots, width: usize, [lc, rc]: [Color; 2]) -> [Line<'static>; 3] {
+/// above, the right side's right below, in their colors, two columns a character.
+pub(super) fn spots_lines(spots: &crate::compare::Spots, width: usize, [lc, rc]: [Color; 2]) -> [Line<'static>; 2] {
     let cols = width.max(1) * 2;
     // `dots`: the braille dots of the left and the right column
     let marks = |spots: &[bool], dots: [u32; 2]| -> String {
@@ -471,7 +470,7 @@ pub(super) fn spots_lines(spots: &crate::compare::Spots, width: usize, [lc, rc]:
     // (the bottom dots, then the top ones: they touch)
     // (quieter than the lines themselves)
     let quiet = |c: Color| fg(blend(c, BASE, if c == old_color() { 0.6 } else { 0.8 }));
-    [Line::styled(marks(&spots[0], [0x40, 0x80]), quiet(lc)), Line::styled(marks(&spots[1], [0x01, 0x08]), quiet(rc)), Line::styled("▔".repeat(width), fg(SURFACE1))]
+    [Line::styled(marks(&spots[0], [0x40, 0x80]), quiet(lc)), Line::styled(marks(&spots[1], [0x01, 0x08]), quiet(rc))]
 }
 
 /// The color of a compare state.
@@ -559,7 +558,7 @@ fn draw_two_files(f: &mut Frame, area: Rect, app: &mut App) {
         let look = DiffLook { colors, wrap, beside, keep: c.diff_keep.take() };
         let (offset, total, fits) = draw_diff(f, at, d, look, c.diff_scroll, &mut app.hits.diff_strip);
         c.diff_scroll = offset;
-        let below = 3.min(at.height);
+        let below = 2.min(at.height);
         scrollbar(f, &mut app.hits.scrollbars, Rect { y: at.y + below, height: at.height - below, ..area }, crate::app::Scrolls::Differences, [total, fits, offset], LAVENDER);
     }
 }

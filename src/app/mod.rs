@@ -277,7 +277,6 @@ impl DiffStrip {
         }
         let at = *self.rows.get((y - self.text.y) as usize)?;
         let col = (at as u128 * self.area.width as u128 / self.total.max(1) as u128) as u16;
-        // (the dots; not the line below them)
         Some(Rect { x: self.area.x + col.min(self.area.width - 1), width: 1, height: 2.min(self.area.height), ..self.area })
     }
 

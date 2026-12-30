@@ -9416,7 +9416,7 @@ fn compare_two_selected_files_shows_their_differences() {
     }
     // all of it in view: no part of the strip is lit; too low for it: one is
     app.mouse = None;
-    for (h, lit) in [(40, false), (13, true)] {
+    for (h, lit) in [(40, false), (12, true)] {
         let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(110, h)).unwrap();
         app.message = None;
         term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
@@ -9812,9 +9812,9 @@ fn the_line_under_the_mouse_lights_its_place_on_the_strip() {
         assert_eq!(strip.area.width, 100, "a column a line");
         let rows: Vec<String> = term.backend().buffer().content().chunks(104).map(|l| l.iter().map(|c| c.symbol()).collect()).collect();
         let find = |t: &str| rows.iter().position(|l| l.contains(t)).unwrap_or_else(|| panic!("{t}: {rows:#?}")) as u16;
-        // the changed line, a wrapped row of it, the one after it; beside the strip's lines: none
+        // the changed line, a wrapped row of it, the one after it; on the strip itself, or below the last: none
         let one = find("line 50 one");
-        for (y, want) in [(one, Some(50)), (one + 1, Some(50)), (find("line 51"), Some(51)), (find("line 47"), Some(47)), (strip.area.y + 2, None), (strip.text.bottom() - 1, None)] {
+        for (y, want) in [(one, Some(50)), (one + 1, Some(50)), (find("line 51"), Some(51)), (find("line 47"), Some(47)), (strip.area.y, None), (strip.text.bottom() - 1, None)] {
             app.mouse = Some((strip.text.x + 5, y));
             term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
             let buf = term.backend().buffer();
