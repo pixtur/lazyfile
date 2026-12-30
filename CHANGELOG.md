@@ -53,6 +53,7 @@ made room for two panels and a jump list.
   next one marked; what was undone is struck out. A click on the undo hint opens it to look.
 - Fixed: a step whose undo was refused (a file changed, a drive not there) was lost from the
   queue. It stays, with the reason; `Backspace` in the popup drops it.
+- In the jump list a drive no longer says how many folders it holds: its free space stays put.
 - **The picture strip** (Konsole): reading a picture, a video or a PDF wide, the files
   around it show as a column of square thumbnails left of the preview, the current one
   highlighted in the middle. `↑↓` slide it; hold the key and only the strip runs along. Thumbnails are read in the background (10 files back, 20

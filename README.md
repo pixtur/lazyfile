@@ -335,7 +335,7 @@ the active list. No row is focused when it opens: the list still shows where you
   on the row you were on, and says where (`Backup  → …/texts/demo reviews/`). Picked again
   while you're on it, it goes to its root.
 - **`→` goes into** the folder under the cursor (the focused row says how many folders it
-  holds): the folder becomes the heading, with the search under it and its subfolders
+  holds, except for drives): the folder becomes the heading, with the search under it and its subfolders
   hanging from it (typing filters them), the cursor on the first one, while the list beside
   shows what's in the one under the cursor. `→` again goes deeper, `←` back out (the filter
   as it was). `↑` onto the heading, then `Enter`, goes to (or moves into) the folder itself.

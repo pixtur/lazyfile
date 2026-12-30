@@ -8233,6 +8233,11 @@ fn a_click_on_the_eject_icon_ejects_and_the_list_stays() {
         app.on_key(key(KeyCode::Down));
     }
     let click = |r: Rect| MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: r.x + 1, row: r.y, modifiers: KeyModifiers::NONE };
+    // (its free space stays where it is: no count of folders beside it)
+    std::fs::create_dir_all(two.join("photos")).unwrap();
+    let text = screen(&mut app);
+    assert!(text.contains(" free") && !text.contains("→ 1 folder"), "{text}");
+    row(&mut app, "TWO");
     app.on_mouse(click(icons[0].0));
     assert!(matches!(app.mode, Mode::History(_)) && app.jump_focused().unwrap().path == two);
     assert_eq!(app.ejecting, HashMap::from([(one.clone(), false)]));

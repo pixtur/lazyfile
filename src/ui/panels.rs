@@ -362,8 +362,9 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
         // a drive that can be ejected: its icon at the right edge
         let ejects = can_eject(app, r) && w >= EJECT_MIN;
         let w = if ejects { w - EJECT_W as usize } else { w };
-        // the focused row: how many folders → shows
-        let more = if marked && !heading { subfolders(&r.path, app.show_hidden).filter(|n| *n > 0).map(|n| format!("  → {n} folder{}", if n == 1 { "" } else { "s" })).unwrap_or_default() } else { String::new() };
+        // the focused row: how many folders → shows (not a drive: its free space matters, and
+        // it would move away for it)
+        let more = if marked && !heading && !matches!(r.kind, crate::app::JumpKind::Drive) { subfolders(&r.path, app.show_hidden).filter(|n| *n > 0).map(|n| format!("  → {n} folder{}", if n == 1 { "" } else { "s" })).unwrap_or_default() } else { String::new() };
         let w = w.saturating_sub(more.width());
         // the name ends in `/` when it's the folder's own; a bookmark's own name or a
         // drive's label doesn't
