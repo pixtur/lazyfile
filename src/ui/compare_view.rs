@@ -81,16 +81,14 @@ fn draw_diff(f: &mut Frame, area: Rect, d: &crate::compare::Diff, wrap: bool, sc
         let taken = strip_at.height;
         area = Rect { y: area.y + taken, height: area.height - taken, ..area };
     }
-    // the last start that still fills the view. Wrapped, a line is several rows (words wrap
-    // whole, some more than counted: it may scroll a bit past the end)
-    let rows = |l: &Line| if wrap { l.width().max(1).div_ceil(width.max(1)) } else { 1 };
-    let fit = |lines: &mut dyn Iterator<Item = &Line>, room: usize| {
+    // the last start that still fills the view (wrapped, a line is several rows)
+    let rows = |l: &Line<'static>| if wrap && l.width() > width { wrap_change(l.clone(), width).len() } else { 1 };
+    let fit = |lines: &mut dyn Iterator<Item = &Line<'static>>, room: usize| {
         let mut used = 0;
         lines.take_while(|l| { used += rows(l); used <= room }).count().max(1)
     };
     let h = area.height as usize;
-    let wraps = body.lines.iter().any(|l| rows(l) > 1);
-    let fits = fit(&mut body.lines.iter().rev(), if wraps { h * 3 / 4 } else { h });
+    let fits = fit(&mut body.lines.iter().rev(), h);
     let scroll = scroll.min(n.saturating_sub(fits));
     if let Some(spots) = spots {
         // the part in view, on the strip
@@ -111,11 +109,9 @@ fn draw_diff(f: &mut Frame, area: Rect, d: &crate::compare::Diff, wrap: bool, sc
         }
         *strip = Some(crate::app::DiffStrip { area: strip_at, at: body.at, total: body.total });
     }
-    let mut text = Paragraph::new(body.lines.into_iter().skip(scroll).take(h).collect::<Vec<_>>());
-    if wrap {
-        text = text.wrap(ratatui::widgets::Wrap { trim: false });
-    }
-    f.render_widget(text, area);
+    let shown = body.lines.into_iter().skip(scroll).take(h);
+    let shown: Vec<Line> = if wrap { shown.flat_map(|l| wrap_change(l, width)).take(h).collect() } else { shown.collect() };
+    f.render_widget(Paragraph::new(shown), area);
     (scroll, n, fits)
 }
 
@@ -136,6 +132,29 @@ fn draw_diff_head(f: &mut Frame, area: Rect, name: Line<'static>, counts: Line<'
         f.render_widget(Paragraph::new(verdict), part(w - vw, y, vw));
     }
     (y + 1).min(area.height)
+}
+
+/// The thin bar before a changed line, in its side's color.
+fn change_bar(col: Color) -> Span<'static> {
+    Span::styled("▎ ", fg(blend(col, BASE, 0.55)))
+}
+
+/// The ground of a changed line: only a hint, the changed words stand out on it.
+fn changed_ground(col: Color) -> Style {
+    Style::default().bg(blend(col, BASE, 0.06))
+}
+
+/// A line of the differences wrapped to `width`: its rows start under its text, the bar
+/// before each.
+fn wrap_change(line: Line<'static>, width: usize) -> Vec<Line<'static>> {
+    if line.width() <= width || width < 4 || line.spans.first().is_none_or(|s| s.width() != 2) {
+        return vec![line];
+    }
+    let style = line.style;
+    let mut spans = line.spans;
+    let lead = spans.remove(0);
+    let rows = crate::markdown::wrap_rows(Line::from(spans).style(style), width - 2, false);
+    rows.into_iter().map(|r| { let mut v = vec![lead.clone()]; v.extend(r.spans); Line::from(v).style(style) }).collect()
 }
 
 /// Text lines with a bar in their side's color (left green, right blue), binary rows in hex
@@ -185,7 +204,7 @@ fn diff_body(d: &crate::compare::Diff, width: usize, wrap: bool) -> DiffBody {
             let first_change = |p: &crate::compare::Marked| p.iter().take_while(|(_, k)| !k).map(|(p, _)| p.width()).sum::<usize>();
             let changed_line = |pieces: crate::compare::Marked, first: usize, col: Color| -> Line<'static> {
                 let mut skip = if !wrap && first + 8 > room { first.saturating_sub(room / 3) } else { 0 };
-                let mut spans = vec![Span::styled("▌ ", fg(col))];
+                let mut spans = vec![change_bar(col)];
                 let mut used = 0;
                 if skip > 0 {
                     spans.push(Span::styled("…", fg(OVERLAY0)));
@@ -207,9 +226,9 @@ fn diff_body(d: &crate::compare::Diff, width: usize, wrap: bool) -> DiffBody {
                     }
                     let p = if wrap { p } else { trunc(&p, room - used) };
                     used += p.width();
-                    spans.push(Span::styled(p, if k { fg(TEXT).bold().bg(blend(col, BASE, 0.35)) } else { fg(TEXT) }));
+                    spans.push(Span::styled(p, if k { fg(TEXT).bold().bg(blend(col, BASE, 0.28)) } else { fg(TEXT) }));
                 }
-                Line::from(spans).style(Style::default().bg(blend(col, BASE, 0.12)))
+                Line::from(spans).style(changed_ground(col))
             };
             for (i, l) in lines.iter().enumerate() {
                 at.push((total, matches!(l, DLine::Left(_) | DLine::Right(_))));
@@ -226,8 +245,8 @@ fn diff_body(d: &crate::compare::Diff, width: usize, wrap: bool) -> DiffBody {
                         changed_line(b, first, BLUE)
                     }
                     (DLine::Same(t), _) => Line::from(vec![Span::styled("  ", dim), Span::styled(cut(t, room), fg(SUBTEXT))]),
-                    (DLine::Left(t), None) => Line::from(vec![Span::styled("▌ ", fg(GREEN)), Span::styled(cut(t, room), fg(TEXT))]).style(Style::default().bg(blend(GREEN, BASE, 0.12))),
-                    (DLine::Right(t), None) => Line::from(vec![Span::styled("▌ ", fg(BLUE)), Span::styled(cut(t, room), fg(TEXT))]).style(Style::default().bg(blend(BLUE, BASE, 0.12))),
+                    (DLine::Left(t), None) => Line::from(vec![change_bar(GREEN), Span::styled(cut(t, room), fg(TEXT))]).style(changed_ground(GREEN)),
+                    (DLine::Right(t), None) => Line::from(vec![change_bar(BLUE), Span::styled(cut(t, room), fg(TEXT))]).style(changed_ground(BLUE)),
                     (DLine::Skipped(n), _) => Line::styled(format!("  ⋯ {n} same lines"), dim.italic()),
                 });
             }
@@ -346,7 +365,7 @@ pub(super) fn spots_lines(spots: &[bool], width: usize) -> [Line<'static>; 2] {
             if bits == 0 { ' ' } else { char::from_u32(0x2800 + bits).unwrap_or(' ') }
         })
         .collect();
-    [Line::styled(marks.trim_end().to_string(), fg(PEACH)), Line::styled("─".repeat(width), fg(SURFACE1))]
+    [Line::styled(marks.trim_end().to_string(), fg(PEACH)), Line::styled("▔".repeat(width), fg(SURFACE1))]
 }
 
 /// The color of a compare state.
@@ -926,7 +945,8 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
                     let room = (facts_area.height as usize).saturating_sub(fl.len() + 2);
                     c.diff_scroll = c.diff_scroll.min(body.len().saturating_sub(room));
                     fl.push(Line::raw(""));
-                    fl.extend(body.into_iter().skip(c.diff_scroll));
+                    let h = facts_area.height as usize;
+                    fl.extend(body.into_iter().skip(c.diff_scroll).take(h).flat_map(|l| if wrap { wrap_change(l, width) } else { vec![l] }).take(h));
                 }
             }
         }

@@ -9531,3 +9531,37 @@ fn the_strip_of_changes_stays_shows_where_you_are_and_takes_clicks() {
         app.wrap = !app.wrap;
     }
 }
+
+#[test]
+fn long_changed_lines_wrap_under_their_text_with_the_bar() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let words = "word ".repeat(40);
+    std::fs::write(r.join("a-v1.md"), format!("same {words}\nchanged one {words}end\n")).unwrap();
+    std::fs::write(r.join("a-v2.md"), format!("same {words}\nchanged two {words}end\n")).unwrap();
+    app.selection.extend([r.join("a-v1.md"), r.join("a-v2.md")]);
+    app.start_compare();
+    let t = Instant::now();
+    while !matches!(&app.mode, Mode::Compare(c) if !c.diffs.is_empty()) {
+        assert!(t.elapsed() < Duration::from_secs(5));
+        if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+            app.on_msg(m);
+        }
+    }
+    app.wrap = true;
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 24)).unwrap();
+    let mut draw = |app: &mut App| -> Vec<String> {
+        term.draw(|f| crate::ui::draw(f, app)).unwrap();
+        term.backend().buffer().content().chunks(80).map(|l| l.iter().map(|c| c.symbol()).collect()).collect()
+    };
+    let rows = draw(&mut app);
+    let first = rows.iter().position(|l| l.contains("▎ changed one")).unwrap_or_else(|| panic!("{rows:#?}"));
+    let second = rows.iter().position(|l| l.contains("▎ changed two")).unwrap();
+    assert!(second > first + 1 && rows[first + 1..second].iter().all(|l| l.contains("▎ word")), "{rows:#?}");
+    // the same line above wraps too, without a bar
+    assert!(rows[first - 1].starts_with("│   word"), "{rows:#?}");
+    // not wrapped: a row each
+    app.wrap = false;
+    let rows = draw(&mut app);
+    assert!(rows.iter().position(|l| l.contains("▎ changed two")) == rows.iter().position(|l| l.contains("▎ changed one")).map(|i| i + 1));
+}
