@@ -5169,7 +5169,7 @@ fn the_collection_is_added_to_and_lasts_until_dropped() {
     app.cmd.run = None;
     app.selection.insert(r.join("beta.rs"));
     app.selection.insert(r.join("src/main.rs"));
-    app.collect();
+    app.collect_add();
     assert_eq!(crate::collection::read(&c).unwrap(), [r.join("alpha.txt"), r.join("beta.rs"), r.join("src/main.rs")]);
     assert!(app.selection.is_empty());
     assert!(app.message.as_ref().is_some_and(|m| m.0.contains("Added 1") && m.0.contains("1 were in it")), "{:?}", app.message);
@@ -5716,15 +5716,15 @@ fn the_collection_can_be_replaced_and_u_brings_the_old_list_back() {
     // empty: replacing is adding, no question
     app.selection.insert(r.join("alpha.txt"));
     app.selection.insert(r.join("beta.rs"));
-    app.replace_collection();
+    app.collect();
     assert!(matches!(app.mode, Mode::Normal));
     assert_eq!(crate::collection::count(&c), 2);
-    // not empty: a question, then only the selection is in it
+    // not empty: only the selection is in it then, and the message says what happened
     app.selection.insert(r.join("src/main.rs"));
-    app.replace_collection();
-    assert!(matches!(app.mode, Mode::Confirm { .. }));
-    app.on_key(key(KeyCode::Char('y')));
+    app.collect();
     settle(&mut app);
+    let (said, ..) = app.message.clone().unwrap();
+    assert!(said.contains("Collected 1") && said.contains("the 2 from before") && said.contains("U brings"), "{said}");
     assert_eq!(crate::collection::read(&c).unwrap(), [r.join("src/main.rs")]);
     assert!(r.join("alpha.txt").exists(), "the files stay");
     // U: the old list again

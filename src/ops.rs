@@ -301,6 +301,7 @@ impl Request {
             Request::Create { path, dir } => {
                 format!("New {} {}", if *dir { "folder" } else { "file" }, path.file_name().unwrap_or_default().to_string_lossy())
             }
+            Request::Write { path, .. } if path.extension().is_some_and(|x| x == crate::collection::EXT) => "Change the collection".into(),
             Request::Write { path, .. } => format!("Save {}", path.file_name().unwrap_or_default().to_string_lossy()),
             Request::Group { dir, sources } => format!("Group {} into {}", n(sources.len()), dir.file_name().unwrap_or_default().to_string_lossy()),
             Request::Pack { sources, to, .. } => format!("Zip {} into {}", if sources.len() == 1 { sources[0].file_name().unwrap_or_default().to_string_lossy().into_owned() } else { n(sources.len()) }, to.file_name().unwrap_or_default().to_string_lossy()),

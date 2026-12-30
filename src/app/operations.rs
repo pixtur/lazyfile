@@ -766,6 +766,9 @@ impl App {
             DoneKind::Undo => "Undone: ",
             DoneKind::Redo => "Redone: ",
         };
+        // `:collect` says it in its own words (not when it failed)
+        let wrote = |c: &Path| kind == DoneKind::Do && batch.steps.iter().any(|s| matches!(s, ops::Step::Rewrote { path, .. } if path == c));
+        let collected = if self.collected.as_ref().is_some_and(|(c, _)| wrote(c) || error.is_some()) { self.collected.take().map(|(_, text)| text) } else { None };
         // how to take it back (nothing to say for a permanent delete)
         let undoable = n > 0 && !batch.steps.iter().any(|s| matches!(s, ops::Step::Deleted { .. }));
         let hint = match (kind, undoable) {
@@ -780,6 +783,7 @@ impl App {
             Some(e) if e.starts_with("Stopped: ") => self.fail(format!("{verb}{}: {e}{hint}", batch.label)),
             Some(e) if n > 0 => self.fail(format!("{verb}{}: stopped after {n} steps: {e}{hint}", batch.label)),
             Some(e) => self.fail(format!("{verb}{}: {e}", batch.label)),
+            None if collected.is_some() => self.message = collected.map(|text| (text, false, Instant::now() + Duration::from_secs(5))),
             None => {
                 let note = batch.note.as_ref().map(|n| format!(" ({n})")).unwrap_or_default();
                 self.info(format!("{verb}{}{note}{hint}", batch.label))
@@ -1266,11 +1270,6 @@ impl App {
                     }
                     KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => {
                         if let Mode::Confirm { request, .. } = std::mem::replace(&mut self.mode, Mode::Normal) {
-                            if let Request::Write { path, .. } = &request
-                                && crate::collection::is_collection(path)
-                            {
-                                self.info("The collection is replaced: :collection shows it");
-                            }
                             if matches!(request, Request::Trash { .. } | Request::Delete { .. } | Request::Zip { .. } | Request::Unzip { .. }) {
                                 self.selection.clear();
                             }

@@ -183,7 +183,7 @@ impl App {
             crate::keymap::Target::Named("journal") => self.show_journal(),
             crate::keymap::Target::Named("invert_selection") => self.invert_selection(),
             crate::keymap::Target::Named("collect") => self.collect(),
-            crate::keymap::Target::Named("replace_collection") => self.replace_collection(),
+            crate::keymap::Target::Named("collect_add") => self.collect_add(),
             crate::keymap::Target::Named("collect_copies") => self.collect_copies(),
             crate::keymap::Target::Named("select_missing") => self.select_missing(Want::Missing),
             crate::keymap::Target::Named("select_doubles") => self.select_missing(Want::Doubles),
@@ -361,19 +361,18 @@ impl App {
         });
     }
 
-    /// `:collect`: added to the collection: the selection; else a search's hits; else the
+    /// `:collect`: the collection becomes the selection; else a search's hits; else the
     /// paths in the command output shown (relative ones from its folder). Where you are
-    /// stays (a search too): `:collection` opens it.
+    /// stays (a search too): `:collection` opens it. U brings back what it held before.
     pub(super) fn collect(&mut self) {
         let Some(paths) = self.paths_to_collect() else { return };
-        self.add_to_collection(&paths, false);
+        self.collect_only(paths);
     }
 
-    /// `:replace_collection`: the collection becomes the selection (or a search's hits, or
-    /// the command output's paths), after a question; the old list kept (U brings it back).
-    pub(super) fn replace_collection(&mut self) {
+    /// `:collect_add`: the same, added to what the collection holds.
+    pub(super) fn collect_add(&mut self) {
         let Some(paths) = self.paths_to_collect() else { return };
-        self.replace_collection_with(paths);
+        self.add_to_collection(&paths, false);
     }
 
     /// `:collect_copies`: the collection becomes the file shown and its copies elsewhere
@@ -384,7 +383,7 @@ impl App {
         match self.copies.as_ref().filter(|(p, _)| *p == path) {
             Some((_, c)) if !c.is_empty() => {
                 let paths: Vec<PathBuf> = std::iter::once(path).chain(c.iter().cloned()).collect();
-                self.replace_collection_with(paths);
+                self.collect_only(paths);
             }
             Some(_) => self.info("No copies of it are known (the duplicate index has none)"),
             None if self.dupes.is_none() => self.fail("The duplicate index is off (duplicates = false)"),
@@ -481,7 +480,7 @@ impl App {
             self.selection = found.files.into_iter().collect();
             // (a trash or move typed just now was meant for something else)
             self.last_weighty = Some(("new selection", Instant::now()));
-            let keep = if found.from_snapshot { "" } else { ", :collect puts them in the collection" };
+            let keep = if found.from_snapshot { "" } else { ", :collect makes them the collection" };
             // (it may have taken long: there for a while)
             self.message = Some((format!("{head}. Selected: follow the yellow dots (: lists them{keep})"), false, Instant::now() + Duration::from_secs(12)));
         } else if matches!(self.mode, Mode::Normal) {
@@ -492,13 +491,13 @@ impl App {
         }
     }
 
-    /// The collection becomes `paths`, after a question when it has some (U undoes).
-    fn replace_collection_with(&mut self, paths: Vec<PathBuf>) {
+    /// The collection becomes `paths`. No question: U brings the old list back, and the
+    /// message says so.
+    fn collect_only(&mut self, paths: Vec<PathBuf>) {
         let Some(dir) = self.collections_dir.clone() else { return };
         let c = crate::collection::the(&dir);
-        let had = crate::collection::count(&c);
-        if had == 0 {
-            // (nothing to lose: no question)
+        let had = crate::collection::read(&c).unwrap_or_default();
+        if had.is_empty() {
             let _ = crate::collection::write(&c, &[]);
             return self.add_to_collection(&paths, false);
         }
@@ -506,9 +505,17 @@ impl App {
         for p in &paths {
             self.selection.remove(p);
         }
-        let (n, s) = (paths.len(), if had == 1 { "" } else { "s" });
-        let question = format!("The collection still lists {had} file{s} from before. List these {n} instead? No file is touched; U brings the old list back.");
-        self.mode = Mode::Confirm { question, request: Request::Write { path: c, content: crate::collection::text(&paths), expect }, dont_ask: false };
+        let n = paths.len();
+        let records = if self.in_snapshot(&paths) { ". They are records in a snapshot, not files" } else { "" };
+        let text = format!("Collected {n} (:collection shows them), instead of the {} from before: U brings those back, :collect_add adds{records}", had.len());
+        // (said when it is written)
+        self.collected = Some((c.clone(), text));
+        self.send(Request::Write { path: c, content: crate::collection::text(&paths), expect });
+    }
+
+    /// Some of `paths` are in a snapshot, shown now: no files.
+    fn in_snapshot(&self, paths: &[PathBuf]) -> bool {
+        self.archive.is_some() && paths.iter().any(|p| crate::archive::split(p).is_some_and(|(a, _)| crate::archive::index(&a).is_ok_and(|l| l.about.is_some())))
     }
 
     /// What `collect` takes: the selection, a search's hits, or the command output's paths.
@@ -556,7 +563,7 @@ impl App {
                     _ => format!("Added {n} to the collection, {had} were in it ({all} paths; :collection shows it)"),
                 };
                 // (from a snapshot: worth knowing before copying from there)
-                let records = self.archive.is_some() && paths.iter().any(|p| crate::archive::split(p).is_some_and(|(a, _)| crate::archive::index(&a).is_ok_and(|l| l.about.is_some())));
+                let records = self.in_snapshot(paths);
                 self.info(if records { format!("{said}. They are records in a snapshot, not files") } else { said });
             }
             Err(e) => self.fail(format!("Can't change the collection: {e}")),
@@ -576,7 +583,7 @@ impl App {
             self.go_to(&c);
         }
         if crate::collection::count(&c) == 0 {
-            self.info("The collection is empty: :collect adds the selection, a search's hits, a command's paths");
+            self.info("The collection is empty: :collect fills it with the selection, a search's hits, a command's paths");
         }
     }
 

@@ -445,7 +445,7 @@ impl App {
                         // (but `collect` from a search collects its hits, and the search comes back;
                         // `search_filters` goes to its filters, `invert_selection` inverts among its hits)
                         let mut back_to_search = None;
-                        if matches!(action.name, "collect" | "replace_collection" | "search_filters" | "invert_selection")
+                        if matches!(action.name, "collect" | "collect_add" | "search_filters" | "invert_selection")
                             && let Some((m, shown)) = self.mode_parked.take()
                             && let Mode::Search(s) = *m
                         {

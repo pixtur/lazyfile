@@ -488,9 +488,9 @@ aren't unpacked. Both writing into zips and search come later (see
 
 ### Collections
 
-The collection is a set of real files and folders from anywhere, gathered over time: the
-selection here, a search's hits there, a command's results. There is one. It lasts:
-leaving it and quitting keep it, until you drop it.
+The collection is a set of real files and folders from anywhere: a selection across folders, a
+search's hits, a command's results. There is one. It lasts:
+leaving it and quitting keep it, until you drop it or collect something new.
 
 It opens like a folder, with the filter, preview and keys of one. The title says which
 folder all its rows are below.
@@ -520,17 +520,16 @@ A file collected inside a [snapshot](#snapshots) is only a record: the row says 
 snapshot` and shows the size and date from then. It doesn't stand for the real file, even
 where that still exists.
 
-- **`:collect`** adds to it: the selection; without one, a search's hits (`:collect` in the
-  search, which you stay in); else the paths in the command output shown (`:!find . -name
-  "*.jpg"`, or `:find_duplicates`, whose groups it collects). Paths it has stay once. You
-  stay where you are.
+- **`:collect`** makes a new collection: of the selection; without one, of a search's hits
+  (`:collect` in the search, which you stay in); else of the paths in the command output shown
+  (`:!find . -name "*.jpg"`, or `:find_duplicates`, whose groups it collects). What it held
+  before is replaced; `U` brings that back. You stay where you are.
+- **`:collect_add`** adds them to it instead. Paths it has stay once.
 - **`:collection`** opens it. So does its row at the top of the [jump list](#jump-list),
   which says how many paths it holds; `M` / `C` onto that row add the files to it
   (nothing moves).
 - **`X`** (`:uncollect`) takes the selection (or the focused row) out of it. The files stay
   where they are: taking out of the collection and trashing are never the same key.
-- **`:replace_collection`** makes the selection (or a search's hits) the whole collection,
-  after a question; `U` brings the old list back.
 - **New photos from a phone:** `:select_missing` ([above](#what-is-missing-on-the-other-side-or-there-twice)),
   `:collect`, then `:collection`, `A`, and `C` into an inbox folder over there. **Copied out
   of the collection, its rows become the copies**, so what came in stays at hand to rename

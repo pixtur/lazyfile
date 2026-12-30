@@ -1261,6 +1261,8 @@ pub struct App {
     pub(crate) from_top: bool,
     /// Where collections are made.
     pub(crate) collections_dir: Option<PathBuf>,
+    /// What to say once the collection is written (`:collect`).
+    collected: Option<(PathBuf, String)>,
     /// Moves sent from the collection shown (collection, the label, the items): their rows
     /// leave it once moved.
     pub(crate) uncollecting: Vec<(PathBuf, String, Vec<PathBuf>)>,
@@ -1403,6 +1405,7 @@ impl App {
             collection_from: None,
             from_top: false,
             collections_dir: env.collections.clone(),
+            collected: None,
             uncollecting: Vec::new(),
             recollecting: Vec::new(),
             journal_path: env.journal.clone(),

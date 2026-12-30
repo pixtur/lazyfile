@@ -66,8 +66,8 @@ made room for two panels and a jump list.
   it selects what is nowhere in the other folder any more. Files in a trash don't count.
 - **`:select_doubles`** is the counterpart: the files whose content is on the other side too,
   always compared by content.
-- The question before the collection is replaced says what its numbers mean, and afterwards
-  that it was.
+- **`:collect` makes a new collection** instead of adding to the old one, whose files turned up
+  unexpectedly; `U` brings the old one back. `:collect_add` adds.
 - `ctrl-c stop` works wherever the footer shows it (the jump list, a search, `:compare`, …), not
   only in the list, and stops at once also among many files of the same size.
 - The jump list says whether a drive has an index: `(indexed)`, `(indexing…)`, or `(add index)` to
@@ -390,8 +390,6 @@ made room for two panels and a jump list.
 - Preview: "Also in" (the copies of a file elsewhere) is a section at the bottom, each copy
   as its folder with its name on the line below; the facts above no longer move when it arrives. `:collect_copies`
   makes the file and its copies the collection.
-- `:replace_collection`: the collection becomes the selection (or a search's hits), after a
-  question; `U` brings the old list back.
 - Jump list: an external drive shows the USB icon in the number column (none when it has
   a number).
 - Jump list: `Ctrl+E` ejects a drive (`Del`, the key of deleting, no longer does). The
@@ -410,7 +408,7 @@ made room for two panels and a jump list.
 - `X` takes the selection (or the focused row) out of the collection (`:uncollect`); the
   footer says so there.
 - `:` in the search opens the command line, the search kept on screen (its hits and filter;
-  the commands where the preview was): `:collect` adds its hits (or the selected ones) to the
+  the commands where the preview was): `:collect` puts its hits (or the selected ones) in the
   collection and comes back to it, as `Esc` does. In the text looked for
   inside files and in a regex, `:` is still typed.
 - DICOM (medical images) is previewed built in, without an outside program: `.dcm` files
@@ -461,7 +459,7 @@ made room for two panels and a jump list.
   list's frame fades while the panel has the focus.
 - `… | lazyfile` (with `-0` for NUL-separated paths) adds the paths piped in to the
   collection and starts there.
-- The collection: one lasting set of paths from anywhere. `:collect` adds the selection (or
+- The collection: one lasting set of paths from anywhere. `:collect` takes the selection (or
   a search's hits, or the paths in the command output, like `:find_duplicates`'s groups);
   `:collection` (or its row at the top of the jump list) opens it like a folder, titled
   "≡ Collection", each row shown as its path, acting on the real files; the command panel

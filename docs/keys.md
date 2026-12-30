@@ -116,11 +116,11 @@ Each action is also a command: `:trash`, `:hidden`, `:new_folder`.
 | `invert_selection` | | | Invert the selection here: selected rows (of the matches, in a search its hits) unselected, the others selected; elsewhere it stays |
 | `select_missing` | | | Two panels: select the files here (in the selection, else all below this folder) whose content is nowhere on the other side. Renamed, moved or with another date is not missing. Either side can be a snapshot |
 | `select_doubles` | | | Two panels: select the files here (in the selection, else all below this folder) whose content is on the other side too, under any name. Always compared by content |
-| `collect` | | | Add the selection (or a search's hits, or the command output's paths) to the [collection](../README.md#collections) |
+| `collect` | | | A new [collection](../README.md#collections) of the selection (or a search's hits, or the command output's paths), instead of what it held (`U` brings that back) |
+| `collect_add` | | | Add them to the collection |
 | `collection` | | | Open the collection |
 | `uncollect` | `X` | `X` | Take the selection (or the focused row) out of the collection: the files stay |
-| `replace_collection` | | | Replace the collection with the selection (or a search's hits), after a question (`U` brings the old list back); the files stay |
-| `collect_copies` | | | The collection becomes the focused file and its copies elsewhere, after a question: to sort out which to keep |
+| `collect_copies` | | | The collection becomes the focused file and its copies elsewhere, to sort out which to keep |
 | `drop_collection` | | | Empty the collection, after a question (its file to the trash: `U` brings it back); the files stay |
 | `move` | `M` | `M` | Move: pick where in the jump list (to the other of two panels; here what is selected elsewhere) |
 | `copy` | `C` | `C` | Copy: pick where in the jump list (to the other of two panels; here what is selected elsewhere) |
