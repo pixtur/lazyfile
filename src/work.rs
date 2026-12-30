@@ -18,20 +18,25 @@ pub struct Work {
     /// It reads at an even pace: its speed and the time left say something.
     pub steady: bool,
     pub can_stop: bool,
-    pub(crate) stop: AtomicBool,
+    pub(crate) stop: Arc<AtomicBool>,
     pub(crate) over: AtomicBool,
     pub started: Instant,
 }
 
 impl Default for Work {
     fn default() -> Work {
-        Work { label: String::new(), done: 0.into(), total: 0.into(), about: false, files: 0.into(), steady: false, can_stop: true, stop: false.into(), over: false.into(), started: Instant::now() }
+        Work { label: String::new(), done: 0.into(), total: 0.into(), about: false, files: 0.into(), steady: false, can_stop: true, stop: Arc::default(), over: false.into(), started: Instant::now() }
     }
 }
 
 impl Work {
     pub fn add(&self, bytes: u64) {
         self.done.fetch_add(bytes, Relaxed);
+    }
+
+    /// Stopped with this one, but counted apart: for reading whose bytes aren't progress.
+    pub fn quiet(&self) -> Work {
+        Work { stop: self.stop.clone(), ..Work::default() }
     }
 
     pub fn stop(&self) {

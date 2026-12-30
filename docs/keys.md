@@ -119,7 +119,7 @@ Each action is also a command: `:trash`, `:hidden`, `:new_folder`.
 | `uncollect` | `X` | `X` | Take the selection (or the focused row) out of the collection: the files stay |
 | `replace_collection` | | | Replace the collection with the selection (or a search's hits), after a question (`U` brings the old list back); the files stay |
 | `collect_copies` | | | The collection becomes the focused file and its copies elsewhere, after a question: to sort out which to keep |
-| `collect_missing` | | | Two panels: the files below this folder whose content is nowhere below the other one become the collection, after a question; renamed ones count as there |
+| `collect_missing` | | | Two panels: the files here (the selection, else all below this folder) whose content is nowhere below the other one become the collection, after a question; renamed ones count as there. Either side can be a snapshot |
 | `drop_collection` | | | Empty the collection, after a question (its file to the trash: `U` brings it back); the files stay |
 | `move` | `M` | `M` | Move: pick where in the jump list (to the other of two panels; here what is selected elsewhere) |
 | `copy` | `C` | `C` | Copy: pick where in the jump list (to the other of two panels; here what is selected elsewhere) |

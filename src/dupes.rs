@@ -164,50 +164,17 @@ impl HashIndex {
         true
     }
 
-    /// Which of `source` have their content nowhere in `target`: a size no target file has
-    /// is missing without reading anything; the same size and date (two seconds apart at
-    /// most: FAT keeps no finer) counts as there, not read either (renaming and copying
-    /// keep the date); otherwise the hashes decide. Returns how many matched by size and
-    /// date, and the missing ones in `source`'s order.
-    pub fn missing(&mut self, source: &[PathBuf], target: &[PathBuf], work: &Work) -> (usize, Vec<PathBuf>) {
-        let mut by_size: HashMap<u64, Vec<(PathBuf, u128)>> = HashMap::new();
-        for p in target {
-            if let Some((size, mtime)) = stat(p) {
-                by_size.entry(size).or_default().push((p.clone(), mtime));
-            }
+    /// Whether two files (of the same size) have the same content: the quick hash, then all
+    /// of it. None: one can't be read.
+    pub fn same(&mut self, a: &Path, b: &Path, work: &Work) -> Option<bool> {
+        if !self.record(a) || !self.record(b) {
+            return None;
         }
-        let (mut probable, mut missing) = (0, Vec::new());
-        let source: Vec<(&PathBuf, u64, u128)> = source.iter().filter_map(|p| stat(p).map(|(size, mtime)| (p, size, mtime))).collect();
-        work.total.store(source.iter().map(|(_, size, _)| size).sum(), Relaxed);
-        let mut upto = 0;
-        for (p, size, mtime) in source {
-            // (reading for one file counts at most as that file)
-            work.done.store(upto, Relaxed);
-            upto += size;
-            if work.stopped() {
-                break;
-            }
-            let Some(candidates) = by_size.get(&size) else {
-                missing.push(p.clone());
-                continue;
-            };
-            if candidates.iter().any(|(_, t)| t.abs_diff(mtime) <= 2_000_000_000) {
-                probable += 1;
-                continue;
-            }
-            // the same size, another date: the content decides (quick hash, then all of it)
-            let found = self.record(p)
-                && candidates.iter().any(|(c, _)| {
-                    self.record(c)
-                        && self.files.get(p).map(|e| e.quick) == self.files.get(c).map(|e| e.quick)
-                        && self.full(p, work).is_some()
-                        && self.full(p, work) == self.full(c, work)
-                });
-            if !found {
-                missing.push(p.clone());
-            }
+        let quick = |ix: &HashIndex, p: &Path| ix.files.get(p).and_then(|e| e.quick);
+        if quick(self, a)? != quick(self, b)? {
+            return Some(false);
         }
-        (probable, missing)
+        Some(self.full(a, work)? == self.full(b, work)?)
     }
 
     /// The full hash of an indexed file, computed once (None: unreadable or changed since).
@@ -416,10 +383,8 @@ pub enum Job {
     /// `:find_duplicates`: every file below `folder` (not into `skip`, nor through links),
     /// grouped by content; `reply` gets how many were checked and the groups.
     Find { folder: PathBuf, skip: Vec<String>, work: Arc<Work>, reply: Box<dyn FnOnce(usize, Vec<Vec<PathBuf>>) + Send> },
-    /// `:collect_missing`: the files below `from` whose content is nowhere below `to`;
-    /// `reply` gets how many were checked, how many matched by size and date alone (not
-    /// read), and the missing ones.
-    Missing { from: PathBuf, to: PathBuf, skip: Vec<String>, work: Arc<Work>, reply: Box<dyn FnOnce(usize, usize, Vec<PathBuf>) + Send> },
+    /// `:collect_missing` ([`crate::missing`]).
+    Missing { from: crate::missing::Side, to: crate::missing::Side, skip: Vec<String>, work: Arc<Work>, reply: Box<dyn FnOnce(Result<crate::missing::Found, String>) + Send> },
 }
 
 impl HashIndex {
@@ -479,10 +444,7 @@ pub fn spawn(file: Option<PathBuf>, out: impl Fn(PathBuf, Vec<PathBuf>) + Send +
                             reply(files.len(), groups);
                         }
                         Job::Missing { from, to, skip, work, reply } => {
-                            let source = files_below(&from, &skip, FIND_MAX, &work);
-                            let target = files_below(&to, &skip, FIND_MAX, &work);
-                            let (probable, missing) = ix.missing(&source, &target, &work);
-                            reply(source.len(), probable, missing);
+                            reply(crate::missing::find(&mut ix, &from, &to, &skip, &work));
                         }
                         Job::Save(done) => {
                             if let Some(f) = &file
@@ -528,36 +490,6 @@ mod tests {
         work.stop();
         assert!(files_below(d.path(), &[], 100, &work).is_empty());
         assert!(HashIndex::default().groups(&files, &work).is_empty());
-    }
-
-    #[test]
-    fn missing_by_size_then_date_then_content() {
-        let d = tempfile::tempdir().unwrap();
-        let src = |n: &str| d.path().join("phone").join(n);
-        let dst = |n: &str| d.path().join("target").join(n);
-        let at = |p: &Path, secs: u64| std::fs::File::options().write(true).open(p).unwrap().set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(secs)).unwrap();
-        // new: a size the target doesn't have
-        write(&src("IMG_0001.jpg"), b"a size of its own");
-        // renamed and sorted on the target: same size and date
-        write(&src("IMG_0002.jpg"), b"photo two bytes");
-        write(&dst("2024/beach.jpg"), b"photo two bytes");
-        at(&src("IMG_0002.jpg"), 1_700_000_000);
-        at(&dst("2024/beach.jpg"), 1_700_000_001);
-        // same content, another date: found by reading
-        write(&src("IMG_0003.jpg"), b"photo three byt");
-        write(&dst("2024/dog.jpg"), b"photo three byt");
-        at(&src("IMG_0003.jpg"), 1_700_000_100);
-        at(&dst("2024/dog.jpg"), 1_700_009_999);
-        // same size, other content, other date: missing
-        write(&src("IMG_0004.jpg"), b"photo four byte");
-        at(&src("IMG_0004.jpg"), 1_700_000_200);
-        let source = files_below(&d.path().join("phone"), &[], 100, &Work::default());
-        let target = files_below(&d.path().join("target"), &[], 100, &Work::default());
-        let mut ix = HashIndex::default();
-        let (probable, mut missing) = ix.missing(&source, &target, &Work::default());
-        missing.sort();
-        assert_eq!(probable, 1, "matched by size and date");
-        assert_eq!(missing, [src("IMG_0001.jpg"), src("IMG_0004.jpg")]);
     }
 
     fn write(p: &Path, bytes: &[u8]) {

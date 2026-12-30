@@ -26,6 +26,7 @@ mod kitty;
 mod film;
 mod strip;
 mod media;
+mod missing;
 mod thumbs;
 mod listing;
 mod ops;

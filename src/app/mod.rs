@@ -37,9 +37,8 @@ pub enum Msg {
     Copies(PathBuf, Vec<PathBuf>),
     /// `:find_duplicates` done: the folder, how many files were checked, the groups.
     Duplicates(PathBuf, usize, Vec<Vec<PathBuf>>),
-    /// `:collect_missing` done: the other folder, checked, matched by size and date, the
-    /// missing files.
-    Missing(PathBuf, usize, usize, Vec<PathBuf>),
+    /// `:collect_missing` done: the two folders, what it found (or why not).
+    Missing(PathBuf, PathBuf, Result<Box<crate::missing::Found>, String>),
     /// The folder index, read from its file (false) or walked (true).
     Folders(crate::folders::FolderIndex, bool),
     /// From the file operation worker.

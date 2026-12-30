@@ -386,36 +386,78 @@ impl App {
         let Some(to) = self.panel.as_ref().map(|p| p.dir.clone()) else {
             return self.fail("collect_missing compares two panels: open the other folder beside this one (Tab)");
         };
-        if self.archive.is_some() || self.collection.is_some() || crate::collection::is_collection(&to) {
-            return self.fail("collect_missing compares two folders");
+        if self.collection.is_some() || crate::collection::is_collection(&to) {
+            return self.fail("collect_missing compares two folders (or snapshots), not a collection");
         }
-        let from = self.cwd.clone();
-        if from.starts_with(&to) || to.starts_with(&from) {
+        // the selection, as `:compare` takes it: one folder on each side, those two; else a
+        // side with items selected in it is only those
+        let (from, to, [only_from, only_to]) = self.picked_sides(self.cwd.clone(), to);
+        // (a snapshot often lies in the folder it is compared with)
+        if (from.starts_with(&to) || to.starts_with(&from)) && crate::archive::split(&from).is_some() == crate::archive::split(&to).is_some() {
             return self.fail("One folder is inside the other: nothing to compare");
         }
         let Some(d) = self.dupes.clone() else { return self.fail("The duplicate index is off (duplicates = false)") };
         let tx = self.tx.clone();
-        let t = to.clone();
         let doing = self.begin(crate::work::Work { label: "Looking for missing files".into(), ..Default::default() });
         let work = doing.0.clone();
-        let reply = Box::new(move |checked, probable, missing| {
+        let (f, t) = (from.clone(), to.clone());
+        let reply = Box::new(move |found: Result<crate::missing::Found, String>| {
             // (stopped: what it has is only a part, the collection stays)
-            let _ = tx.send(if doing.0.stopped() { Msg::Note("Stopped: the collection is as it was".into()) } else { Msg::Missing(t, checked, probable, missing) });
+            let _ = tx.send(if doing.0.stopped() { Msg::Note("Stopped: the collection is as it was".into()) } else { Msg::Missing(f, t, found.map(Box::new)) });
         });
-        let _ = d.send(crate::dupes::Job::Missing { from: from.clone(), to: to.clone(), skip: self.cfg.search_skip.clone(), work, reply });
         self.info(format!("Looking for what {} has that {} doesn't… (in the background)", crate::ui::tilde(&from), crate::ui::tilde(&to)));
+        let side = |root, only| crate::missing::Side { root, only };
+        let skip = self.cfg.search_skip.iter().chain(&self.cfg.compare_skip).cloned().collect();
+        let _ = d.send(crate::dupes::Job::Missing { from: side(from, only_from), to: side(to, only_to), skip, work, reply });
     }
 
-    /// What `collect_missing` found: the collection, or that nothing is missing.
-    pub(super) fn show_missing(&mut self, to: PathBuf, checked: usize, probable: usize, missing: Vec<PathBuf>) {
-        let by_date = if probable > 0 { format!("; {probable} matched by size and date, not read") } else { String::new() };
-        if missing.is_empty() {
-            return self.info(format!("All {checked} files are in {} already{by_date}", crate::ui::tilde(&to)));
+    /// What `collect_missing` found: listed as command output, and (unless they are in a
+    /// snapshot, so not there any more) the collection.
+    pub(super) fn show_missing(&mut self, from: &Path, to: &Path, found: crate::missing::Found) {
+        // (limited by a selection: said)
+        let name = |p: &Path, only: Option<usize>| match only {
+            Some(k) => format!("the {k} selected in {}", crate::ui::tilde(p)),
+            None => crate::ui::tilde(p),
+        };
+        let (a, b) = (name(from, found.only[0]), name(to, found.only[1]));
+        let n = found.missing.len();
+        let files = |n: usize| format!("{} file{}", crate::ui::grouped(n as u64), if n == 1 { "" } else { "s" });
+        let head = match n {
+            0 if found.checked == 0 => format!("No files to look for in {a}"),
+            0 if found.unsure.is_empty() => format!("Nothing missing: all {} of {a} are somewhere in {b}", files(found.checked)),
+            0 => format!("Nothing surely missing: {} of {a} looked for in {b}", files(found.checked)),
+            _ => format!("{} of {} ({}) of {a} are nowhere in {b}", crate::ui::grouped(n as u64), files(found.checked), crate::listing::human_size(found.bytes)),
+        };
+        let mut lines = vec![head.clone()];
+        if found.cut {
+            lines.push("Not complete: there are more files than it looks at, so some may be there after all".into());
         }
-        let n = missing.len();
-        self.replace_collection_with(missing);
-        if !matches!(self.mode, Mode::Confirm { .. }) {
-            self.info(format!("{n} of {checked} files are missing in {}: they are the collection now (:collection shows it){by_date}", crate::ui::tilde(&to)));
+        if found.probable > 0 {
+            lines.push(format!("{} counted as there by size and date, not read", files(found.probable)));
+        }
+        if !found.skipped.is_empty() {
+            lines.push(format!("Not looked into: {} (search_skip, compare_skip)", found.skipped.iter().cloned().collect::<Vec<_>>().join(", ")));
+        }
+        if n > 0 && !found.from_snapshot {
+            lines.push("They become the collection: `:collection` shows it".into());
+        }
+        if n > 0 {
+            lines.push(String::new());
+            lines.extend(found.lines);
+        }
+        if !found.unsure.is_empty() {
+            lines.extend([String::new(), format!("{} can't be told: the same size is there, but a checksum is missing or a file unreadable", files(found.unsure.len()))]);
+            lines.extend(found.unsure.iter().take(1000).map(|p| format!("  {}", p.strip_prefix(from).unwrap_or(p).display())));
+        }
+        self.cmd.show_text("collect_missing", from, lines);
+        if n > 0 && !found.from_snapshot {
+            self.replace_collection_with(found.missing);
+        }
+        if matches!(self.mode, Mode::Normal) {
+            // (it stays until closed)
+            self.open_command();
+        } else if !matches!(self.mode, Mode::Confirm { .. }) {
+            self.info(format!("{head} (: shows them)"));
         }
     }
 

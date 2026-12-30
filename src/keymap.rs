@@ -63,7 +63,7 @@ pub const ACTIONS: &[Action] = &[
     a("uncollect", "X", "X", "Take the selection (or the focused row) out of this collection: the files stay"),
     a("replace_collection", "", "", "Replace the collection with the selection (or a search's hits), after a question: U brings the old list back"),
     a("collect_copies", "", "", "The collection becomes the file and its copies elsewhere (the same content), after a question: to sort out which to keep"),
-    a("collect_missing", "", "", "Two panels: the files below this folder whose content is nowhere below the other become the collection (renamed ones count as there)"),
+    a("collect_missing", "", "", "Two panels: the files here (the selection, else all below this folder) whose content is nowhere in the other (its selection, else all) become the collection; renamed ones count as there. A snapshot works on either side"),
     a("drop_collection", "", "", "Empty the collection, after a question: its file to the trash (U brings it back); the files stay"),
     a("move", "M", "", "Move: pick where in the jump list (to the other of two panels; here what is selected elsewhere)"),
     a("copy", "C", "", "Copy: pick where in the jump list (to the other of two panels; here what is selected elsewhere)"),

@@ -5834,6 +5834,8 @@ fn collect_missing_then_copy_keeps_the_copies_at_hand() {
         }
     }
     assert_eq!(crate::collection::read(&c).unwrap(), [r.join("phone/IMG_0001.jpg")], "only what the target lacks");
+    // (the result shows until closed)
+    app.on_key(key(KeyCode::Esc));
     // copied from the collection into the target's inbox: the collection holds the copies
     app.close_panel();
     app.open_collection();
@@ -8653,4 +8655,62 @@ fn a_refused_undo_stays_in_the_queue_until_forgotten() {
     app.on_key(ch('U'));
     settle(&mut app);
     assert!(!r.join("first").exists(), "the one before");
+}
+
+#[test]
+fn collect_missing_takes_a_snapshot_and_the_selection() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    for (p, text) in [("drive/a/one.jpg", "first"), ("drive/a/two.jpg", "the second"), ("drive/b/three.jpg", "a third one"), ("new/kept.jpg", "a third one")] {
+        std::fs::create_dir_all(r.join(p).parent().unwrap()).unwrap();
+        std::fs::write(r.join(p), text).unwrap();
+    }
+    let snap = r.join("new/drive.ncdu.json");
+    crate::snapshot::write(&r.join("drive"), &snap, &mut |_| {}).unwrap();
+    let c = crate::collection::the(&d.path().join("side/collections"));
+    let run = |app: &mut App| -> Vec<String> {
+        app.cmd.run = None;
+        app.collect_missing();
+        let t = Instant::now();
+        while app.cmd.run.is_none() {
+            assert!(t.elapsed() < Duration::from_secs(5), "{:?}", app.message);
+            if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+                app.on_msg(m);
+            }
+        }
+        assert!(app.cmd_output_shown(), "stays until closed");
+        app.on_key(key(KeyCode::Esc));
+        app.cmd.run.as_ref().unwrap().lines.clone()
+    };
+    // in the snapshot, which lies in the folder beside: all of it, though a row is focused
+    app.go_to_item(&snap);
+    settle(&mut app);
+    app.on_key(key(KeyCode::Enter));
+    settle(&mut app);
+    assert_eq!(app.archive.as_deref(), Some(snap.as_path()));
+    app.open_panel(&r.join("new"));
+    settle(&mut app);
+    let lines = run(&mut app);
+    assert!(lines[0].starts_with("2 of 3 files"), "{lines:?}");
+    assert!(lines.iter().any(|l| l.starts_with("  a/  (all 2 files")), "{lines:?}");
+    assert_eq!(crate::collection::count(&c), 0, "nothing there to collect");
+    // only what is selected
+    app.selection.insert(snap.join("b"));
+    let lines = run(&mut app);
+    assert!(lines[0].starts_with("Nothing missing: all 1 file "), "{lines:?}");
+    app.selection.clear();
+    // selected on the other side: only in that
+    std::fs::create_dir_all(r.join("new/inbox")).unwrap();
+    app.selection.insert(r.join("new/inbox"));
+    let lines = run(&mut app);
+    assert!(lines[0].starts_with("3 of 3 files") && lines[0].contains("nowhere in the 1 selected in "), "{lines:?}");
+    app.selection.clear();
+    // the other way: real files, the collection
+    app.go_to(&r.join("new"));
+    settle(&mut app);
+    std::fs::write(r.join("new/fresh.jpg"), "new since then").unwrap();
+    app.open_panel(&snap.join("a"));
+    settle(&mut app);
+    run(&mut app);
+    assert_eq!(crate::collection::read(&c).unwrap(), [r.join("new/fresh.jpg"), r.join("new/kept.jpg")]);
 }

@@ -10,5 +10,7 @@ not the contents. One file to keep or send, that opens and compares like a folde
 - `→` on a snapshot goes into it, read-only, as into an archive.
 - With two panels, one live folder and one snapshot, `:compare` shows what is missing,
   extra or different, also files changed with the same size and date.
+- In a snapshot, with a live folder beside it, `:collect_missing` lists the files whose
+  content is nowhere in that folder any more, renamed and sorted ones left out.
 
 The format is ncdu's JSON export, so `ncdu -f` and `gdu -f` read it too.

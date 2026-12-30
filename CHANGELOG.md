@@ -53,6 +53,11 @@ made room for two panels and a jump list.
   next one marked; what was undone is struck out. A click on the undo hint opens it to look.
 - Fixed: a step whose undo was refused (a file changed, a drive not there) was lost from the
   queue. It stays, with the reason; `Backspace` in the popup drops it.
+- **`:collect_missing` works with snapshots**, on either side: from an old one it lists what is
+  nowhere in the other folder any more. A selection limits either side, and the result stays
+  until closed.
+- Fixed: `:collect_missing` counted files in the other folder's trash as there, looked at
+  200,000 files at most without saying so, and called everything missing beside a snapshot.
 - In the jump list a drive no longer says how many folders it holds: its free space stays put.
 - **The picture strip** (Konsole): reading a picture, a video or a PDF wide, the files
   around it show as a column of square thumbnails left of the preview, the current one

@@ -28,7 +28,7 @@ pub fn checksum(path: &Path) -> Option<u64> {
 }
 
 /// The same, counted as part of `work` (None too when that is stopped).
-fn checksum_for(path: &Path, work: &Work) -> Option<u64> {
+pub(crate) fn checksum_for(path: &Path, work: &Work) -> Option<u64> {
     let mut f = std::fs::File::open(path).ok()?;
     let mut h = xxhash_rust::xxh3::Xxh3::new();
     let mut buf = vec![0u8; 1 << 20];

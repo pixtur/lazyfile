@@ -150,6 +150,18 @@ impl App {
         self.free_here[i].lock().ok().and_then(|s| s.as_ref().and_then(|(p, sp)| (*p == dir || crate::drives::same_fs(p, &dir)).then_some(*sp)).flatten())
     }
 
+    /// Two folders and what of them the selection means: one folder on each side, those two;
+    /// else a side with items selected in it is only those.
+    pub(super) fn picked_sides(&self, left: PathBuf, right: PathBuf) -> (PathBuf, PathBuf, Only) {
+        let picked = |dir: &Path| -> Vec<PathBuf> { self.selection.iter().filter(|p| p.parent() == Some(dir)).cloned().collect() };
+        let (ls, rs) = (picked(&left), picked(&right));
+        // (in a snapshot: as listed)
+        let is_folder = |p: &Path| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()) || self.entries.iter().any(|e| e.path == p && e.is_dir && !e.is_symlink);
+        let one_folder = |v: &[PathBuf]| matches!(v, [p] if is_folder(p));
+        let names = |v: &[PathBuf]| (!v.is_empty()).then(|| v.iter().filter_map(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).collect::<Vec<_>>());
+        if one_folder(&ls) && one_folder(&rs) { (ls[0].clone(), rs[0].clone(), [None, None]) } else { (left, right, [names(&ls), names(&rs)]) }
+    }
+
     /// `:compare`: the two panels' folders, the active list's on the left (with the right
     /// one active, the left becomes active first).
     pub fn start_compare(&mut self) {
@@ -161,13 +173,7 @@ impl App {
         }
         let Some(right) = self.panel.as_ref().map(|p| p.dir.clone()) else { return };
         let left = self.cwd.clone();
-        // the selection: one folder on each side, those two compared; else a side with
-        // items selected in it is only those
-        let picked = |dir: &Path| -> Vec<PathBuf> { self.selection.iter().filter(|p| p.parent() == Some(dir)).cloned().collect() };
-        let (ls, rs) = (picked(&left), picked(&right));
-        let one_folder = |v: &[PathBuf]| matches!(v, [p] if std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()));
-        let names = |v: &[PathBuf]| (!v.is_empty()).then(|| v.iter().filter_map(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).collect::<Vec<_>>());
-        let (left, right, only) = if one_folder(&ls) && one_folder(&rs) { (ls[0].clone(), rs[0].clone(), [None, None]) } else { (left, right, [names(&ls), names(&rs)]) };
+        let (left, right, only) = self.picked_sides(left, right);
         if left == right {
             return self.info("Both panels show the same folder");
         }

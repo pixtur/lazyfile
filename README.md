@@ -496,7 +496,12 @@ you take it out.
   same size with another date is read to decide. Then `:collection`, `A`, and `C` into an
   inbox folder over there: **copied out of the collection, its rows become the copies**,
   so what came in stays at hand to rename and sort (`U` undoes the copy, and the rows are
-  the originals again).
+  the originals again). A selection limits its side, here or over
+  there: only that is looked for, or looked in (as in `:compare`). The
+  result stays in the command panel until you close it. **Either side can be a
+  [snapshot](#snapshots)**: in an old one, it lists what is nowhere in the other folder any
+  more. What lies in a trash there doesn't count (nor the folders in `search_skip` and
+  `compare_skip`); empty files aren't looked for.
 - **`:drop_collection`** empties it, after a question. Its file goes to the trash, so `U`
   brings it back; the files in it stay.
 - `←` (Backspace) goes back to the folder you opened it from, on the row focused if it is

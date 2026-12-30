@@ -86,7 +86,7 @@ pub struct Options {
 pub const SKIP: [&str; 8] = [".Spotlight-V100", ".Trashes", ".Trash-*", ".fseventsd", ".TemporaryItems", ".DocumentRevisions-V100", "$RECYCLE.BIN", "System Volume Information"];
 
 /// Whether a folder's name is among those left out (`*` for anything).
-fn skipped(skip: &[String], name: &str) -> bool {
+pub(crate) fn skipped(skip: &[String], name: &str) -> bool {
     skip.iter().any(|p| p == name || (p.contains('*') && crate::index::glob(p, name)))
 }
 

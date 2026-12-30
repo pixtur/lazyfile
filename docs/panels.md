@@ -127,6 +127,9 @@ see what differs between someone's installation and yours.
 - **Open one:** `→` goes into it like into a folder, read-only.
 - **Compare:** with a snapshot in one panel, `:compare` checks files by checksum.
   Syncing is off.
+- **What got lost since?** Go into an old snapshot, open the folder of today beside it, and
+  `:collect_missing` lists the files whose content is nowhere in it any more, however they
+  were renamed or sorted since. The other way round it collects what is new since then.
 - **The format** is ncdu's JSON export with an `xxh3` checksum per file, so `ncdu -f` and
   `gdu -f` open it too, and lazyfile opens their exports (compared by size and date).
   XXH3 shows that a file changed; it isn't made to resist deliberate forgery.
