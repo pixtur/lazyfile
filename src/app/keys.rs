@@ -1192,6 +1192,13 @@ impl App {
                 } else if self.cmd_shown {
                     // a running command goes on; its end shows as a message
                     self.cmd_shown = false;
+                } else if self.collection.is_some() {
+                    // out of the collection (what it holds stays): where it was opened, or home
+                    // when that isn't there any more
+                    match self.collection_from.clone().filter(|p| *p != self.cwd && super::listable(p)).or_else(dirs::home_dir) {
+                        Some(p) if self.collection_from.as_ref() != Some(&p) => self.go_to(&p),
+                        _ => self.go_up(),
+                    }
                 } else if self.panel.is_some() {
                     self.close_panel();
                 }

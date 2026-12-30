@@ -490,7 +490,7 @@ aren't unpacked. Both writing into zips and search come later (see
 
 The collection is a set of real files and folders from anywhere, gathered over time: the
 selection here, a search's hits there, a command's results. There is one. It lasts:
-leaving it, `Esc` and quitting keep it, until you drop it.
+leaving it and quitting keep it, until you drop it.
 
 It opens like a folder, with the filter, preview and keys of one. The title says which
 folder all its rows are below.
@@ -537,7 +537,8 @@ where that still exists.
   and sort (`U` undoes the copy, and the rows are the originals again).
 - **`:drop_collection`** empties it, after a question. Its file goes to the trash, so `U`
   brings it back; the files in it stay.
-- `Backspace` (or `←` on a collapsed folder) goes back to the folder you opened it from, on the row focused if it is
+- `Esc` leaves it, after clearing a filter and the selection (`Backspace` does at once; `←`
+  never): back to the folder you opened it from, on the row focused if it is
   there.
 - `… | lazyfile` adds the paths piped in, and starts in the collection.
 - The collection is a small text file, `collection.collection` (a header line, then one

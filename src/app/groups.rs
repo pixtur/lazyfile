@@ -154,14 +154,19 @@ impl App {
     }
 
     /// ← in a grouped list: with everything selected all groups collapse; on a file to its
-    /// folder line; on an open folder line it collapses. False: nothing to do here (out).
+    /// folder line; on an open folder line it collapses. Never out of the collection: that
+    /// happened by accident while collapsing. False: not in a collection.
     pub(super) fn fold(&mut self) -> bool {
-        if self.groups.is_empty() || self.view.is_empty() {
+        if self.collection.is_none() {
             return false;
+        }
+        if self.groups.is_empty() {
+            self.info("Esc leaves the collection");
+            return true;
         }
         if self.all_selected() {
             if self.groups.iter().all(|g| self.is_collapsed(g)) {
-                self.info("Esc clears the selection, then ← leaves the collection");
+                self.info("Esc clears the selection, then leaves the collection");
             } else {
                 self.collapsed.extend(self.groups.iter().map(|g| g.dir.clone()));
                 self.rebuild(None);
@@ -169,7 +174,10 @@ impl App {
             return true;
         }
         match self.group_at(self.cursor).map(|g| (g.dir.clone(), self.is_collapsed(g))) {
-            Some((_, true)) => false,
+            Some((_, true)) => {
+                self.info("Esc leaves the collection");
+                true
+            }
             Some((dir, false)) => {
                 self.collapsed.insert(dir);
                 self.rebuild(None);

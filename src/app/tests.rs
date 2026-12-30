@@ -8858,14 +8858,25 @@ fn a_collection_lists_folder_by_folder_and_says_what_is_in_a_snapshot() {
     app.reload();
     settle(&mut app);
     assert_eq!(app.cursor, 8);
-    // Esc: the filter, the selection; it doesn't leave. Backspace does
+    // Esc: the filter, the selection, then out
     app.set_filter("mp3".into());
     app.selection.insert(r.join("drive/00.mp3"));
-    for _ in 0..4 {
+    for _ in 0..2 {
         app.on_key(key(KeyCode::Esc));
     }
     assert!(app.filter.is_empty() && app.selection.is_empty() && app.collection.is_some());
-    app.on_key(key(KeyCode::Backspace));
+    // (← never leaves: on a collapsed folder line it says what does; in a plain list too)
+    app.cursor = 0;
+    for _ in 0..3 {
+        app.on_key(key(KeyCode::Left));
+    }
+    assert!(app.collection.is_some() && app.message.as_ref().is_some_and(|m| m.0.contains("Esc leaves")), "{:?}", app.message);
+    app.sort.key = listing::SortKey::Size;
+    app.rebuild(None);
+    app.on_key(key(KeyCode::Left));
+    assert!(app.collection.is_some());
+    assert!(footer(&mut app).contains("esc leave"));
+    app.on_key(key(KeyCode::Esc));
     settle(&mut app);
     assert_eq!(app.cwd, r.join("src"));
     assert_eq!(crate::collection::count(&c), 6, "it keeps what it holds");

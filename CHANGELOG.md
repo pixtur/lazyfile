@@ -56,7 +56,7 @@ made room for two panels and a jump list.
 - **The collection is listed by folder**: a line per folder, its files below. `Space` on it
   selects them, `←` and `→` collapse and open it (all of them with everything selected), `X`,
   `C`, `M` and `D` take its files. The filter finds folders too. Its title says which folder all
-  rows are below.
+  rows are below. `Esc` leaves it; `←` no longer does.
 - Rows collected inside a snapshot say so and show their size and date (they were "gone", with
   size 0).
 - **`:select_missing`** (two panels) selects the files below this folder whose content is nowhere

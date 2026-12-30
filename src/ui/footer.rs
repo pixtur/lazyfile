@@ -759,9 +759,9 @@ pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
         &[("M", "move here"), ("C", "copy here"), ("esc", "clear selection"), (":", "commands")]
     } else if app.collection.is_some() {
         match app.group_at(app.cursor) {
-            Some(g) if app.is_collapsed(g) => &[("spc", "select its files"), ("→", "open"), ("X", "uncollect"), ("bksp", "leave"), (":", "commands")],
-            Some(_) => &[("spc", "select its files"), ("←", "collapse"), ("X", "uncollect"), ("bksp", "leave"), (":", "commands")],
-            None => &[("type", "filter"), ("X", "uncollect"), ("bksp", "leave"), ("`", "go to"), ("tab", "two panels"), (":", "commands")],
+            Some(g) if app.is_collapsed(g) => &[("spc", "select its files"), ("→", "open"), ("X", "uncollect"), ("esc", "leave"), (":", "commands")],
+            Some(_) => &[("spc", "select its files"), ("←", "collapse"), ("X", "uncollect"), ("esc", "leave"), (":", "commands")],
+            None => &[("type", "filter"), ("X", "uncollect"), ("esc", "leave"), ("`", "go to"), ("tab", "two panels"), (":", "commands")],
         }
     } else {
         &[("type", "filter"), ("→", "enter/read"), ("`", "go to"), ("tab", "two panels"), (":", "commands")]
