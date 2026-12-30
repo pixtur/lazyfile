@@ -2634,7 +2634,7 @@ fn the_footer_shows_progress_and_how_to_stop_and_the_panel_closes_with_a_click()
     app.progress_clock = Some((("Copy 3 items".into(), 100), Instant::now() - Duration::from_secs(600)));
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
     let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
-    assert!(screen.contains("50% · ~10 min left  ctrl-c stop"), "the time left");
+    assert!(screen.contains("50% · ~10min left  ctrl-c stop"), "the time left");
     app.progress_clock = None;
     let at = |r: ratatui::layout::Rect| MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: r.x + 1, row: r.y, modifiers: KeyModifiers::NONE };
     let stop = app.hits.stop;
@@ -8149,7 +8149,7 @@ fn an_estimated_total_says_so_and_keeps_its_clock() {
     app.progress_clock.as_mut().unwrap().1 = began;
     app.on_msg(Msg::Ops(ops::Event::Progress(p(400, 800, true))));
     assert_eq!(app.progress_clock, Some((("Copy 1 folder".into(), 800), began)));
-    assert!(screen(&mut app).contains("~50% · ~10 min left"));
+    assert!(screen(&mut app).contains("~50% · ~10min left"));
     // the last folder read: exact
     app.on_msg(Msg::Ops(ops::Event::Progress(p(500, 1000, false))));
     assert_eq!(app.progress_clock.as_ref().unwrap().1, began);

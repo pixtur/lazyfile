@@ -150,7 +150,7 @@ fn doing(label: &str) -> String {
     format!("{ing} {rest}")
 }
 
-/// How long a running operation still takes, at its rate so far: `~20 min`; None
+/// How long a running operation still takes, at its rate so far: `~20min`; None
 /// in its first seconds (no rate yet) or without a total.
 pub fn time_left(done: u64, total: u64, elapsed: std::time::Duration) -> Option<String> {
     if done == 0 || total <= done || elapsed < std::time::Duration::from_secs(3) {
@@ -159,9 +159,13 @@ pub fn time_left(done: u64, total: u64, elapsed: std::time::Duration) -> Option<
     let secs = elapsed.as_secs_f64() * (total - done) as f64 / done as f64;
     Some(match secs as u64 {
         0..10 => "a few s left".to_string(),
-        s @ 10..60 => format!("~{} s left", s.div_ceil(5) * 5),
-        s @ 60..3600 => format!("~{} min left", s.div_ceil(60)),
-        s => format!("~{} h {} min left", s / 3600, (s % 3600).div_ceil(60).min(59)),
+        // (rounded up, and never "60s" or "60min")
+        s @ 10..=55 => format!("~{}s left", s.div_ceil(5) * 5),
+        s @ 56..=3540 => format!("~{}min left", s.div_ceil(60)),
+        s => match s.div_ceil(360) {
+            t if t % 10 == 0 => format!("~{}h left", t / 10),
+            t => format!("~{}.{}h left", t / 10, t % 10),
+        },
     })
 }
 

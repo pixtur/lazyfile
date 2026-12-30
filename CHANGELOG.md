@@ -43,6 +43,7 @@
   the total comes from the index (`~33%`) and is corrected on the way.
 - Fixed: items of a waiting job showed the spinner while another job worked on something of
   the same name (a copy waiting behind a deletion looked as if it was being deleted).
+- The time left is shorter and easier to read: `~45s`, `~20min`, `~1.9h`.
 - The progress bar fills dot by dot, and the dot worked on blinks. While a large file is
   copied, the bottom row of dots shows how far that file is. The arrow before it,
   which looked like "refresh", is gone.
@@ -145,7 +146,7 @@
   file in their place goes to the trash and is copied again. The free space and the time
   left count only what's missing; undo takes back what it added.
 - `:compare`: while it looks for moved files, the frame says how far it got and the time
-  left (`comparing… moved files 40 %  ~12 min left`), as during the walk.
+  left (`comparing… moved files 40 %  ~12min left`), as during the walk.
 - Copying or moving into a folder you can't write in (a drive mounted read-only, or a new
   drive whose top folder belongs to root) is refused at once, saying why and how to fix
   it, instead of failing at the first file after counting everything. `:zip` and
@@ -261,7 +262,7 @@
 - Command panel: among commands that match what's typed alike, the recent ones come first
   (`:c` after `:compare` offers compare first). Before, the table's order decided.
 - `:compare` says how far it got and how long it still takes: `comparing by content… 34 %
-  ~25 min left` (the two folders' sizes against the bytes passed), and by content, when
+  ~25min left` (the two folders' sizes against the bytes passed), and by content, when
   that is more than a minute, `b: by size and date, quicker`. Was only the items counted
   so far. `←` and Backspace go back to the two panels, as `Esc` does.
 - While the jump list has the focus, the list's cursor row is faded (a faint bar, its

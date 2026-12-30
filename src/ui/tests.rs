@@ -17,10 +17,13 @@ fn time_left_by_the_rate_so_far() {
     let s = Duration::from_secs;
     assert_eq!(time_left(0, 100, s(60)), None, "nothing done yet");
     assert_eq!(time_left(10, 100, s(2)), None, "too early to tell");
-    assert_eq!(time_left(50, 100, s(600)).as_deref(), Some("~10 min left"));
+    assert_eq!(time_left(50, 100, s(600)).as_deref(), Some("~10min left"));
     assert_eq!(time_left(90, 100, s(9)).as_deref(), Some("a few s left"));
-    assert_eq!(time_left(50, 100, s(42)).as_deref(), Some("~45 s left"));
-    assert_eq!(time_left(10, 100, s(1000)).as_deref(), Some("~2 h 30 min left"));
+    assert_eq!(time_left(50, 100, s(42)).as_deref(), Some("~45s left"));
+    assert_eq!(time_left(10, 100, s(1000)).as_deref(), Some("~2.5h left"));
+    // half done: as long again
+    let half = |n: u64| time_left(50, 100, s(n)).unwrap();
+    assert_eq!([55, 56, 60, 61, 3540, 3541, 3601, 6840, 7200].map(half), ["~55s left", "~1min left", "~1min left", "~2min left", "~59min left", "~1h left", "~1.1h left", "~1.9h left", "~2h left"]);
     assert_eq!(time_left(100, 100, s(60)), None, "done");
 }
 
