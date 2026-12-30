@@ -669,7 +669,7 @@ impl App {
                     Some(r) if r.path.is_dir() => {
                         let i = self.bookmarks.add_numbered(&r.path);
                         self.jump_cursor_to_bookmark(i);
-                        self.info(format!("{} (Shift+1-9: another number, Del removes it)", self.bookmarked(i)));
+                        self.info(format!("{} (Alt+1-9: another number, Del removes it)", self.bookmarked(i)));
                     }
                     _ => {}
                 }
