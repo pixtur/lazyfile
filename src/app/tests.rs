@@ -4255,6 +4255,7 @@ fn jump_list_bookmarks_numbers_and_digits() {
     let s = screen_text(&mut app);
     let column = |t: &str| s.find(t).map(|b| s[..b].chars().count() % 160).unwrap_or_else(|| panic!("no {t}: {s}"));
     assert_eq!((column("▌3 ") + 1, column("Go to")), (column("bookmarks ─"), column("bookmarks ─")), "the title, a heading and the number start together, the mark before them");
+    assert_eq!(column("▌3 "), 1, "a column free at the edge");
     // a recent folder: no empty column where the numbers are
     app.on_key(key(KeyCode::Delete));
     app.on_key(key(KeyCode::Home));

@@ -320,8 +320,9 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
         None => PEACH,
     };
     app.hits.jump_eject.clear();
-    // (a column free at each side: the cursor's mark, the gap to the list)
-    let inner = Rect { x: area.x + 1, y: area.y + 1, width: area.width.saturating_sub(2), height: area.height.saturating_sub(1) };
+    // (free at the left: a column at the edge, one for the cursor's mark; at the right the
+    // gap to the list)
+    let inner = Rect { x: area.x + 2, y: area.y + 1, width: area.width.saturating_sub(3), height: area.height.saturating_sub(1) };
     let w = inner.width as usize;
     // no frame, a line free above. What Enter does (lit: this has the keys), and behind it
     // what's typed: it filters the rows, or is a path to go to
