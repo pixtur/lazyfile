@@ -234,15 +234,29 @@ impl App {
     /// that is the one that goes.
     pub(super) fn unbookmark(&mut self, root: &Path) {
         let Some(i) = self.bookmarks.index_of(root) else { return };
-        let on = self.jump_focused().filter(|r| r.path != root);
+        let on = self.jump_focused().map(|r| r.path);
         let name = self.bookmarks.list[i].name();
         self.bookmarks.remove(i);
-        let at = on.and_then(|on| self.jump_rows().iter().position(|r| r.path == on.path));
+        self.jump_cursor_to(on);
+        self.info(format!("Removed the bookmark {name} (ctrl-z brings it back)"));
+    }
+
+    /// In the jump list: `root` is a bookmark now (removed before: as it was), the cursor
+    /// stays on its row.
+    pub(super) fn bookmark_from_list(&mut self, root: &Path) {
+        let on = self.jump_focused().map(|r| r.path);
+        let i = self.bookmarks.restore(root).unwrap_or_else(|| self.bookmarks.add_numbered(root));
+        self.jump_cursor_to(on);
+        self.info(format!("{} (its star again removes it)", self.bookmarked(i)));
+    }
+
+    /// The cursor on `path`'s row, wherever that is now; without one, near where it was.
+    fn jump_cursor_to(&mut self, path: Option<PathBuf>) {
+        let at = path.and_then(|p| self.jump_rows().iter().position(|r| r.path == p));
         if let (Some(at), Mode::History(h)) = (at, &mut self.mode) {
             h.cursor = at;
         }
         self.history_clamp();
-        self.info(format!("Removed the bookmark {name} (ctrl-z brings it back)"));
     }
 
     /// Put the jump popup's cursor on bookmark `i` (after it moved or came back).

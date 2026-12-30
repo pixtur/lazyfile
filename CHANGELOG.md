@@ -83,7 +83,7 @@ made room for two panels and a jump list.
   preview of a folder lists.
 - A new bookmark (`W`, or `Ins` in the jump list) gets the next free number, and `W` on a
   bookmarked folder removes the bookmark again (once more: back, with its number). In the
-  jump list each bookmark has a `×` to click.
+  jump list a click on the star of a row does the same.
 - With the jump list open, a click on a row of the list beside it closes it and goes there; the
   wheel scrolls that list.
 - Jump list: the rows start right below their headings, recent and found folders without the

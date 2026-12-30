@@ -376,8 +376,9 @@ the active list. No row is focused when it opens: the list still shows where you
     its own number again takes it off (the bookmark stays);
   - `Shift+↑↓` moves a bookmark up or down (its number goes along);
   - `F2` gives it a name of its own (empty: the folder's name again);
-  - a click on the `×` at the right of its row, or `Del`, removes it (only the bookmark; the
-    folder stays), `Ctrl+Z` brings it back.
+  - the star at the right of a row: outlined on a recent or found folder, a click bookmarks it;
+    filled on a bookmark, a click removes it (as `Del` does; only the bookmark, the folder
+    stays). `Ctrl+Z` brings it back.
 - **A click beside it**, on a row of the list, a folder of its path or in the preview, closes
   the jump list and goes there; the wheel scrolls the list and leaves it open.
 - **`Ctrl+E` on a drive** ejects it (see [Drives](#drives)). `Del` never does. `Ctrl+X` gives it an

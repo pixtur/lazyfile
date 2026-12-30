@@ -4311,7 +4311,7 @@ fn a_click_beside_the_jump_list_closes_it_and_goes_there() {
 }
 
 #[test]
-fn a_bookmark_is_removed_by_its_cross() {
+fn a_star_in_the_jump_list_adds_and_removes_a_bookmark() {
     let (d, mut app) = fixture();
     let r = root(&d);
     let dirs = ["a", "b", "c"].map(|n| r.join(format!("dir-{n}")));
@@ -4326,14 +4326,14 @@ fn a_bookmark_is_removed_by_its_cross() {
     }
     assert_eq!(app.jump_focused().unwrap().path, dirs[2]);
     let text = screen(&mut app);
-    assert_eq!(text.matches(" ×").count(), 3, "{text}");
-    let at = area_of(&app, |c| *c == OnClick::Unbookmark(dirs[0].clone())).expect("its cross");
+    assert_eq!(text.matches(crate::theme::icons().star).count(), 3, "{text}");
+    let at = area_of(&app, |c| *c == OnClick::Unbookmark(dirs[0].clone())).expect("its star");
     // under the mouse it stands out from the red
     let cross = |app: &mut App| {
         let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(180, 20)).unwrap();
         term.draw(|f| crate::ui::draw(f, app)).unwrap();
         let buf = term.backend().buffer();
-        at.positions().find(|p| buf[*p].symbol() == "×").map(|p| buf[p].fg).expect("in its area")
+        at.positions().find(|p| buf[*p].symbol() == crate::theme::icons().star).map(|p| buf[p].fg).expect("in its area")
     };
     let faint = cross(&mut app);
     mouse_at(&mut app, at, MouseEventKind::Moved);
@@ -4344,6 +4344,24 @@ fn a_bookmark_is_removed_by_its_cross() {
     assert_eq!(app.jump_focused().unwrap().path, dirs[2], "the cursor on its row");
     app.on_key(KeyEvent::new(KeyCode::Char('z'), KeyModifiers::CONTROL));
     assert_eq!((app.bookmarks.list.len(), app.bookmarks.by_key(1)), (3, Some(0)));
+    // a recent folder: its outlined star makes it a bookmark, the cursor stays
+    app.on_key(key(KeyCode::Esc));
+    app.go_to(&r.join("src"));
+    app.go_to(&r);
+    backtick(&mut app);
+    app.on_key(key(KeyCode::Down));
+    let on = app.jump_focused().unwrap().path;
+    assert!(screen(&mut app).contains(crate::theme::icons().no_star));
+    let at = area_of(&app, |c| *c == OnClick::Bookmark(r.join("src"))).expect("its star");
+    mouse_at(&mut app, at, PRESS);
+    assert_eq!((app.bookmarks.index_of(&r.join("src")), app.bookmarks.by_key(4)), (Some(3), Some(3)));
+    assert_eq!(app.jump_focused().unwrap().path, on);
+    assert!(app.message.as_ref().is_some_and(|m| m.0.starts_with("Bookmarked src as 4")), "{:?}", app.message);
+    // and back: among the recent ones again
+    screen(&mut app);
+    let at = area_of(&app, |c| *c == OnClick::Unbookmark(r.join("src"))).expect("its star, filled");
+    mouse_at(&mut app, at, PRESS);
+    assert!(app.jump_rows().iter().any(|row| row.kind == JumpKind::Recent && row.path == r.join("src")));
 }
 
 #[test]

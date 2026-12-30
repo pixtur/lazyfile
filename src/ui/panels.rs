@@ -371,7 +371,7 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
     // (row, where in it, how wide, the drive): notes that can be clicked
     let mut notes: Vec<(usize, u16, u16, std::path::PathBuf)> = Vec::new();
     // (not while it is asked where to move or copy)
-    let can_remove = matches!(&app.mode, Mode::History(h) if h.send.is_none());
+    let can_star = matches!(&app.mode, Mode::History(h) if h.send.is_none());
     for (i, r) in rows.iter().enumerate() {
         // where you are, with nothing typed: no row (the list shows it already; the cursor
         // there means no row is focused)
@@ -417,9 +417,9 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
         let w = (w + out).saturating_sub(if tree { 3 } else if heading { 0 } else { 1 + gutter });
         // a drive that can be ejected: its icon at the right edge
         let ejects = can_eject(app, r) && w >= EJECT_MIN;
-        // a bookmark: a × there, to remove it
-        let removes = can_remove && matches!(r.kind, JumpKind::Bookmark(_)) && w >= EJECT_MIN;
-        let w = if ejects || removes { w - EJECT_W as usize } else { w };
+        // a bookmark, or a folder that could be one: a star there, to click
+        let star = can_star && has_star(r) && w >= EJECT_MIN;
+        let w = if ejects || star { w - EJECT_W as usize } else { w };
         // the focused row: how many folders → shows (not a drive: its free space matters, and
         // it would move away for it)
         let more = if marked && !heading && !matches!(r.kind, crate::app::JumpKind::Drive) { subfolders(&r.path, app.show_hidden).filter(|n| *n > 0).map(|n| format!("  → {n} folder{}", if n == 1 { "" } else { "s" })).unwrap_or_default() } else { String::new() };
@@ -513,8 +513,9 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
                 None => Span::styled(icons().eject, fg(if marked { TEXT } else { blend(SUBTEXT, bg, 0.6) })),
             });
         }
-        if removes {
-            spans.push(Span::styled(" ×", fg(if marked { SUBTEXT } else { blend(SUBTEXT, bg, 0.4) })));
+        if star {
+            let (icon, c) = if matches!(r.kind, JumpKind::Bookmark(_)) { (icons().star, blend(accent, bg, if marked { 1.0 } else { 0.6 })) } else { (icons().no_star, blend(SUBTEXT, bg, if marked { 1.0 } else { 0.3 })) };
+            spans.push(Span::styled(format!(" {icon}"), fg(c)));
         }
         lines.push((Some(i), Line::from(spans).style(Style::default().bg(bg))));
     }
@@ -548,8 +549,12 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
         .hits
         .jump_rows
         .iter()
-        .filter(|(r, i)| can_remove && wide(r) && matches!(rows[*i].kind, JumpKind::Bookmark(_)))
-        .map(|(r, i)| (Rect { x: r.x + r.width - EJECT_W, width: EJECT_W + 1, ..*r }, crate::app::OnClick::Unbookmark(rows[*i].path.clone())))
+        .filter(|(r, i)| can_star && has_star(&rows[*i]) && (wide(r) || !matches!(rows[*i].kind, JumpKind::Bookmark(_)) && r.width as usize > EJECT_MIN))
+        .map(|(r, i)| {
+            let path = rows[*i].path.clone();
+            let click = if matches!(rows[*i].kind, JumpKind::Bookmark(_)) { crate::app::OnClick::Unbookmark(path) } else { crate::app::OnClick::Bookmark(path) };
+            (Rect { x: r.x + r.width - EJECT_W, width: EJECT_W + 1, ..*r }, click)
+        })
         .collect();
     app.hits.areas.extend(areas);
     app.hits.jump_eject = app
@@ -566,6 +571,11 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
 /// The eject icon with a space before it (a click counts on the one after it too); the row's width from which it shows.
 const EJECT_W: u16 = 2;
 const EJECT_MIN: usize = 20;
+
+/// A row of the jump list with a star: a bookmark's (filled), or one to make it one.
+fn has_star(r: &crate::app::JumpRow) -> bool {
+    matches!(r.kind, JumpKind::Bookmark(_) | JumpKind::Recent | JumpKind::Found)
+}
 
 /// A row of the jump list for a drive lazyfile can eject.
 fn can_eject(app: &App, r: &crate::app::JumpRow) -> bool {

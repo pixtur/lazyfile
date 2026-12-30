@@ -107,6 +107,7 @@ impl App {
             OnClick::UndoEarlier => self.undo_now(),
             OnClick::Index(root) => self.index_drive_at(&root),
             OnClick::Unbookmark(root) => self.unbookmark(&root),
+            OnClick::Bookmark(root) => self.bookmark_from_list(&root),
         }
         true
     }

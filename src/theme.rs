@@ -225,6 +225,9 @@ pub struct Icons {
     pub drive: &'static str,
     /// Ejects the drive (clickable).
     pub eject: &'static str,
+    /// A bookmark, and a folder that could be one (clickable).
+    pub star: &'static str,
+    pub no_star: &'static str,
 }
 
 const NERD: Icons = Icons {
@@ -235,9 +238,11 @@ const NERD: Icons = Icons {
     point: "\u{e0b0}",
     drive: "\u{f287}",
     eject: "\u{f052}",
+    star: "\u{f005}",
+    no_star: "\u{f006}",
 };
 
-const PLAIN: Icons = Icons { search: "/", filter: ">", link: "@", warn: "!", point: "▌", drive: "", eject: "⏏" };
+const PLAIN: Icons = Icons { search: "/", filter: ">", link: "@", warn: "!", point: "▌", drive: "", eject: "⏏", star: "★", no_star: "☆" };
 
 pub fn icons() -> &'static Icons {
     if icon_style() == IconStyle::Nerd { &NERD } else { &PLAIN }
