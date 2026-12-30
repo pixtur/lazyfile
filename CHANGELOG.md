@@ -48,6 +48,8 @@
   the last one asked for was), and counting sizes no longer keeps a drive in use.
 - **Counting sizes and indexing wait while a slow drive is copied from or to** (USB, spinning
   disks, network, exFAT): they no longer slow the copy down. Other drives are counted on.
+- The progress of a copy says how fast it goes (`~3.2MB/s`, over the last seconds), and the bar
+  no longer moves as the texts beside it change.
 - The time left is shorter and easier to read: `~45s`, `~20min`, `~1.9h`.
 - The progress bar fills dot by dot, and the dot worked on blinks. While a large file is
   copied, the bottom row of dots shows how far that file is. The arrow before it,

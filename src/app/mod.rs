@@ -76,6 +76,51 @@ pub enum Msg {
     Git(PathBuf, Option<crate::git::Status>),
 }
 
+/// The speed of the running operation over its last seconds.
+#[derive(Default)]
+pub struct Speed {
+    /// When how many bytes were done (the label they belong to), a few a second.
+    seen: std::collections::VecDeque<(Instant, u64)>,
+    label: String,
+    /// The speed shown, for a second (more often it would be a flicker of digits).
+    shown: Option<(Instant, u64)>,
+}
+
+impl Speed {
+    const OVER: Duration = Duration::from_secs(5);
+
+    pub(crate) fn add(&mut self, p: &ops::Progress, now: Instant) {
+        // (another operation, or the same begun again)
+        if self.label != p.label || self.seen.back().is_some_and(|(_, d)| p.done < *d) {
+            *self = Speed { label: p.label.clone(), ..Default::default() };
+        }
+        if p.bytes && self.seen.back().is_none_or(|(t, _)| now - *t >= Duration::from_millis(200)) {
+            self.seen.push_back((now, p.done));
+        }
+    }
+
+    /// Bytes a second; None while it's too early to tell.
+    pub(crate) fn now(&mut self, done: u64, now: Instant) -> Option<u64> {
+        if let Some((t, v)) = self.shown
+            && now - t < Duration::from_secs(1)
+        {
+            return Some(v);
+        }
+        // (one from before stays: a stall counts too)
+        while self.seen.get(1).is_some_and(|(t, _)| now - *t >= Self::OVER) {
+            self.seen.pop_front();
+        }
+        let (t, d) = *self.seen.front()?;
+        let took = now - t;
+        if took < Duration::from_secs(1) {
+            return None;
+        }
+        let v = (done.saturating_sub(d) as f64 / took.as_secs_f64()) as u64;
+        self.shown = Some((now, v));
+        Some(v)
+    }
+}
+
 /// A request in a lane.
 #[derive(Default)]
 struct Queued {
@@ -1007,6 +1052,8 @@ pub struct App {
     pub progress: Option<ops::Progress>,
     /// When the running batch started (its label and total): for the time left.
     pub progress_clock: Option<((String, u64), Instant)>,
+    /// How fast it goes.
+    pub speed: Speed,
     /// The rename dialog's setups that ran, the last one last (kept in the session).
     pub rename_history: Vec<crate::rename::Setup>,
     /// Paths that appeared or changed, and since when (they flash).
@@ -1254,6 +1301,7 @@ impl App {
             pending: 0,
             progress: None,
             progress_clock: None,
+            speed: Default::default(),
             rename_history: Vec::new(),
             flash: HashMap::new(),
             list_shot: Vec::new(),

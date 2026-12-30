@@ -37,6 +37,7 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
         return;
     }
     let mut stop_at: Option<u16> = None;
+    let speed = app.progress.as_ref().filter(|p| p.bytes && p.total > 0).map(|p| p.done).map(|done| app.speed.now(done, std::time::Instant::now()));
     let right: Line = if let Some(p) = &app.progress {
         // label, a bar of braille dots, percent, the item now; how to stop it
         // (no total to show a bar for: the lists' spinner instead)
@@ -51,8 +52,19 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
         }
         // the time left, once there's a rate to go by; until then the item now
         let since = app.progress_clock.as_ref().filter(|((l, t), _)| *l == p.label && *t == p.total).map(|(_, at)| at.elapsed());
-        if let Some(left) = since.and_then(|s| time_left(p.done, p.total, s)) {
-            spans.push(Span::styled(format!(" · {left}"), fg(SUBTEXT)));
+        let left = since.and_then(|s| time_left(p.done, p.total, s));
+        if p.total > 0 {
+            // each in room of its own, kept from the start: the bar left of it stays put
+            if let Some(v) = speed.filter(|_| area.width >= 100) {
+                let v = v.map(speed_text).unwrap_or_default();
+                spans.push(Span::styled(format!(" {} {v:>9}", if v.is_empty() { ' ' } else { '·' }), fg(SUBTEXT)));
+            }
+            let (text, c) = match left {
+                Some(l) => (l, SUBTEXT),
+                None => (trunc(&p.current, LEFT_W), OVERLAY0),
+            };
+            let pad = " ".repeat(LEFT_W.saturating_sub(text.width()));
+            spans.push(Span::styled(format!(" {} {text}{pad}", if text.is_empty() { ' ' } else { '·' }), fg(c)));
         } else if !p.current.is_empty() {
             spans.push(Span::styled(format!(" · {}", trunc(&p.current, 24)), fg(OVERLAY0)));
         }
@@ -150,6 +162,20 @@ fn doing(label: &str) -> String {
     format!("{ing} {rest}")
 }
 
+/// The room for the time left (`a few s left`, `~59min left`).
+const LEFT_W: usize = 12;
+
+/// `~3.2MB/s`: at most 9 wide up to 99 GB/s.
+fn speed_text(bytes: u64) -> String {
+    let (v, unit) = match bytes {
+        0..1_000_000 => (bytes as f64 / 1e3, "kB/s"),
+        1_000_000..1_000_000_000 => (bytes as f64 / 1e6, "MB/s"),
+        _ => (bytes as f64 / 1e9, "GB/s"),
+    };
+    // (whole from 100 on, and for kB)
+    if unit == "kB/s" || v >= 99.95 { format!("~{}{unit}", (v.round() as u64).min(999)) } else { format!("~{v:.1}{unit}") }
+}
+
 /// How long a running operation still takes, at its rate so far: `~20min`; None
 /// in its first seconds (no rate yet) or without a total.
 pub fn time_left(done: u64, total: u64, elapsed: std::time::Duration) -> Option<String> {
@@ -175,7 +201,7 @@ pub(super) fn progress_spans(p: &crate::ops::Progress, bg: Color) -> Vec<Span<'s
     // (the only file: the bar says it already)
     let file = (size > 0 && size < p.total / 20 * 19).then(|| done as f64 / size as f64);
     let mut v = progress_bar(p.done as f64 / p.total as f64, file, 10, blink(), bg);
-    v.push(Span::styled(format!(" {}{}%", if p.about { "~" } else { "" }, (p.done * 100 / p.total).min(100)), fg(YELLOW)));
+    v.push(Span::styled(format!(" {:>4}", format!("{}{}%", if p.about { "~" } else { "" }, (p.done * 100 / p.total).min(100))), fg(YELLOW)));
     v
 }
 
@@ -622,5 +648,12 @@ mod tests {
         assert_eq!(two(0.75, 0.25, false), "⣿⠿⠿⣀");
         assert_eq!(two(0.75, 0.25, true), "⣿⡿⠿⣀", "the file's next dot blinks");
         assert_eq!(two(0.25, 1.0, true), "⣿⣀⣀⣀", "(lit, further than the whole)");
+    }
+
+    #[test]
+    fn speeds_are_short() {
+        let v = [0, 840_000, 999_999, 3_240_000, 99_940_000, 99_960_000, 117_400_000, 999_999_999, 1_200_000_000].map(speed_text);
+        assert_eq!(v, ["~0kB/s", "~840kB/s", "~999kB/s", "~3.2MB/s", "~99.9MB/s", "~100MB/s", "~117MB/s", "~999MB/s", "~1.2GB/s"]);
+        assert!(v.iter().all(|s| s.width() <= 9));
     }
 }

@@ -1240,6 +1240,7 @@ impl App {
                 if self.progress_clock.as_ref().is_none_or(|(k, _)| *k != key) || self.progress.as_ref().is_some_and(|o| p.done < o.done) {
                     self.progress_clock = Some((key, Instant::now()));
                 }
+                self.speed.add(&p, Instant::now());
                 self.progress = Some(p);
             }
             Msg::Media(id, batch) => {

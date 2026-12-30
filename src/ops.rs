@@ -501,6 +501,8 @@ pub struct Progress {
     /// none yet, or not a folder). A folder's items are copied by name, depth first, so
     /// what sorts before it is done (`Path`'s order) and what sorts after waits.
     pub within: PathBuf,
+    /// `done` and `total` are bytes (else items).
+    pub bytes: bool,
     /// `total` is an estimate (from a drive's index) until all of it has been read.
     pub about: bool,
     /// The large file being copied now: bytes done, its size (0: none, or a small one).
@@ -1107,7 +1109,7 @@ fn transfer(sources: &[PathBuf], dest: &Path, conflict: Conflict, moving: bool, 
         total += bad_bytes;
     }
     // (folders kept: the items land below dest, not in it; shown when all is done)
-    let prog = Progress { label: batch.label.clone(), done: 0, total, current: String::new(), within: PathBuf::new(), about: !guess.roots.is_empty(), file: (0, 0), dest: under.is_none().then(|| dest.to_path_buf()) };
+    let prog = Progress { label: batch.label.clone(), done: 0, total, current: String::new(), within: PathBuf::new(), bytes: true, about: !guess.roots.is_empty(), file: (0, 0), dest: under.is_none().then(|| dest.to_path_buf()) };
     PROGRESS.with(|p| *p.borrow_mut() = prog.clone());
     if !guess.roots.is_empty() {
         guess.dest = dest.to_path_buf();
@@ -1388,7 +1390,7 @@ fn unzip_all(archives: &[PathBuf], keep: bool, batch: &mut Batch, ctx: &mut Ctx)
         bail!("{problem}");
     }
     let total: u64 = items.iter().filter(|i| !i.2).map(|i| i.1).sum();
-    PROGRESS.with(|p| *p.borrow_mut() = Progress { label: batch.label.clone(), done: 0, total, current: String::new(), within: PathBuf::new(), about: false, file: (0, 0), dest: None });
+    PROGRESS.with(|p| *p.borrow_mut() = Progress { label: batch.label.clone(), done: 0, total, current: String::new(), within: PathBuf::new(), bytes: true, about: false, file: (0, 0), dest: None });
     for (from, to, a) in plan {
         start_item(ctx, &a.file_name().unwrap_or_default().to_string_lossy());
         do_step(Planned::Extract(from, to), batch, ctx)?;
@@ -1414,7 +1416,7 @@ fn duplicate(source: &Path, target: &Path, batch: &mut Batch, ctx: &mut Ctx) -> 
         bail!("{problem}");
     }
     let total: u64 = items.iter().filter(|i| !i.2).map(|i| i.1).sum();
-    PROGRESS.with(|p| *p.borrow_mut() = Progress { label: batch.label.clone(), done: 0, total, current: String::new(), within: PathBuf::new(), about: false, file: (0, 0), dest: Some(dest.to_path_buf()) });
+    PROGRESS.with(|p| *p.borrow_mut() = Progress { label: batch.label.clone(), done: 0, total, current: String::new(), within: PathBuf::new(), bytes: true, about: false, file: (0, 0), dest: Some(dest.to_path_buf()) });
     start_item(ctx, &target.file_name().unwrap_or_default().to_string_lossy());
     do_step(Planned::Copy(source.to_path_buf(), target.to_path_buf()), batch, ctx)
 }
@@ -1446,7 +1448,7 @@ fn sync_all(copies: &[SyncCopy], moves: &[SyncMove], batch: &mut Batch, ctx: &mu
         }
     }
     let total: u64 = by_dest.iter().flat_map(|(_, i)| i).filter(|i| !i.2).map(|i| i.1).sum();
-    PROGRESS.with(|p| *p.borrow_mut() = Progress { label: batch.label.clone(), done: 0, total, current: String::new(), within: PathBuf::new(), about: false, file: (0, 0), dest: None });
+    PROGRESS.with(|p| *p.borrow_mut() = Progress { label: batch.label.clone(), done: 0, total, current: String::new(), within: PathBuf::new(), bytes: true, about: false, file: (0, 0), dest: None });
     for m in moves {
         if !exists(&m.from) || m.from_was.is_some_and(|was| Stamp::of(&m.from) != Some(was)) {
             bail!("{} changed since it was compared: compare again", m.from.display());
@@ -1507,7 +1509,7 @@ fn zip_all(folders: &[PathBuf], keep: bool, batch: &mut Batch, ctx: &mut Ctx) ->
         bail!("not enough room for the zip beside the folder ({} free, up to {} needed)", crate::listing::human_size(free), crate::listing::human_size(bytes));
     }
     // read twice: packing, then checking
-    let prog = Progress { label: batch.label.clone(), done: 0, total: bytes * 2, current: String::new(), within: PathBuf::new(), about: false, file: (0, 0), dest: None };
+    let prog = Progress { label: batch.label.clone(), done: 0, total: bytes * 2, current: String::new(), within: PathBuf::new(), bytes: true, about: false, file: (0, 0), dest: None };
     PROGRESS.with(|p| *p.borrow_mut() = prog.clone());
     for f in folders {
         let name = f.file_name().unwrap_or_default().to_string_lossy().into_owned();
@@ -1547,7 +1549,7 @@ fn pack_all(sources: &[PathBuf], to: &Path, keep: bool, batch: &mut Batch, ctx: 
         bail!("not enough room for the zip ({} free, up to {} needed)", crate::listing::human_size(free), crate::listing::human_size(bytes));
     }
     // read twice: packing, then checking
-    let prog = Progress { label: batch.label.clone(), done: 0, total: bytes * 2, current: String::new(), within: PathBuf::new(), about: false, file: (0, 0), dest: None };
+    let prog = Progress { label: batch.label.clone(), done: 0, total: bytes * 2, current: String::new(), within: PathBuf::new(), bytes: true, about: false, file: (0, 0), dest: None };
     PROGRESS.with(|p| *p.borrow_mut() = prog.clone());
     start_item(ctx, &to.file_name().unwrap_or_default().to_string_lossy());
     do_step(Planned::PackAll(sources.to_vec(), to.to_path_buf()), batch, ctx)?;

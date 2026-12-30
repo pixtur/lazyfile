@@ -2629,12 +2629,12 @@ fn the_footer_shows_progress_and_how_to_stop_and_the_panel_closes_with_a_click()
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 30)).unwrap();
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
     let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
-    assert!(screen.contains("Copying 3 items ⣿⣿⣿⣿⣿⡀⣀⣀⣀⣀ 50% · photos  ctrl-c stop"), "progress with a bar and the way to stop");
+    assert!(screen.contains("Copying 3 items ⣿⣿⣿⣿⣿⡀⣀⣀⣀⣀  50% · photos        ctrl-c stop"), "progress with a bar and the way to stop");
     // running a while: the time left instead of the item (half done in 10 min: 10 more)
     app.progress_clock = Some((("Copy 3 items".into(), 100), Instant::now() - Duration::from_secs(600)));
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
     let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
-    assert!(screen.contains("50% · ~10min left  ctrl-c stop"), "the time left");
+    assert!(screen.contains("50% · ~10min left   ctrl-c stop"), "the time left");
     app.progress_clock = None;
     let at = |r: ratatui::layout::Rect| MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: r.x + 1, row: r.y, modifiers: KeyModifiers::NONE };
     let stop = app.hits.stop;
@@ -8237,4 +8237,48 @@ fn a_click_on_the_eject_icon_ejects_and_the_list_stays() {
     assert_eq!(app.jump_focused().unwrap().path, two);
     app.on_msg(Msg::Drives(vec![disk("BUILTIN")]));
     assert!(app.ejecting.is_empty() && matches!(app.mode, Mode::History(_)));
+}
+
+#[test]
+fn the_speed_is_that_of_the_last_seconds() {
+    let t0 = Instant::now();
+    let at = |ms: u64| t0 + Duration::from_millis(ms);
+    let p = |label: &str, done: u64| ops::Progress { label: label.into(), done, total: 1 << 40, bytes: true, ..Default::default() };
+    let mut s = Speed::default();
+    // 10 MB/s for 10 s
+    s.add(&p("a", 0), at(0));
+    assert_eq!(s.now(0, at(500)), None, "too early");
+    for i in 1..=100 {
+        s.add(&p("a", i * 1_000_000), at(i * 100));
+    }
+    let v = s.now(100_000_000, at(10_000)).unwrap();
+    assert!((9_500_000..=10_500_000).contains(&v), "{v}");
+    assert_eq!(s.now(150_000_000, at(10_900)), Some(v), "kept for a second");
+    // then nothing moves: down to 0, without any more reports
+    assert!(s.now(100_000_000, at(12_500)).unwrap() < 7_000_000);
+    assert_eq!(s.now(100_000_000, at(20_000)), Some(0));
+    // the next operation starts afresh
+    s.add(&p("b", 5), at(21_000));
+    assert_eq!(s.now(5, at(21_100)), None);
+}
+
+#[test]
+fn the_progress_bar_stays_put() {
+    let (_d, mut app) = fixture();
+    app.pending = 1;
+    let place = |app: &mut App, done: u64, about: bool, current: &str| {
+        app.progress = Some(ops::Progress { label: "Copy 1 folder".into(), done, total: 100_000_000, bytes: true, about, current: current.into(), ..Default::default() });
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 20)).unwrap();
+        term.draw(|f| crate::ui::draw(f, app)).unwrap();
+        let row = screen_row(&term, "Copying 1 folder");
+        (row.split("Copying").next().unwrap().chars().count(), row)
+    };
+    let (at, _) = place(&mut app, 0, true, "a.txt");
+    let ago = |s: u64| Instant::now() - Duration::from_secs(s);
+    assert_eq!(place(&mut app, 9_000_000, true, "a much longer name than fits.txt").0, at);
+    app.progress_clock = Some((("Copy 1 folder".into(), 100_000_000), ago(4)));
+    app.speed.add(&ops::Progress { label: "Copy 1 folder".into(), bytes: true, ..Default::default() }, ago(4));
+    let (x, row) = place(&mut app, 12_800_000, true, "a.txt");
+    assert!(x == at && row.contains("~12% ·  ~3.2MB/s · ~30s left"), "{row}");
+    assert_eq!(place(&mut app, 99_000_000, false, "a.txt").0, at);
 }
