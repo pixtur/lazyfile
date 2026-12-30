@@ -318,6 +318,8 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
     // the shown lines: a heading where a section starts, then its rows
     let mut lines: Vec<(Option<usize>, Line)> = Vec::new();
     let mut last: Option<&str> = None;
+    // (row, where in it, how wide, the drive): notes that can be clicked
+    let mut notes: Vec<(usize, u16, u16, std::path::PathBuf)> = Vec::new();
     for (i, r) in rows.iter().enumerate() {
         // where you are, with nothing typed: no row (the list shows it already; the cursor
         // there means no row is focused)
@@ -372,14 +374,22 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
         let drive = if r.kind == JumpKind::Drive { app.drives.iter().find(|d| d.root == r.path) } else { None };
         let own = r.label != folder || drive.is_some();
         let name = if own { r.label.clone() } else { format!("{folder}/") };
+        // a drive: whether it has an index (in a narrow list its free space goes first)
+        let free_w = drive.map_or(0, |d| if d.read_only { 11 } else { format!("  {} free", crate::listing::rough_size(d.free)).width() });
+        let note = drive.and_then(|d| app.index_note(&d.root)).filter(|(t, _)| name.width() + t.width() + 4 + free_w <= w);
+        let note_w = note.map_or(0, |(t, _)| t.width() + 3);
+        if let Some((t, true)) = note {
+            let x: usize = spans.iter().map(|s| s.width()).sum::<usize>() + name.width() + 1;
+            notes.push((i, x as u16, t.width() as u16 + 2, r.path.clone()));
+        }
+        let w = w.saturating_sub(note_w);
         let here: String = if r.kind == JumpKind::Here || (r.path == origin && !typed) {
             " here".into()
         } else if i == 0 && typed && !r.path.is_dir() {
             " not found".into()
-        } else if let (Some(d), Ok(rest)) = (drive, r.go.strip_prefix(&r.path)) {
+        } else if let (Some(_), Ok(rest)) = (drive, r.go.strip_prefix(&r.path)) {
             // where picking it goes back to (its free space keeps its room)
-            let free = if d.read_only { 11 } else { format!("  {} free", crate::listing::rough_size(d.free)).width() };
-            let room = w.saturating_sub(name.width() + free + 4);
+            let room = w.saturating_sub(name.width() + free_w + 4);
             let t = if rest.as_os_str().is_empty() { String::new() } else { cut_middle(&format!("{}/", rest.display()), room) };
             if t.is_empty() { String::new() } else { format!("  → {t}") }
         } else {
@@ -423,6 +433,10 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
         };
         if own {
             mark(&name, bright, &ranges(&r.label), 0, &mut spans);
+            if let Some((t, offer)) = note {
+                // (what can be done: a little brighter than what is)
+                spans.push(Span::styled(format!(" ({t})"), if offer { fg(if marked { LAVENDER } else { blend(LAVENDER, bg, 0.6) }) } else { dim.italic() }));
+            }
             spans.push(Span::styled(here, dim.italic()));
             spans.push(Span::raw(" ".repeat(pad)));
             let low = drive.filter(|d| !d.read_only).map(|d| free_color(d.free_share(), app.cfg.drive_low_free)).filter(|c| *c != OVERLAY0);
@@ -463,6 +477,13 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
     let offset = at.saturating_sub(h - 1).min(at_top);
     // (where each row is: a click goes there)
     app.hits.jump_rows = lines.iter().skip(offset).take(h).enumerate().filter_map(|(k, (i, _))| i.map(|i| (Rect { y: area_rows.y + k as u16, height: 1, ..area_rows }, i))).collect();
+    let areas: Vec<_> = app
+        .hits
+        .jump_rows
+        .iter()
+        .filter_map(|(r, i)| notes.iter().find(|(n, ..)| n == i).map(|(_, x, w, root)| (Rect { x: r.x + x, width: *w, ..*r }.intersection(*r), crate::app::OnClick::Index(root.clone()))))
+        .collect();
+    app.hits.areas.extend(areas);
     let wide = |r: &Rect| r.width as usize >= EJECT_MIN + 1 + gutter;
     app.hits.jump_eject = app
         .hits

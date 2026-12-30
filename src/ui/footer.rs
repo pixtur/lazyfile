@@ -106,6 +106,12 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
             let at = hints.iter().position(|(k, _)| k == "esc").unwrap_or(hints.len());
             hints.insert(at, (k.into(), d.into()));
         }
+        if let Some(r) = app.jump_focused().filter(|r| r.kind == crate::app::JumpKind::Drive)
+            && let Some((note, true)) = app.index_note(&r.path)
+        {
+            let at = hints.iter().position(|(k, _)| k == "esc").unwrap_or(hints.len());
+            hints.insert(at, ("ctrl-x".into(), note.into()));
+        }
     }
     // keys = "vim": / filters, h and l move, commands without Shift
     if app.cfg.vim_keys() && matches!(app.mode, Mode::Normal) && !app.filtering {

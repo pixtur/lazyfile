@@ -590,6 +590,15 @@ impl App {
             self.eject_from_list(&path);
             return;
         }
+        // Ctrl+X on a drive: an index for it
+        if k.code == KeyCode::Char('x') && k.modifiers.contains(KeyModifiers::CONTROL) && let Some(JumpRow { kind: JumpKind::Drive, path, .. }) = self.jump_focused() {
+            match self.index_note(&path) {
+                Some((_, true)) => self.index_drive_at(&path),
+                Some((note, _)) => self.info(format!("This drive is {}", note.trim_end_matches('…'))),
+                None => self.info("No index for this drive from here (:index_drive on it makes one)"),
+            }
+            return;
+        }
         let Mode::History(h) = &mut self.mode else { return };
         match k.code {
             KeyCode::Esc if !h.filter.is_empty() => {

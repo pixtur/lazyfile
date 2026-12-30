@@ -797,9 +797,15 @@ impl App {
     /// whenever the drive is plugged in), and the whole drive counted in the
     /// background to fill it.
     pub(super) fn index_drive(&mut self) {
-        let Some(d) = self.drives.iter().find(|d| self.cwd.starts_with(&d.root)) else {
-            return self.fail("Not on a drive: indexes are for drives in the sidebar");
+        let Some(root) = self.drives.iter().find(|d| self.cwd.starts_with(&d.root)).map(|d| d.root.clone()) else {
+            return self.fail("Not on a drive: indexes are for the drives in the jump list");
         };
+        self.index_drive_at(&root);
+    }
+
+    /// The same for the drive mounted at `root`.
+    pub(super) fn index_drive_at(&mut self, root: &Path) {
+        let Some(d) = self.drives.iter().find(|d| d.root == root) else { return };
         let Some(dir) = self.index_dir.clone() else { return };
         let Some(uuid) = crate::drives::fs_uuid(&d.dev) else {
             return self.fail(format!("{}: can't tell this drive's file system id", d.label));

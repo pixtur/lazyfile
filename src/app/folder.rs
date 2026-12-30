@@ -8,10 +8,10 @@ impl App {
     /// it is saved.
     pub(super) fn attach_indexes(&mut self) {
         let Some(dir) = self.index_dir.clone() else { return };
-        let now: Vec<(PathBuf, String)> = self
-            .drives
-            .iter()
-            .filter_map(|d| Some((d, crate::drives::fs_uuid(&d.dev)?)))
+        let known: Vec<(&crate::drives::Drive, String)> = self.drives.iter().filter_map(|d| Some((d, crate::drives::fs_uuid(&d.dev)?))).collect();
+        self.indexable = known.iter().map(|(d, _)| d.root.clone()).collect();
+        let now: Vec<(PathBuf, String)> = known
+            .into_iter()
             // in the config, or indexed before (:index_drive): its index file is there
             .filter(|(d, uuid)| crate::index::wanted(&self.cfg.index, &d.root, &d.label) || dir.join(format!("{uuid}.gz")).exists() || self.indexed.contains(&d.root))
             .map(|(d, uuid)| (d.root.clone(), uuid))
@@ -25,6 +25,22 @@ impl App {
             }
         }
         self.indexed = now.into_iter().map(|(r, _)| r).collect();
+    }
+
+    /// What the jump list says about a drive's index, and whether picking that starts
+    /// counting it.
+    pub fn index_note(&self, root: &Path) -> Option<(&'static str, bool)> {
+        use crate::sizes::IndexState;
+        if self.sizes.indexing().is_some_and(|(r, _)| r == root) {
+            return Some(("indexing…", false));
+        }
+        match self.sizes.index_state(root) {
+            Some((IndexState::Complete, _)) => Some(("indexed", false)),
+            Some((IndexState::Filling, _)) => Some(("indexing…", false)),
+            Some((IndexState::Unfinished, _)) => Some(("finish index", true)),
+            // (an external one: the others are quick to count; being read: said in a moment)
+            None => (self.sizes.enabled && !self.indexed.iter().any(|r| r == root) && self.indexable.iter().any(|r| r == root) && self.drives.iter().any(|d| d.root == root && !d.internal)).then_some(("add index", true)),
+        }
     }
 
     /// Show `dir`, with the cursor on `focus` (a name) if given.

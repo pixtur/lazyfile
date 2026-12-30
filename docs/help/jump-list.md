@@ -20,7 +20,8 @@ Bookmarks exist only because you added them:
 - `W` in the list, or `Insert` here, bookmarks a folder.
 - `Shift+1`…`9` gives a row that number; `Shift+↑↓` moves it.
 - `F2` names it; `Del` removes it (`Ctrl+Z` brings it back).
-- `Del` on a drive ejects it.
+- `Ctrl+E` on a drive ejects it; `Ctrl+X` gives it an index, which shows its slow folders at
+  once (its row says `(indexed)` then).
 
 ## Moving and copying
 

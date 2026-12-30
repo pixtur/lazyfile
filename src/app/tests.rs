@@ -8866,3 +8866,51 @@ fn a_collection_lists_folder_by_folder_says_what_is_in_a_snapshot_and_esc_leaves
     assert_eq!(app.cwd, r.join("src"));
     assert_eq!(crate::collection::count(&c), 6, "it keeps what it holds");
 }
+
+#[test]
+#[cfg(not(windows))]
+fn the_jump_list_says_which_drives_have_an_index_and_adds_one() {
+    let (d, mut app) = fixture();
+    let disk = |n: &str| crate::drives::Drive { root: d.path().join(n), label: n.into(), fs: "vfat".into(), dev: String::new(), free: 1, total: 2, read_only: false, internal: n == "BUILTIN" };
+    for n in ["BUILTIN", "ONE", "TWO"] {
+        std::fs::create_dir_all(d.path().join(n).join("sub")).unwrap();
+    }
+    let one = d.path().join("ONE");
+    app.on_msg(Msg::Drives(vec![disk("BUILTIN"), disk("ONE"), disk("TWO")]));
+    app.indexable = vec![d.path().join("BUILTIN"), one.clone()];
+    backtick(&mut app);
+    let row = |app: &mut App, name: &str| {
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(180, 30)).unwrap();
+        term.draw(|f| crate::ui::draw(f, app)).unwrap();
+        screen_row(&term, name)
+    };
+    assert!(row(&mut app, "ONE").contains("ONE (add index)"), "{}", row(&mut app, "ONE"));
+    assert!(row(&mut app, "ONE").contains(" free"), "beside its free space");
+    assert!(!row(&mut app, "TWO").contains("index") && !row(&mut app, "BUILTIN").contains("index"), "only where one can be made, and helps");
+    // a click on it, and Ctrl+X, ask for one (this drive has no device: said)
+    let at = app.hits.areas.iter().find(|(_, c)| matches!(c, OnClick::Index(p) if *p == one)).unwrap().0;
+    mouse_at(&mut app, at, PRESS);
+    assert!(app.message.as_ref().is_some_and(|m| m.0.contains("ONE: can't tell")), "{:?}", app.message);
+    assert!(matches!(app.mode, Mode::History(_)), "the list stays open");
+    app.message = None;
+    while app.jump_focused().is_none_or(|r| r.path != one) {
+        app.on_key(key(KeyCode::Down));
+    }
+    assert!(footer(&mut app).contains("ctrl-x add index"), "{}", footer(&mut app));
+    app.on_key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL));
+    assert!(app.message.as_ref().is_some_and(|m| m.0.contains("ONE: can't tell")), "{:?}", app.message);
+    // with one, counted to its end
+    app.sizes.attach_index(one.clone(), d.path().join("side-one.gz"));
+    let t = Instant::now();
+    while app.sizes.index_state(&one).is_none() {
+        assert!(t.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    app.sizes.count_all(&one);
+    while app.index_note(&one) != Some(("indexed", false)) {
+        assert!(matches!(app.index_note(&one), Some(("indexing…", false))) && t.elapsed() < Duration::from_secs(5), "{:?}", app.index_note(&one));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let text = screen(&mut app);
+    assert!(text.contains("ONE (indexed)"), "{text}");
+}

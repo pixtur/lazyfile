@@ -798,6 +798,8 @@ pub enum OnClick {
     Redo,
     /// The undo popup, opened to look (or closed again).
     UndoList,
+    /// An index for this drive.
+    Index(PathBuf),
 }
 
 /// Screen areas of the last frame, for the mouse.
@@ -1166,6 +1168,8 @@ pub struct App {
     /// Where drive indexes are kept, and the drives (mount points) using one now.
     index_dir: Option<PathBuf>,
     indexed: Vec<PathBuf>,
+    /// Drives that could get one (their file system has an id).
+    pub(crate) indexable: Vec<PathBuf>,
     /// How long showing a folder waits for its listing before showing "reading…".
     pub list_wait: Duration,
     /// How long reading the other list again waits: not at all (the old one stays shown).
@@ -1435,6 +1439,7 @@ impl App {
             loading: None,
             index_dir: env.index_dir.clone(),
             indexed: Vec::new(),
+            indexable: Vec::new(),
             // tests: wait, so a busy machine doesn't make them flaky
             list_wait: if cfg!(test) { Duration::from_secs(10) } else { LIST_WAIT },
             refresh_wait: if cfg!(test) { Duration::from_secs(10) } else { Duration::ZERO },

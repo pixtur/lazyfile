@@ -374,7 +374,8 @@ the active list. No row is focused when it opens: the list still shows where you
   - `Shift+↑↓` moves a bookmark up or down (its number goes along);
   - `F2` gives it a name of its own (empty: the folder's name again);
   - `Del` removes it (only the bookmark; the folder stays), `Ctrl+Z` brings it back.
-- **`Ctrl+E` on a drive** ejects it (see [Drives](#drives)). `Del` never does.
+- **`Ctrl+E` on a drive** ejects it (see [Drives](#drives)). `Del` never does. `Ctrl+X` gives it an
+  index.
 - Capital letters don't filter (the filter ignores case); `Shift+Q` quits lazyfile.
 - `W` in the list bookmarks the focused folder (on a file: the one shown), at the end,
   without a number.
@@ -396,7 +397,9 @@ in the **drives** section of the [jump list](#jump-list), and leave it when they
 unmounted; a message says when one is plugged in. Each shows its name and its free
 space; the free space turns peach when less than 15 % is left and red below 5 %
 (`drive_low_free`), in the jump list as on the bottom of the list's frame (for the
-drive you're on). A drive you use often can be a bookmark with a number like any folder.
+drive you're on). An external drive also says whether it has an [index](#folder-sizes): `(indexed)`,
+`(indexing…)`, or `(add index)`, which a click or `Ctrl+X` does (`(finish index)`: one stopped
+halfway). A drive you use often can be a bookmark with a number like any folder.
 
 Before copying onto another disk, lazyfile checks, and refuses before writing anything:
 - that it fits in the free space;
