@@ -326,7 +326,8 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
     // no frame, a line free above. What Enter does (lit: this has the keys), and behind it
     // what's typed: it filters the rows, or is a path to go to
     let verb = h.send.as_ref().map_or_else(|| "Go to".to_string(), |s| s.title(&app.count_of(&s.sources)));
-    let verb = trunc(&verb, w.saturating_sub(16).max(5));
+    let top_w = w.saturating_sub(EJECT_W as usize + 1);
+    let verb = trunc(&verb, top_w.saturating_sub(16).max(5));
     let ic = icons();
     let mut top = vec![Span::styled(verb, fg(accent).bold()), Span::styled(format!(" {} ", ic.search), fg(accent))];
     if filter.is_empty() {
@@ -335,11 +336,18 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
         top.push(Span::styled("n", super::footer::at_cursor(hint)));
         top.push(Span::styled("ame or path", hint));
     } else {
-        let room = w.saturating_sub(1 + top.iter().map(|s| s.width()).sum::<usize>());
+        let room = top_w.saturating_sub(1 + top.iter().map(|s| s.width()).sum::<usize>());
         top.push(Span::styled(trunc_start(&filter, room), fg(if rows.is_empty() { RED } else { TEXT }).bold()));
         top.push(Span::styled(" ", super::footer::at_cursor(fg(TEXT))));
     }
-    f.render_widget(Paragraph::new(Line::from(top)), Rect { height: inner.height.min(1), ..inner });
+    let line = Rect { height: inner.height.min(1), ..inner };
+    f.render_widget(Paragraph::new(Line::from(top)), Rect { width: top_w as u16, ..line });
+    // at its end, above the stars: closes it
+    if w >= EJECT_MIN {
+        let close = Rect { x: line.right() - EJECT_W, width: EJECT_W + 1, ..line };
+        f.render_widget(Paragraph::new(Span::styled(" ×", fg(blend(SUBTEXT, BASE, 0.6)))), close);
+        app.hits.areas.push((close, crate::app::OnClick::CloseJump));
+    }
     // (gone into a folder: it first, its subfolders hang from it)
     let drilled = rows.first().is_some_and(|r| r.kind == JumpKind::Drilled);
     let tree_c = blend(accent, BASE, 0.45);

@@ -86,6 +86,7 @@ made room for two panels and a jump list.
   jump list a click on the star of a row does the same.
 - With the jump list open, a click on a row of the list beside it closes it and goes there; the
   wheel scrolls that list.
+- Jump list: a `×` at the top right closes it.
 - Jump list: no frame around it any more; what's typed stands behind the title, with a bar as
   the cursor; the collection stands above the bookmarks, with an icon.
 - Jump list: the rows start right below their headings, recent and found folders without the

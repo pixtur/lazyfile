@@ -379,6 +379,7 @@ the active list. No row is focused when it opens: the list still shows where you
   - the star at the right of a row: outlined on a recent or found folder, a click bookmarks it;
     filled on a bookmark, a click removes it (as `Del` does; only the bookmark, the folder
     stays). `Ctrl+Z` brings it back.
+- **The `×`** at its top right closes it, back where you opened it (as `Esc`).
 - **A click beside it**, on a row of the list, a folder of its path or in the preview, closes
   the jump list and goes there; the wheel scrolls the list and leaves it open.
 - **`Ctrl+E` on a drive** ejects it (see [Drives](#drives)). `Del` never does. `Ctrl+X` gives it an

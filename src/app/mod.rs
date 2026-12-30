@@ -941,6 +941,8 @@ pub enum OnClick {
     Into(PathBuf),
     /// The part of the path that doesn't fit: the jump list.
     Jump,
+    /// The × of the jump list: closed, back where it was opened.
+    CloseJump,
     Undo,
     Redo,
     /// The undo popup, opened to look (or closed again).

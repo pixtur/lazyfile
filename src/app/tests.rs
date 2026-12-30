@@ -4290,6 +4290,29 @@ fn jump_list_bookmarks_numbers_and_digits() {
 }
 
 #[test]
+fn the_cross_of_the_jump_list_closes_it_where_it_was_opened() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    app.go_to(&r.join("src"));
+    app.go_to(&r);
+    backtick(&mut app);
+    app.on_key(key(KeyCode::Down));
+    assert_eq!(app.cwd, r.join("src"));
+    // (with something typed, too: Esc would clear that first)
+    type_text(&mut app, "sr");
+    let text = screen(&mut app);
+    let row: String = text.chars().skip(180).take(180).collect();
+    let at = area_of(&app, |c| *c == OnClick::CloseJump).expect("its cross");
+    assert!(row.contains("Go to") && at.y == 1, "{row}");
+    assert_eq!(row.chars().nth(at.x as usize + 1), Some('×'));
+    // in the column of the stars
+    let star = area_of(&app, |c| matches!(c, OnClick::Bookmark(_))).expect("a star");
+    assert_eq!(star.x, at.x);
+    mouse_at(&mut app, at, PRESS);
+    assert!(matches!(app.mode, Mode::Normal) && app.cwd == r);
+}
+
+#[test]
 fn a_click_beside_the_jump_list_closes_it_and_goes_there() {
     let (d, mut app) = fixture();
     let r = root(&d);

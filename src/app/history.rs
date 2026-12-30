@@ -638,12 +638,7 @@ impl App {
             c if c == jump && echo => return,
             // back where the list was opened
             c if c == KeyCode::Esc || (c == jump && !typed) => {
-                let origin = h.origin.clone();
-                self.mode = Mode::Normal;
-                if origin != self.cwd {
-                    self.look_at(&origin);
-                }
-                return;
+                return self.jump_leave();
             }
             // Shift+↑↓: move the bookmark up or down (its number goes along)
             KeyCode::Up | KeyCode::Down if shift => {
@@ -791,6 +786,14 @@ impl App {
         let changed = matches!(&self.mode, Mode::History(h) if h.cursor != before) || matches!(k.code, KeyCode::Char(_) | KeyCode::Backspace | KeyCode::Esc);
         if changed {
             self.history_follow();
+        }
+    }
+
+    /// Close the jump list, back where it was opened.
+    pub(super) fn jump_leave(&mut self) {
+        let Mode::History(h) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
+        if h.origin != self.cwd {
+            self.look_at(&h.origin);
         }
     }
 
