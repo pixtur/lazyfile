@@ -8389,7 +8389,11 @@ fn folders_of_the_path_can_be_clicked() {
         {
             let name: String = top.chars().skip(r.x as usize).take(r.width as usize).collect();
             // (`p` is the folder below it on the way here)
-            assert_eq!(p.parent().unwrap().file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or("/".into()), name, "{top}");
+            match p.parent().unwrap().file_name() {
+                Some(n) => assert_eq!(n.to_string_lossy(), name, "{top}"),
+                // (the topmost: "/", or a drive on Windows)
+                None => assert!(name == "/" || name.ends_with(':'), "{name}: {top}"),
+            }
         }
     }
     let src = area_of(&app, |c| *c == OnClick::Up(r.join("src/one"))).expect("src/ is there");

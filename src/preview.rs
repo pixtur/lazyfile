@@ -1190,11 +1190,17 @@ pub(crate) mod tests {
         // on while b is still being made: shown when that is done, not made again
         tx.send(job("b", &["c", "d", "e"], false)).unwrap();
         assert_eq!(orx.recv_timeout(wait).unwrap().to_str(), Some("b"), "the newest only");
+        // (a too, if it was begun before b was asked for)
+        let t = std::time::Instant::now();
+        while !["b", "c", "d", "e"].iter().all(|n| made().contains(&PathBuf::from(n))) && t.elapsed() < wait {
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
         until(4);
-        let mut all = made();
+        let once = made();
+        let mut all = once.clone();
         all.sort();
         all.dedup();
-        assert_eq!(all.len(), made().len(), "each once: {:?}", made());
+        assert_eq!(all.len(), once.len(), "each once: {once:?}");
         // ready: there at once (and nothing else to do)
         tx.send(job("c", &[], false)).unwrap();
         assert_eq!(orx.recv_timeout(wait).unwrap().to_str(), Some("c"));
