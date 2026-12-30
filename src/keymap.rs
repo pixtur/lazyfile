@@ -70,7 +70,7 @@ pub const ACTIONS: &[Action] = &[
     a("copy", "C", "", "Copy: under a new name beside it (tab: elsewhere); a selection: pick where in the jump list (to the other of two panels; here what is selected elsewhere)"),
     a("rename", "R", "", "Rename"),
     a("duplicate", "alt-d", "", "A copy beside it, under a name you give (the next version suggested: v02, v03)"),
-    a("compare", "", "", "Compare the two panels' folders"),
+    a("compare", "", "", "Two files selected: their differences. Two panels: compare their folders"),
     a("config", "", "", "Open the config file in quick edit (made with every default, commented, if there's none)"),
     a("config_reset", "", "", "The config file back to the defaults (the old one is kept for undo)"),
     a("snapshot", "", "", "A snapshot of the selection or the focused folder (names, sizes, dates, checksums), written into the shown folder"),
@@ -180,6 +180,8 @@ pub enum When {
     OnArchive,
     /// Something is selected.
     Selected,
+    /// Exactly two items are selected.
+    TwoSelected,
     /// Selected items are in more than one folder, or not here.
     SelectedElsewhere,
     /// Two panels are open.
@@ -216,6 +218,7 @@ impl When {
             When::OnFile => c.on_file,
             When::OnArchive => c.on_archive,
             When::Selected => c.selected > 0,
+            When::TwoSelected => c.selected == 2,
             When::SelectedElsewhere => c.selected_elsewhere,
             When::TwoPanels => c.two_panels,
             When::InArchive => c.in_archive,
@@ -293,7 +296,8 @@ fn when_of(name: &str) -> &'static [When] {
         "select_all" | "invert_selection" => &[Selected],
         "zip_each" => &[OnFolder],
         "extract" => &[OnArchive, InArchive],
-        "swap_sides" | "compare" => &[TwoPanels],
+        "swap_sides" => &[TwoPanels],
+        "compare" => &[TwoPanels, TwoSelected],
         "snapshot" => &[OnFolder, Selected],
         "wrap" => &[Reading],
         "uncollect" | "drop_collection" => &[InCollection],

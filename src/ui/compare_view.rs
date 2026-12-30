@@ -244,10 +244,78 @@ pub(super) fn state_color(s: crate::compare::State) -> Color {
     }
 }
 
+/// `:compare` on two files: which they are, then what differs, over the whole width.
+fn draw_two_files(f: &mut Frame, area: Rect, app: &mut App) {
+    use crate::compare::{Diff, State};
+    let wrap = app.wrap;
+    let Mode::Compare(c) = &mut app.mode else { return };
+    let dim = fg(OVERLAY0);
+    let block = panel_block(LAVENDER).title(Line::from(vec![Span::raw(" "), Span::styled("Compare", fg(LAVENDER).bold()), Span::raw(" ")]));
+    let inner = block.inner(area);
+    f.render_widget(block, area);
+    let inner = Rect { x: inner.x + 1, width: inner.width.saturating_sub(2), ..inner };
+    let width = inner.width as usize;
+    let row = c.focused().cloned();
+    // each file: its side's color, as its lines have below; the sizes and dates line up
+    let side = |p: &Path, m: Option<&crate::compare::Meta>, col: Color| -> Line<'static> {
+        let facts = m.map(|m| format!("  {:>8}  {}", human_size(m.size), m.modified.map(crate::dates::long).unwrap_or_default())).unwrap_or_default();
+        let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let mut folder = p.parent().map(tilde).unwrap_or_default();
+        if !folder.ends_with('/') {
+            folder.push('/');
+        }
+        let room = width.saturating_sub(2 + facts.width());
+        let name = trunc_middle(&name, room);
+        let folder = if folder.width() + name.width() <= room { folder } else { String::new() };
+        let gap = room.saturating_sub(folder.width() + name.width());
+        Line::from(vec![Span::styled("▌ ", fg(col)), Span::styled(folder, dim), Span::styled(name, fg(col).bold()), Span::raw(" ".repeat(gap)), Span::styled(facts, fg(SUBTEXT))])
+    };
+    let mut head = vec![side(&c.left, row.as_ref().and_then(|r| r.left.as_ref()), GREEN), side(&c.right, row.as_ref().and_then(|r| r.right.as_ref()), BLUE), Line::raw("")];
+    let mut body = Vec::new();
+    match &row {
+        None if c.outcome.is_some() => head.push(Line::styled("Can't read both files", fg(RED))),
+        None => head.push(Line::styled("reading both…", dim)),
+        Some(r) if r.state == State::Same => head.push(Line::styled(if r.same_content { "The same contents, only the date differs" } else { "The same contents" }, fg(GREEN).bold())),
+        Some(r) => match c.diffs.get(&r.rel) {
+            None => head.push(Line::styled("reading both…", dim)),
+            Some(Diff::Text { left_only: 0, right_only: 0, .. }) => head.push(Line::styled("The same lines: only line breaks differ", fg(PEACH))),
+            Some(d) => body = diff_lines(d, width, wrap),
+        },
+    }
+    let h = (head.len() as u16).min(inner.height);
+    f.render_widget(Paragraph::new(head), Rect { height: h, ..inner });
+    // the counts and the map of the changes stay on top, the lines scroll
+    let at = Rect { y: inner.y + h, height: inner.height - h, ..inner };
+    let fixed = if matches!(c.diffs.get(""), Some(Diff::Text { .. } | Diff::Binary { .. })) { 4.min(body.len()) } else { 0 };
+    let lines = body.split_off(fixed);
+    let fh = (fixed as u16).min(at.height);
+    f.render_widget(Paragraph::new(body), Rect { height: fh, ..at });
+    let at = Rect { y: at.y + fh, height: at.height - fh, ..at };
+    // the last start that still fills the view (wrapped, a line is several rows)
+    let rows = |l: &Line| if wrap { l.width().max(1).div_ceil(width.max(1)) } else { 1 };
+    // (words wrap whole: some more rows than counted, so it may scroll a bit past the end)
+    let mut left = if wrap { at.height as usize * 3 / 4 } else { at.height as usize };
+    let fits = lines.iter().rev().take_while(|l| { let n = rows(l); let ok = n <= left; left = left.saturating_sub(n); ok }).count();
+    let last = lines.len() - fits.max(1).min(lines.len());
+    c.diff_scroll = c.diff_scroll.min(last);
+    let (offset, total) = (c.diff_scroll, lines.len());
+    let mut text = Paragraph::new(lines.into_iter().skip(offset).collect::<Vec<_>>());
+    if wrap {
+        text = text.wrap(ratatui::widgets::Wrap { trim: false });
+    }
+    f.render_widget(text, at);
+    app.hits.list = Rect::default();
+    app.hits.preview = area;
+    scrollbar(f, Rect { y: at.y, height: at.height, ..area }, total, fits.max(1), offset, LAVENDER);
+}
+
 /// `:compare`: the list of pairs, the options and counts on top, the focused pair's
 /// facts on the right (at the width of the two panels' preview; hidden when narrow).
 pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
     use crate::compare::State;
+    if matches!(&app.mode, Mode::Compare(c) if c.files) {
+        return draw_two_files(f, area, app);
+    }
     let dates_c = lit_style(app, Lit::CompareDates, SUBTEXT);
     let shown_c = lit_style(app, Lit::CompareShown, SUBTEXT);
     let (magnitude_sizes, underline, wrap) = (app.cfg.magnitude_sizes(), app.cfg.size_underline, app.wrap);

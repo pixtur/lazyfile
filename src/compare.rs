@@ -516,6 +516,26 @@ fn stored_sum(path: &Path) -> Option<u64> {
     crate::archive::index(&archive).ok()?.hash(&inner)
 }
 
+/// Two files, whatever their names, as one row (its path empty). None: stopped.
+pub fn compare_files(left: &Path, right: &Path, stop: &dyn Fn() -> bool) -> Option<Outcome> {
+    let meta = |p: &Path| std::fs::metadata(p).ok().filter(|m| m.is_file()).map(|m| Meta { is_dir: false, size: m.len(), modified: m.modified().ok(), files: 0 });
+    let (Some(l), Some(r)) = (meta(left), meta(right)) else {
+        return Some(Outcome { unreadable: vec![String::new()], ..Outcome::default() });
+    };
+    let same = l.size == r.size && same_bytes(left, right, stop) == Some(true);
+    if stop() {
+        return None;
+    }
+    let state = match state_of(&l, &r) {
+        _ if same => State::Same,
+        // (the same size and date say nothing here: they were read)
+        State::Same => State::Differs,
+        s => s,
+    };
+    let same_content = same && !same_date(l.modified, r.modified, true);
+    Some(Outcome { rows: vec![Row { rel: String::new(), left: Some(l), right: Some(r), state, same_content, moved: None }], ..Outcome::default() })
+}
+
 /// Whether two files hold the same bytes (None: unreadable or stopped).
 pub fn same_bytes(a: &Path, b: &Path, stop: &dyn Fn() -> bool) -> Option<bool> {
     use std::io::Read;

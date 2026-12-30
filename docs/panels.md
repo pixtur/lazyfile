@@ -39,6 +39,7 @@ rate so far, and choosing and syncing wait until it's done.
   `.Trash-*`, `$RECYCLE.BIN`, `System Volume Information`, …: `compare_skip` in the
   [config](config.md)) and those in `search_skip`; the bottom rule counts them
   (`skipped 3`).
+- **One panel:** two selected folders are compared the same way.
 - **From a copy:** when names exist already where you copy or move to, `s` in the question
   opens this view with just those items, the originals on the left. One panel is enough.
 
@@ -108,6 +109,20 @@ Choose rows, check, go:
   before. Undo takes the moves back too, and removes the folders made for them.
 - It's one undo step: `u` undoes the whole sync.
 - Nothing is ever deleted to make two folders match.
+
+## Comparing two files
+
+Select two files, from any folders, and `:compare` shows what differs in them: text line by
+line with the changed words marked, other files as a hex dump of the differing bytes. The
+upper one in the list is the left one (green), the other the right one (blue). It says so when
+the contents are the same, or only the line breaks differ.
+
+`↑↓` `PgUp` `PgDn` `Home` `End` scroll, `w` wraps long lines, `Ctrl+X` swaps the two, `F5` reads
+them again, `Esc` goes back.
+
+With two panels, one file selected on each side works the same. Two selected on the same side
+are compared with the other panel's folder, as any selection there. Files inside archives and
+snapshots can't be read here.
 
 ## Snapshots
 

@@ -259,6 +259,8 @@ pub enum Mode {
 
 /// The compare view (`:compare`): two folders, their differences as one list.
 pub struct CompareView {
+    /// `left` and `right` are two files: only their differences, no list.
+    pub files: bool,
     pub left: PathBuf,
     pub right: PathBuf,
     /// A side narrowed to the items selected in it (their names; None: all of it).
@@ -323,6 +325,7 @@ impl CompareView {
     /// may have been replaced since the view was made).
     pub fn refilter_at(&mut self, at: Option<String>) {
         self.view = match self.rows() {
+            Some(o) if self.files => (0..o.rows.len()).collect(),
             Some(o) => (0..o.rows.len()).filter(|&i| self.show.lists(&o.rows[i]) && self.one_way.is_none_or(|d| self.dir(&o.rows[i]) == d)).collect(),
             None => Vec::new(),
         };
@@ -340,6 +343,9 @@ impl CompareView {
     /// has none (the same bytes).
     pub fn diff_paths(&self, r: &crate::compare::Row) -> Option<(PathBuf, PathBuf)> {
         use crate::compare::path_of;
+        if self.files {
+            return (r.state != crate::compare::State::Same).then(|| (self.left.clone(), self.right.clone()));
+        }
         let file = |m: &Option<crate::compare::Meta>| m.as_ref().is_some_and(|m| !m.is_dir);
         if let Some(m) = &r.moved {
             if m.sure {

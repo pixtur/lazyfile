@@ -164,9 +164,31 @@ impl App {
 
     /// `:compare`: the two panels' folders, the active list's on the left (with the right
     /// one active, the left becomes active first).
+    ///
+    /// Two files selected: those two, as two folders with one panel. (Two panels, both
+    /// selected on one side: compared with the other side, like any selection there.)
     pub fn start_compare(&mut self) {
+        let mut two = self.ordered_selection();
+        let one_side = self.panel.as_ref().is_some_and(|p| [&self.cwd, &p.dir].iter().any(|d| two.iter().all(|s| s.parent() == Some(d.as_path()))));
+        if two.len() == 2 && !one_side {
+            // (as the panels are: the left one's first)
+            if let Some(p) = self.panel.as_ref().filter(|_| !self.active_left)
+                && two[1].parent() == Some(p.dir.as_path())
+            {
+                two.swap(0, 1);
+            }
+            let (left, right) = (two[0].clone(), two[1].clone());
+            if two.iter().all(|p| std::fs::metadata(p).is_ok_and(|m| m.is_file())) {
+                // (what an earlier try said would lie on the differences)
+                self.message = None;
+                return self.compare_pair(left, right, [None, None], true);
+            }
+            if self.panel.is_none() && two.iter().all(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir())) {
+                return self.compare_pair(left, right, [None, None], false);
+            }
+        }
         if self.panel.is_none() {
-            return self.info("Compare only works in the two-panel layout");
+            return self.info("Compare: select two files (or two folders), or open the other folder beside this one (tab)");
         }
         if !self.active_left {
             self.swap_panel();
@@ -189,7 +211,13 @@ impl App {
     }
 
     fn compare_folders(&mut self, left: PathBuf, right: PathBuf, only: Only) {
+        self.compare_pair(left, right, only, false);
+    }
+
+    /// `files`: two files instead of two folders.
+    fn compare_pair(&mut self, left: PathBuf, right: PathBuf, only: Only, files: bool) {
         self.mode = Mode::Compare(Box::new(CompareView {
+            files,
             read_only: [crate::drives::read_only(&left), crate::drives::read_only(&right)],
             one_way: None,
             left,
@@ -215,7 +243,7 @@ impl App {
             asking: None,
             auto_chosen: false,
             syncing: false,
-            reading: false,
+            reading: files,
             diff_scroll: 0,
         }));
         self.run_compare();
@@ -243,6 +271,14 @@ impl App {
         c.dirs.clear();
         c.chosen.clear();
         let (l, r, only, opts, g, seen, stop) = (c.left.clone(), c.right.clone(), c.only.clone(), c.opts, c.generation, c.seen.clone(), c.stop.clone());
+        if c.files {
+            std::thread::spawn(move || {
+                if let Some(o) = crate::compare::compare_files(&l, &r, &|| stop.load(std::sync::atomic::Ordering::Relaxed)) {
+                    let _ = tx.send(Msg::Compared(g, o));
+                }
+            });
+            return;
+        }
         std::thread::spawn(move || {
             let found_tx = tx.clone();
             let mut found = move |rows: Vec<crate::compare::Row>| {
@@ -347,6 +383,27 @@ impl App {
             }
         }
         let Mode::Compare(c) = &mut self.mode else { return };
+        // two files: their differences are all there is, every key moves in them
+        if c.files {
+            let page = (self.hits.preview.height as usize).saturating_sub(1).max(1);
+            match k.code {
+                KeyCode::Up | KeyCode::Char('k' | 'K') => c.diff_scroll = c.diff_scroll.saturating_sub(1),
+                KeyCode::Down | KeyCode::Char('j' | 'J') => c.diff_scroll += 1,
+                KeyCode::PageUp => c.diff_scroll = c.diff_scroll.saturating_sub(page),
+                KeyCode::PageDown | KeyCode::Char(' ') => c.diff_scroll += page,
+                KeyCode::Home => c.diff_scroll = 0,
+                // (drawing stops at the end)
+                KeyCode::End => c.diff_scroll = usize::MAX / 2,
+                KeyCode::Char('x') if ctrl => c.swap(),
+                KeyCode::F(5) => self.run_compare(),
+                KeyCode::Esc | KeyCode::Char('q' | 'h') | KeyCode::Left | KeyCode::Backspace => {
+                    c.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+                    self.mode = Mode::Normal;
+                }
+                _ => {}
+            }
+            return;
+        }
         let n = c.view.len();
         let step = |c: &mut CompareView, d: isize| {
             if n > 0 {

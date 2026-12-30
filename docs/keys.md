@@ -151,7 +151,7 @@ Each action is also a command: `:trash`, `:hidden`, `:new_folder`.
 | `quit` | `Q` | `q` | Quit |
 | `index_drive` | | | Count this drive in full and keep an index of it ([Folder sizes](../README.md#folder-sizes)) |
 | `duplicate` | `alt-d` | `alt-d` | A copy of the focused item beside it, under a name you type (the next version suggested) |
-| `compare` | | | Two panels: compare their folders, or what is selected in them ([Comparing folders](panels.md#comparing-folders)) |
+| `compare` | | | Two files selected: [their differences](panels.md#comparing-two-files). Two panels: compare their folders, or what is selected in them ([Comparing folders](panels.md#comparing-folders)) |
 | `config` | | | Open the config file in quick edit; made with every default, commented, when there's none |
 | `config_reset` | | | The config file back to the defaults (`u` brings the old one back) |
 | `snapshot` | | | A snapshot of the selection (or the focused folder), written into the shown folder ([Snapshots](panels.md#snapshots)) |
@@ -172,7 +172,7 @@ of the same name: `:trash`, `:hidden`, `:new_folder`. `:` opens the command pane
 right column (with two panels too). Before you type, it lists **recent**: the last command
 you ran, then the ones you run most, the more recent the more they count (kept between
 runs), then **here**: those that fit what is focused or selected (`zip_each` on a
-folder, `extract` on an archive, `compare` with two panels), then every command by area
+folder, `extract` on an archive, `compare` with two panels or two files selected), then every command by area
 (moving, places, selection, files, archives, two panels, drives, view, reading, mouse),
 each with its keys and what it does, and the keys that are no command (`esc`, the mouse,
 reading a file). So the panel is also the help. Typing filters it, best match first;

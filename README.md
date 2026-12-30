@@ -557,6 +557,8 @@ opens here.
 
 ### Comparing folders
 
+With two files selected, `:compare` shows [what differs in them](docs/panels.md#comparing-two-files).
+
 `:compare` compares the two panels' folders all the way down, by content or by size and
 date, links files that moved or were renamed, shows what differs inside two files, and
 syncs chosen rows as one undoable batch.

@@ -199,7 +199,7 @@ fn a_click_runs_a_command_from_the_list() {
     let &(r, _) = app.hits.commands.iter().find(|(_, n)| *n == "compare").expect("listed");
     app.on_mouse(MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: r.x + 2, row: r.y, modifiers: KeyModifiers::NONE });
     // ran: one list, so it says why not
-    assert!(app.message.as_ref().is_some_and(|m| m.0.contains("two-panel")), "{:?}", app.message);
+    assert!(app.message.as_ref().is_some_and(|m| m.0.contains("select two files")), "{:?}", app.message);
     assert!(!matches!(app.mode, Mode::Command));
     assert_eq!(app.cmd.used.last().map(String::as_str), Some("compare"));
 }
@@ -250,7 +250,7 @@ fn down_chooses_from_the_command_list() {
     app.on_key(key(KeyCode::Down));
     app.on_key(key(KeyCode::Up));
     app.on_key(key(KeyCode::Enter));
-    assert!(app.message.as_ref().is_some_and(|m| m.0.contains("two-panel")), "{:?}", app.message);
+    assert!(app.message.as_ref().is_some_and(|m| m.0.contains("select two files")), "{:?}", app.message);
     // ↑ at the top stays there (leaving showed the last output, or an empty panel)
     app.on_key(ch(':'));
     app.on_key(key(KeyCode::Down));
@@ -484,7 +484,7 @@ fn compare_shows_how_the_two_panels_differ() {
     let r = root(&d);
     // only with two panels
     app.start_compare();
-    assert!(matches!(app.mode, Mode::Normal) && app.message.as_ref().is_some_and(|m| m.0.contains("two-panel")));
+    assert!(matches!(app.mode, Mode::Normal) && app.message.as_ref().is_some_and(|m| m.0.contains("select two files")));
     let (a, b) = (r.join("a"), r.join("b"));
     std::fs::create_dir_all(&a).unwrap();
     std::fs::create_dir_all(&b).unwrap();
@@ -9355,4 +9355,89 @@ fn quick_edit_starts_where_it_was_left() {
     std::fs::write(r.join("long.txt"), "a\nb").unwrap();
     app.start_edit();
     assert_eq!(at(&app).0, 1);
+}
+
+#[test]
+fn compare_two_selected_files_shows_their_differences() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let text = |last: &str| (0..60).map(|i| format!("line {i}\n")).collect::<String>() + last;
+    std::fs::write(r.join("script-v02.md"), text("the old end\n")).unwrap();
+    std::fs::write(r.join("script-v03.md"), text("the new end\n")).unwrap();
+    app.reload();
+    settle(&mut app);
+    let done = |app: &mut App| {
+        let t = Instant::now();
+        while !matches!(&app.mode, Mode::Compare(c) if c.outcome.as_ref().is_some_and(|o| o.rows.iter().all(|r| c.diff_paths(r).is_none() || c.diffs.contains_key(&r.rel)))) {
+            assert!(t.elapsed() < Duration::from_secs(5), "compared");
+            if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+                app.on_msg(m);
+            }
+        }
+        screen_text(app)
+    };
+    // one alone: says what it needs
+    app.selection.insert(r.join("script-v02.md"));
+    app.start_compare();
+    assert!(matches!(app.mode, Mode::Normal) && app.message.as_ref().is_some_and(|m| m.0.contains("two files")));
+    app.selection.insert(r.join("script-v03.md"));
+    assert!(crate::keymap::ACTIONS.iter().find(|a| a.name == "compare").unwrap().fits(&app.context()), "suggested");
+    app.start_compare();
+    let s = done(&mut app);
+    for want in ["script-v02.md", "script-v03.md", "1 line only left", "the old end", "the new end", "esc back"] {
+        assert!(s.contains(want), "{want}: {s}");
+    }
+    assert!(matches!(&app.mode, Mode::Compare(c) if c.left.ends_with("script-v02.md")), "in list order");
+    // the end stops the scrolling; the sides swap; nothing here syncs
+    app.on_key(key(KeyCode::End));
+    screen_text(&mut app);
+    assert!(matches!(&app.mode, Mode::Compare(c) if c.diff_scroll < 60));
+    app.on_key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL));
+    done(&mut app);
+    assert!(matches!(&app.mode, Mode::Compare(c) if c.left.ends_with("script-v03.md")));
+    app.on_key(ch('>'));
+    app.on_key(ch('c'));
+    assert!(matches!(&app.mode, Mode::Compare(c) if c.asking.is_none() && c.chosen.is_empty()));
+    app.on_key(key(KeyCode::Esc));
+    assert!(matches!(app.mode, Mode::Normal) && app.selection.len() == 2);
+    // the same contents; only line breaks
+    std::fs::write(r.join("script-v03.md"), text("the old end\n")).unwrap();
+    app.start_compare();
+    assert!(done(&mut app).contains("The same contents"));
+    app.on_key(key(KeyCode::Esc));
+    std::fs::write(r.join("script-v03.md"), text("the old end\n").replace('\n', "\r\n")).unwrap();
+    app.start_compare();
+    assert!(done(&mut app).contains("only line breaks differ"));
+    // gone meanwhile: said, no crash
+    std::fs::remove_file(r.join("script-v03.md")).unwrap();
+    app.on_key(key(KeyCode::F(5)));
+    assert!(done(&mut app).contains("Can't read both files"));
+    app.on_key(key(KeyCode::Esc));
+    // two panels: one file on each side, the left panel's on the left
+    app.selection.clear();
+    app.open_panel(&r.join("src"));
+    app.swap_panel();
+    settle(&mut app);
+    app.selection.insert(r.join("src/main.rs"));
+    app.selection.insert(r.join("beta.rs"));
+    app.start_compare();
+    done(&mut app);
+    let left = if app.active_left { app.cwd.clone() } else { app.panel.as_ref().unwrap().dir.clone() };
+    assert!(matches!(&app.mode, Mode::Compare(c) if c.files && c.left.parent() == Some(left.as_path())));
+    app.on_key(key(KeyCode::Esc));
+    // both on one side: with the other folder, as before
+    app.selection.clear();
+    app.selection.insert(r.join("alpha.txt"));
+    app.selection.insert(r.join("beta.rs"));
+    app.start_compare();
+    assert!(matches!(&app.mode, Mode::Compare(c) if !c.files));
+    app.on_key(key(KeyCode::Esc));
+    // one panel, two folders: those
+    app.panel = None;
+    app.selection.clear();
+    std::fs::create_dir(r.join("src2")).unwrap();
+    app.selection.insert(r.join("src"));
+    app.selection.insert(r.join("src2"));
+    app.start_compare();
+    assert!(matches!(&app.mode, Mode::Compare(c) if !c.files && c.left.ends_with("src") && c.right.ends_with("src2")));
 }
