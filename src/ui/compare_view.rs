@@ -114,6 +114,17 @@ struct DiffLook {
     keep: Option<u64>,
 }
 
+/// `n` unchanged lines left out: a dotted line to the right edge, a cut through the text,
+/// with their number at its start, or centered on column `middle`.
+fn cut_line(n: usize, width: usize, middle: Option<usize>) -> Line<'static> {
+    let text = format!(" {n} unchanged line{} ", if n == 1 { "" } else { "s" });
+    let faint = fg(SURFACE1);
+    // (below the text, which starts behind the bars)
+    let before = middle.map_or(1, |m| m.saturating_sub(text.width() / 2 + 2)).max(1);
+    let after = width.saturating_sub(2 + before + text.width());
+    Line::from(vec![Span::raw("  "), Span::styled("⋯".repeat(before), faint), Span::styled(text, fg(OVERLAY0).italic()), Span::styled("⋯".repeat(after), faint)])
+}
+
 /// The differences of two texts side by side: a changed line beside its new version, what
 /// only one side has beside nothing. Wrapped here already (a row is as high as its longer
 /// side).
@@ -131,7 +142,12 @@ fn beside_body(d: &crate::compare::Diff, lines: &[crate::compare::DLine], width:
     };
     // (the ground of a line goes with its spans: the row holds two)
     let spans = |l: Line<'static>| -> Vec<Span<'static>> { l.spans.into_iter().map(|s| Span::styled(s.content, l.style.patch(s.style))).collect() };
-    let mut push = |left: Option<Line<'static>>, right: Option<Line<'static>>, at: (u64, bool)| {
+    let mut push = |left: Option<Line<'static>>, right: Option<Line<'static>>, across: Option<Line<'static>>, at: (u64, bool)| {
+        if let Some(l) = across {
+            out.lines.push(l);
+            out.at.push(at);
+            out.sides.push([true, true]);
+        }
         let sides = [left.is_some(), right.is_some()];
         let (mut left, mut right) = (rows(left).into_iter(), rows(right).into_iter());
         loop {
@@ -151,9 +167,15 @@ fn beside_body(d: &crate::compare::Diff, lines: &[crate::compare::DLine], width:
     };
     let mut i = 0;
     while i < lines.len() {
-        if matches!(lines[i], DLine::Same(_) | DLine::Skipped(_)) {
+        // (one line through both, across the one between them)
+        if let DLine::Skipped(n) = lines[i] {
+            push(None, None, Some(cut_line(n, width, Some(cell))), body.at[i]);
+            i += 1;
+            continue;
+        }
+        if matches!(lines[i], DLine::Same(_)) {
             let l = all[i].take();
-            push(l.clone(), l, body.at[i]);
+            push(l.clone(), l, None, body.at[i]);
             i += 1;
             continue;
         }
@@ -163,7 +185,7 @@ fn beside_body(d: &crate::compare::Diff, lines: &[crate::compare::DLine], width:
         for k in 0..ls.len().max(rs.len()) {
             let (l, r) = (ls.get(k), rs.get(k));
             let at = body.at[*l.or(r).unwrap_or(&i)];
-            push(l.and_then(|&l| all[l].take()), r.and_then(|&r| all[r].take()), at);
+            push(l.and_then(|&l| all[l].take()), r.and_then(|&r| all[r].take()), None, at);
         }
         i = end;
     }
@@ -382,13 +404,7 @@ fn diff_body(d: &crate::compare::Diff, width: usize, wrap: bool, [lc, rc]: [Colo
                     (DLine::Same(t), _) => Line::from(vec![Span::styled("  ", dim), Span::styled(cut(t, room), fg(SUBTEXT))]),
                     (DLine::Left(t), None) => Line::from(vec![change_bar(lc), Span::styled(cut(t, room), fg(TEXT))]).style(changed_ground(lc)),
                     (DLine::Right(t), None) => Line::from(vec![change_bar(rc), Span::styled(cut(t, room), fg(TEXT))]).style(changed_ground(rc)),
-                    (DLine::Skipped(n), _) => {
-                        // the dots go on to the right edge: a cut through the text
-                        let text = format!(" {n} unchanged line{} ", if *n == 1 { "" } else { "s" });
-                        let faint = fg(SURFACE1);
-                        let rest = width.saturating_sub(4 + text.width());
-                        Line::from(vec![Span::styled("  ⋯", faint), Span::styled(text, dim.italic()), Span::styled("⋯".repeat(rest), faint)])
-                    }
+                    (DLine::Skipped(n), _) => cut_line(*n, width, None),
                 });
             }
             let sides = lines.iter().map(|l| [!matches!(l, DLine::Right(_)), !matches!(l, DLine::Left(_))]).collect();

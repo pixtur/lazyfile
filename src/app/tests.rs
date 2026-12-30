@@ -9635,7 +9635,14 @@ fn differences_side_by_side() {
     assert!(cut(&rows).trim_end_matches(['│', '┃', ' ']).ends_with("⋯⋯⋯") && cut(&rows).matches('⋯').count() > 70, "{rows:#?}");
     app.on_key(ch('s'));
     let rows = draw(&mut app, 100);
-    assert_eq!(cut(&rows).matches(" unchanged lines ⋯⋯").count(), 2, "one a side");
+    // side by side: one line through both, its label over the line between them
+    let across: Vec<char> = cut(&rows).chars().collect();
+    let divider = rows.iter().find(|l| l.contains("line 150 before")).unwrap().chars().enumerate().skip(10).find(|(_, c)| *c == '│').unwrap().0;
+    let label = across.iter().collect::<String>();
+    assert_eq!(label.matches("unchanged").count(), 1, "{label}");
+    let (from, to) = (across.iter().position(|c| c.is_ascii_digit()).unwrap(), across.iter().rposition(|c| *c == 's').unwrap());
+    assert!(((from + to) / 2).abs_diff(divider) <= 1, "{from}..{to} around {divider}: {label}");
+    assert!(label.contains("│   ⋯⋯⋯") && label.trim_end_matches(['│', '┃', ' ']).ends_with("⋯⋯⋯") && across.iter().filter(|c| **c == '│').count() <= 2, "{label}");
     let y = rows.iter().position(|l| l.contains("line 150 before")).unwrap_or_else(|| panic!("{rows:#?}"));
     let half = |l: &str| l.chars().position(|c| c == '│').map(|_| { let v: Vec<char> = l.chars().collect(); let m = v.iter().enumerate().skip(10).find(|(_, c)| **c == '│').unwrap().0; (v[..m].iter().collect::<String>(), v[m..].iter().collect::<String>()) }).unwrap();
     let (l, rt) = half(&rows[y]);
