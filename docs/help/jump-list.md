@@ -7,7 +7,7 @@ bookmarks, the drives, and the folders you visited, newest first.
   `Enter` stays there, `Esc` goes back where you were.
 - **Found:** typing also finds folders you never visited, from an index of the folders
   below home and the bookmarks.
-- **`1`…`9`** go to that bookmark, always its own folder: bookmarks are starting points.
+- **`1`…`9`** (with `Shift` too) go to that bookmark, always its own folder: bookmarks are starting points.
 - **A drive** goes back to where you last were on it (its row shows where); picked again
   while on it, to its root.
 - **`→`** goes into the folder (its subfolders), `←` back out; `F7` makes a folder there.
@@ -18,7 +18,7 @@ bookmarks, the drives, and the folders you visited, newest first.
 Bookmarks exist only because you added them:
 
 - `W` in the list, or `Insert` here, bookmarks a folder.
-- `Shift+1`…`9` gives a row that number; `Shift+↑↓` moves it.
+- `Alt+1`…`9` gives a row that number; `Shift+↑↓` moves it.
 - `F2` names it; `Del` removes it (`Ctrl+Z` brings it back).
 - `Ctrl+E` on a drive ejects it; `Ctrl+X` gives it an index, which shows its slow folders at
   once (its row says `(indexed)` then).

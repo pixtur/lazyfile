@@ -4249,8 +4249,8 @@ fn jump_list_bookmarks_numbers_and_digits() {
     assert_eq!(app.jump_focused().unwrap().kind, JumpKind::Bookmark(0));
     assert!(!app.jump_rows().iter().any(|r| r.kind == JumpKind::Recent && r.path == photos), "not twice");
     assert_eq!(app.bookmarks.by_key(1), Some(0), "the first free number");
-    // Shift+3 (the US layout's #) gives it number 3
-    app.on_key(ch('#'));
+    // Alt+3 gives it number 3
+    app.on_key(KeyEvent::new(KeyCode::Char('3'), KeyModifiers::ALT));
     assert_eq!(app.bookmarks.by_key(3), Some(0));
     let s = screen_text(&mut app);
     let column = |t: &str| s.find(t).map(|b| s[..b].chars().count() % 160).unwrap_or_else(|| panic!("no {t}: {s}"));
@@ -4277,6 +4277,16 @@ fn jump_list_bookmarks_numbers_and_digits() {
     assert!(matches!(app.mode, Mode::Normal));
     assert_eq!(app.cwd, photos);
     assert_eq!(app.back.last(), Some(&r), "a visit: back goes where you were");
+    // Shift+3 (the US layout's #; or the digit with Shift reported) there: as 3, whatever row
+    // the cursor is on, and no number changes
+    for k in [ch('#'), KeyEvent::new(KeyCode::Char('3'), KeyModifiers::SHIFT)] {
+        app.go_to(&r);
+        backtick(&mut app);
+        app.on_key(key(KeyCode::Down));
+        app.on_key(k);
+        assert!(matches!(app.mode, Mode::Normal));
+        assert_eq!((app.cwd.clone(), app.bookmarks.by_key(3), app.bookmarks.list.len()), (photos.clone(), Some(0), 1));
+    }
     // Shift+3 in the list: its own folder too (a starting point, not where you were)
     app.go_to(&photos.join("2024"));
     app.go_to(&r);
@@ -4505,8 +4515,8 @@ fn jump_list_reorder_remove_and_name() {
     assert_eq!(app.bookmarks.list[0].root, b);
     assert_eq!(app.jump_focused().unwrap().path, b, "the cursor went along");
     assert_eq!(app.bookmarks.by_key(1), Some(1));
-    // Shift+1 on beta takes the number from alpha
-    app.on_key(ch('!'));
+    // Alt+1 on beta takes the number from alpha
+    app.on_key(KeyEvent::new(KeyCode::Char('1'), KeyModifiers::ALT));
     assert_eq!(app.bookmarks.by_key(1), Some(0));
     assert_eq!(app.bookmarks.list[1].key, None);
     // F2: a name of its own; the list opens again on it

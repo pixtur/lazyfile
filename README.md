@@ -353,8 +353,8 @@ the active list. No row is focused when it opens: the list still shows where you
   [folder index](#files--configuration) (folders below your home and bookmarks, walked in
   the background), ranked by how well the name matches, how near home or a bookmark the
   folder is, and whether you were there lately.
-- **`1`…`9`** go to the bookmark with that number, always its own folder (as `Enter` on
-  its row and `Shift+1`…`9` in the list do): bookmarks are starting points.
+- **`1`…`9`** (with `Shift` too, as in the list) go to the bookmark with that number, always
+  its own folder (as `Enter` on its row does): bookmarks are starting points.
   Digits filter only inside a folder you went into.
 - **Drives** are places you work in: a drive's row goes back to where you last were on it,
   on the row you were on, and says where (`Backup  → …/texts/demo reviews/`). Picked again
@@ -371,7 +371,7 @@ the active list. No row is focused when it opens: the list still shows where you
 - **Bookmarks** exist only because you added them, and nothing replaces them:
   - `Insert` bookmarks the folder under the cursor (a recent folder, a drive, where you
     are), at the end, with the lowest free number (none once all nine are taken);
-  - `Shift+1`…`9` gives the row that number (a folder that isn't a bookmark yet becomes
+  - `Alt+1`…`9` gives the row that number (a folder that isn't a bookmark yet becomes
     one); a bookmark that had the number loses it. A number changes only when you change it;
     its own number again takes it off (the bookmark stays);
   - `Shift+↑↓` moves a bookmark up or down (its number goes along);

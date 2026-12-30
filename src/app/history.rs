@@ -277,7 +277,7 @@ impl App {
                     let dest = self.bookmarks.list[i].root.clone();
                     self.send_to(dest)
                 }
-                None => self.info(format!("No bookmark {key} (Shift+{key} on a row gives it that number)")),
+                None => self.info(format!("No bookmark {key} (Alt+{key} on a row gives it that number)")),
             };
         }
         let Some(i) = self.bookmarks.by_key(key) else {
@@ -287,7 +287,7 @@ impl App {
             {
                 self.look_at(&h.origin);
             }
-            return self.info(format!("No bookmark {key} (Shift+{key} on a row in the jump list gives it that number)"));
+            return self.info(format!("No bookmark {key} (Alt+{key} on a row in the jump list gives it that number)"));
         };
         let (origin, picked) = match std::mem::replace(&mut self.mode, Mode::Normal) {
             Mode::History(h) => (h.origin, true),
@@ -312,7 +312,7 @@ impl App {
         }
     }
 
-    /// Shift+digit on a jump row: that row gets number `key` (a folder that isn't a
+    /// Alt+digit on a jump row: that row gets number `key` (a folder that isn't a
     /// bookmark yet becomes one).
     pub(super) fn jump_set_key(&mut self, key: u8) {
         let Some(row) = self.jump_focused() else { return };
@@ -596,20 +596,19 @@ impl App {
         let before = h.cursor;
         let typed = is_typed_path(&h.filter);
         let sending = h.send.is_some();
-        // digits jump to a bookmark, Shift+digit numbers the row (in a typed path both are
-        // part of the path; `/` `.` `~` start one, also where they are a shifted digit)
+        // digits jump to a bookmark, with Shift too (as in the list: it never changes one);
+        // Alt+digit numbers the row (in a typed path they are part of the path; `/` `.` `~` start one, also where they are a shifted digit)
         // (inside a folder gone into digits filter: names like 2024 are common there)
         if let KeyCode::Char(c) = k.code
-            && !ctrl_alt
+            && !k.modifiers.contains(KeyModifiers::CONTROL)
             && !typed
             && h.drill.is_empty()
             && !(h.filter.is_empty() && matches!(c, '/' | '.' | '~'))
         {
-            if let Some(n) = self.space_digit(c, shift).filter(|_| !c.is_ascii_digit() || shift) {
-                return self.jump_set_key(n as u8 + 1);
-            }
-            if let Some(d) = c.to_digit(10).filter(|d| (1..=9).contains(d)) {
-                return self.jump_to_key(d as u8);
+            // (true: the digit itself, or what Shift makes of it)
+            if let Some(n) = self.space_digit(c, true) {
+                let key = n as u8 + 1;
+                return if k.modifiers.contains(KeyModifiers::ALT) { self.jump_set_key(key) } else { self.jump_to_key(key) };
             }
         }
         let echo = k.code == KeyCode::Char(self.jump_key) && !typed && self.backtick_echo();

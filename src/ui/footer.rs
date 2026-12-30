@@ -743,7 +743,7 @@ pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
     } else if sending == 1 {
         &[("type", "filter"), ("1-9", "copy there"), ("↑↓", "look"), ("→ ←", "into / out"), ("f7", "new folder"), ("enter", "copy here"), ("esc", "cancel")]
     } else if jump.is_some() {
-        &[("type", "filter"), ("1-9", "go"), ("↑↓", "look"), ("enter", "stay"), ("→ ←", "into / out"), ("ctrl-→", "other list"), ("f7", "new folder"), ("ins", "bookmark"), ("shift-1-9", "number"), ("shift-↑↓", "reorder"), ("esc", "back")]
+        &[("type", "filter"), ("1-9", "go"), ("↑↓", "look"), ("enter", "stay"), ("→ ←", "into / out"), ("ctrl-→", "other list"), ("f7", "new folder"), ("ins", "bookmark"), ("alt-1-9", "number"), ("shift-↑↓", "reorder"), ("esc", "back")]
     } else if app.reading && matches!(app.mode, Mode::Normal | Mode::Search(_)) {
         // what Shift+↑↓ do depends on what's shown: scroll text, turn pages, seek in a video
         match app.preview.as_ref().and_then(|p| p.pages.map(|_| crate::theme::kind_of(&p.path.to_string_lossy(), false))) {
@@ -860,7 +860,7 @@ mod tests {
         assert_eq!(key("D"), Some((Char('D'), M::SHIFT)));
         assert_eq!(key("ctrl-→"), Some((Right, M::CONTROL)));
         assert_eq!(key("alt-z"), Some((Char('z'), M::ALT)));
-        for l in ["type", "↑↓", "→ ←", "1-9", "shift-1-9", "shift-↑↓", "< >", "[ ]", "jk", "pgup pgdn", "ctrl-c/x/v", "tab ↑↓", ".. ~/ /", "alt-↑↓", "shift-↑↓ pgup pgdn"] {
+        for l in ["type", "↑↓", "→ ←", "1-9", "alt-1-9", "shift-↑↓", "< >", "[ ]", "jk", "pgup pgdn", "ctrl-c/x/v", "tab ↑↓", ".. ~/ /", "alt-↑↓", "shift-↑↓ pgup pgdn"] {
             assert_eq!(key(l), None, "{l}: several things");
         }
     }
