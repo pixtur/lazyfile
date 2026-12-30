@@ -54,6 +54,7 @@ made room for two panels and a jump list.
 - `s` while reading the differences of two texts puts them side by side.
 - **Every scrollbar can be dragged**: now also in the preview, the second panel, the list of commands,
   a command's output and the differences of two files.
+- Darker background and footer, for more contrast.
 - In the list of `:compare`, hovering something moved draws the line to its other half and lights
   that up, without moving the cursor.
 - In the list of `:compare`, the wheel and the scrollbar only scroll; the cursor stays where it is.

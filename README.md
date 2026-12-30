@@ -909,7 +909,7 @@ cargo build --profile dist   # as published: fat LTO, about 8 MB, slower to buil
 | `src/dates.rs` | Date text and fading |
 | `src/input.rs` | One-line text field |
 | `src/config.rs` | Config file |
-| `src/theme.rs` | Colors (Catppuccin Mocha) and icons |
+| `src/theme.rs` | Colors (Catppuccin Mocha on darker grounds) and icons |
 
 Tests run in temporary folders and use a folder in place of the system trash; they
 never touch your files.

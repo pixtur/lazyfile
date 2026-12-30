@@ -1,9 +1,11 @@
-//! Catppuccin Mocha palette (same as lazyissue) and file icons.
+//! Catppuccin Mocha palette (as lazyissue; the grounds a step darker) and file icons.
 use ratatui::style::Color;
 use std::sync::OnceLock;
 
-pub const BASE: Color = Color::Rgb(0x1e, 0x1e, 0x2e);
-pub const MANTLE: Color = Color::Rgb(0x18, 0x18, 0x25);
+/// The grounds, each a step darker than Mocha has them, for more contrast: the main one is its
+/// mantle, the footer's its crust.
+pub const BASE: Color = Color::Rgb(0x18, 0x18, 0x25);
+pub const MANTLE: Color = Color::Rgb(0x11, 0x11, 0x1b);
 pub const SURFACE0: Color = Color::Rgb(0x31, 0x32, 0x44);
 pub const SURFACE1: Color = Color::Rgb(0x45, 0x47, 0x5a);
 pub const OVERLAY0: Color = Color::Rgb(0x6c, 0x70, 0x86);
