@@ -17,19 +17,23 @@ sorted into folders. Bring over only the new ones, and keep them at hand to sort
   seconds, also over USB; the hashes that had to be read are kept in the duplicate index
   (`hashes.txt`, size and date with each). A per-drive listing kept between runs is only
   worth it if listing turns out slow.
-- **The result is the collection.** It asks first when the collection has something, and
-  `U` restores the old list (a journaled rewrite of its file).
+- **The result is the selection** (`:select_missing`; it was the collection, `:collect_missing`,
+  at first). The question before replacing the collection was confusing, and what one wants to
+  see is where in the folders the missing files are: the yellow dots show that. `:collect`
+  makes a list of them. A selection made while it ran is left alone.
+- **`:select_doubles` is the counterpart**, and reads always: what it selects is likely to be
+  deleted. The same file reached by two paths is no double.
+- **Either side may be a snapshot**, a selection limits either side, trash folders don't count.
 - **The collection follows copies made from it.** Copied out of the collection shown,
   its rows become the copies, so the newly arrived files are what is left in it to rename
   and sort. Undo turns them back into the originals.
 
 ## Stages
 
-- [x] `HashIndex::missing` and the worker job; `:collect_missing` with two panels.
+- [x] `HashIndex::missing` and the worker job; `:select_missing` with two panels.
 - [x] The collection follows copies made out of it (and back on undo).
 - [ ] A mark on drives whose content is known (in the jump list and the path line), if
       listing big drives turns out slow and a kept listing is added.
-- [ ] Maybe: a dry count first ("412 of 3,108 are new") before the question.
 
 ## Open questions
 

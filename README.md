@@ -262,6 +262,28 @@ how many are selected in it (8 rows at most, a third of the column). Click a row
 there (on an item: its folder, the cursor on it). Where you selected, the list is the
 selection, so the box stays away.
 
+### What is missing on the other side, or there twice
+
+With two panels, **`:select_missing`** selects the files below this folder whose content is
+nowhere below the other one. The yellow dots lead to them; `:` lists them; `:collect` puts
+them in the [collection](#collections). Only the content counts: a file that was renamed,
+moved or has another date over there is not missing.
+
+**`:select_doubles`** is the counterpart: it selects the files whose content is over there
+too, under any name or date. Its result is often deleted next, so it always compares the
+contents (which takes longer), and a folder reached through a link never doubles itself.
+
+What is selected can go on to be the collection (`:collect`: a list of paths, kept until
+dropped), or a `:snapshot` (a file with names, sizes and checksums, to keep or send).
+
+- A selection limits its side, here or over there (as in `:compare`).
+- **Either side can be a [snapshot](#snapshots)**: in an old one, it selects what is nowhere
+  in the other folder any more.
+- To be quick, for `:select_missing` a file with the same size and the same date over there counts as there without
+  being read. The same size with another date is read to decide.
+- What lies in a trash over there doesn't count, nor the folders in `search_skip` and
+  `compare_skip`. Empty files aren't looked for.
+
 **Copying or moving a selection from several folders** asks first: `f` keeps their
 folders, `Enter` puts everything into the one folder, `Esc` cancels. The dialog shows
 where the first item would go either way. Keeping the folders starts at the deepest
@@ -487,21 +509,10 @@ you take it out.
   where they are: taking out of the collection and trashing are never the same key.
 - **`:replace_collection`** makes the selection (or a search's hits) the whole collection,
   after a question; `U` brings the old list back.
-- **`:collect_missing`** (two panels) makes the files below this folder that the other
-  folder doesn't have the collection, after a question. Made for bringing new photos from
-  a phone onto a drive where the older ones were renamed and sorted: a file counts as
-  there when something below the other folder has its content, whatever its name or
-  folder. A size nothing over there has is new without reading anything; the same size
-  and date (renaming and copying keep the date) count as there, not read either; only a
-  same size with another date is read to decide. Then `:collection`, `A`, and `C` into an
-  inbox folder over there: **copied out of the collection, its rows become the copies**,
-  so what came in stays at hand to rename and sort (`U` undoes the copy, and the rows are
-  the originals again). A selection limits its side, here or over
-  there: only that is looked for, or looked in (as in `:compare`). The
-  result stays in the command panel until you close it. **Either side can be a
-  [snapshot](#snapshots)**: in an old one, it lists what is nowhere in the other folder any
-  more. What lies in a trash there doesn't count (nor the folders in `search_skip` and
-  `compare_skip`); empty files aren't looked for.
+- **New photos from a phone:** `:select_missing` ([above](#what-is-missing-on-the-other-side-or-there-twice)),
+  `:collect`, then `:collection`, `A`, and `C` into an inbox folder over there. **Copied out
+  of the collection, its rows become the copies**, so what came in stays at hand to rename
+  and sort (`U` undoes the copy, and the rows are the originals again).
 - **`:drop_collection`** empties it, after a question. Its file goes to the trash, so `U`
   brings it back; the files in it stay.
 - `←` (Backspace) goes back to the folder you opened it from, on the row focused if it is

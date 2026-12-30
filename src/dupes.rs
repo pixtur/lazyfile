@@ -386,8 +386,8 @@ pub enum Job {
     /// `:find_duplicates`: every file below `folder` (not into `skip`, nor through links),
     /// grouped by content; `reply` gets how many were checked and the groups.
     Find { folder: PathBuf, skip: Vec<String>, work: Arc<Work>, reply: Box<dyn FnOnce(usize, Vec<Vec<PathBuf>>) + Send> },
-    /// `:collect_missing` ([`crate::missing`]).
-    Missing { from: crate::missing::Side, to: crate::missing::Side, skip: Vec<String>, work: Arc<Work>, reply: Box<dyn FnOnce(Result<crate::missing::Found, String>) + Send> },
+    /// `:select_missing`, `:select_doubles` ([`crate::missing`]).
+    Missing { from: crate::missing::Side, to: crate::missing::Side, skip: Vec<String>, want: crate::missing::Want, work: Arc<Work>, reply: Box<dyn FnOnce(Result<crate::missing::Found, String>) + Send> },
 }
 
 impl HashIndex {
@@ -448,8 +448,8 @@ pub fn spawn(file: Option<PathBuf>, out: impl Fn(PathBuf, Vec<PathBuf>) + Send +
                             let groups = ix.groups(&files, &work);
                             reply(files.len(), groups);
                         }
-                        Job::Missing { from, to, skip, work, reply } => {
-                            reply(crate::missing::find(&mut ix, &from, &to, &skip, &work));
+                        Job::Missing { from, to, skip, want, work, reply } => {
+                            reply(crate::missing::find(&mut ix, &from, &to, &skip, want, &work));
                         }
                         Job::Save(done) => {
                             if let Some(f) = &file

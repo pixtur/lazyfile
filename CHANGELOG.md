@@ -20,7 +20,7 @@ made room for two panels and a jump list.
 - **Going through photos and videos**: strips of thumbnails (Konsole), sorting while you
   look, search filters by date, length and resolution, DICOM built in.
 - **The collection**: files gathered from anywhere, used like a folder; `:find_duplicates`
-  and `:collect_missing` fill it.
+  fills it.
 - **The command panel** (`:` or `?`) lists every command with its keys, and is the help.
 - **The mouse**: what can be clicked lights up; the folders of the path and the key hints can be, too.
 
@@ -47,17 +47,21 @@ made room for two panels and a jump list.
 - The hints at the bottom of the list name the jump list, too: `` ` `` go to.
 - `Alt+↓` opens the jump list as well (`Alt+j` with the vim keys).
 - **All longer work shows in the footer**, not only copying: `:snapshot` with its speed and
-  the time left, `:find_duplicates`, `:collect_missing`, ejecting, a drive being indexed.
-  `ctrl-c` stops the first three (a stopped snapshot leaves no file).
+  the time left, `:find_duplicates`, `:select_missing`, `:select_doubles`, ejecting, a drive being indexed.
+  `ctrl-c` stops the first four (a stopped snapshot leaves no file).
 - **Undo shows its queue**: `U` and `Y` open a popup with the last steps and their age, the
   next one marked; what was undone is struck out. A click on the undo hint opens it to look.
 - Fixed: a step whose undo was refused (a file changed, a drive not there) was lost from the
   queue. It stays, with the reason; `Backspace` in the popup drops it.
-- **`:collect_missing` works with snapshots**, on either side: from an old one it lists what is
-  nowhere in the other folder any more. A selection limits either side, and the result stays
-  until closed.
-- Fixed: `:collect_missing` counted files in the other folder's trash as there, looked at
-  200,000 files at most without saying so, and called everything missing beside a snapshot.
+- **`:select_missing`** (two panels) selects the files below this folder whose content is nowhere
+  below the other one: the yellow dots lead to them, `:collect` puts them in the collection.
+  Renamed, moved or with another date is not missing (size first, then size and date, then
+  content). A selection limits either side, and either side can be a snapshot: from an old one
+  it selects what is nowhere in the other folder any more. Files in a trash don't count.
+- **`:select_doubles`** is the counterpart: the files whose content is on the other side too,
+  always compared by content.
+- The question before the collection is replaced says what its numbers mean, and afterwards
+  that it was.
 - `ctrl-c stop` works wherever the footer shows it (the jump list, a search, `:compare`, …), not
   only in the list, and stops at once also among many files of the same size.
 - In the jump list a drive no longer says how many folders it holds: its free space stays put.
@@ -365,10 +369,8 @@ made room for two panels and a jump list.
 - Preview: "Also in" leaves out copies on an external drive (unless the file is on that drive
   too). Beside the list a video shows its length instead of the seek bar (scrubbing stays
   in the wide view); rows that repeat show once, counted (`4 × pcm_s24be`).
-- `:collect_missing` (two panels): the files below this folder whose content is nowhere
-  below the other one become the collection; renamed or moved ones count as there (size
-  first, then size and date, then content). Copied out of the collection, its rows become
-  the copies (to rename and sort them there); `U` brings the originals back.
+- Copied out of the collection, its rows become the copies (to rename and sort them there); `U`
+  brings the originals back.
 - The copies of the focused file (and the folders holding them) get a teal dot after the
   icon, in both lists; with two panels both folders' files are known to the duplicate index.
 - Search: the folders it doesn't read (`search_skip`) are noted as "ignoring some ▴", in the

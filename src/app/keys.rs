@@ -1,4 +1,5 @@
 //! Keys: the two schemes (vim, commander), each mode's keys, the keyboard guard.
+use crate::missing::Want;
 use super::*;
 use ratatui::crossterm::event::{Event, KeyEventKind};
 
@@ -184,7 +185,8 @@ impl App {
             crate::keymap::Target::Named("collect") => self.collect(),
             crate::keymap::Target::Named("replace_collection") => self.replace_collection(),
             crate::keymap::Target::Named("collect_copies") => self.collect_copies(),
-            crate::keymap::Target::Named("collect_missing") => self.collect_missing(),
+            crate::keymap::Target::Named("select_missing") => self.select_missing(Want::Missing),
+            crate::keymap::Target::Named("select_doubles") => self.select_missing(Want::Doubles),
             crate::keymap::Target::Named("uncollect") => self.uncollect(),
             crate::keymap::Target::Named("config") => self.open_config(),
             crate::keymap::Target::Named("config_reset") => self.reset_config(),
@@ -390,14 +392,16 @@ impl App {
         }
     }
 
-    /// `:collect_missing`: with two panels, the files below this folder whose content is
-    /// nowhere below the other one become the collection (found in the background).
-    pub(super) fn collect_missing(&mut self) {
+    /// `:select_missing`: with two panels, the files below this folder whose content is
+    /// nowhere below the other one become the selection (found in the background).
+    /// `:select_doubles`: those whose content is there too.
+    pub(super) fn select_missing(&mut self, want: Want) {
+        let name = if want == Want::Doubles { "select_doubles" } else { "select_missing" };
         let Some(to) = self.panel.as_ref().map(|p| p.dir.clone()) else {
-            return self.fail("collect_missing compares two panels: open the other folder beside this one (Tab)");
+            return self.fail(format!("{name} compares two panels: open the other folder beside this one (Tab)"));
         };
         if self.collection.is_some() || crate::collection::is_collection(&to) {
-            return self.fail("collect_missing compares two folders (or snapshots), not a collection");
+            return self.fail(format!("{name} compares two folders (or snapshots), not a collection"));
         }
         // the selection, as `:compare` takes it: one folder on each side, those two; else a
         // side with items selected in it is only those
@@ -410,21 +414,23 @@ impl App {
             return self.fail("The duplicate index is off (duplicates = false)");
         }
         let tx = self.tx.clone();
-        let doing = self.begin(crate::work::Work { label: "Looking for missing files".into(), ..Default::default() });
+        let doing = self.begin(crate::work::Work { label: if want == Want::Doubles { "Looking for doubles" } else { "Looking for missing files" }.into(), ..Default::default() });
         let work = doing.0.clone();
         let (f, t) = (from.clone(), to.clone());
         let reply = Box::new(move |found: Result<crate::missing::Found, String>| {
-            // (stopped: what it has is only a part, the collection stays)
-            let _ = tx.send(if doing.0.stopped() { Msg::Note("Stopped: the collection is as it was".into()) } else { Msg::Missing(f, t, found.map(Box::new)) });
+            // (stopped: what it has is only a part, the selection stays)
+            let _ = tx.send(if doing.0.stopped() { Msg::Note("Stopped: nothing was selected".into()) } else { Msg::Missing(f, t, found.map(Box::new)) });
         });
-        self.info(format!("Looking for what {} has that {} doesn't… (in the background)", crate::ui::tilde(&from), crate::ui::tilde(&to)));
+        let what = if want == Want::Doubles { "has too" } else { "doesn't" };
+        self.info(format!("Looking for what {} has that {} {what}… (in the background)", crate::ui::tilde(&from), crate::ui::tilde(&to)));
+        self.missing_asked = self.selection.clone();
         let side = |root, only| crate::missing::Side { root, only };
         let skip = self.cfg.search_skip.iter().chain(&self.cfg.compare_skip).cloned().collect();
-        self.hash_job(crate::dupes::Job::Missing { from: side(from, only_from), to: side(to, only_to), skip, work, reply });
+        self.hash_job(crate::dupes::Job::Missing { from: side(from, only_from), to: side(to, only_to), skip, want, work, reply });
     }
 
-    /// What `collect_missing` found: listed as command output, and (unless they are in a
-    /// snapshot, so not there any more) the collection.
+    /// What `select_missing` or `select_doubles` found: the selection, so the yellow dots lead to the files. The
+    /// list is kept as command output; opened when there is nothing to select.
     pub(super) fn show_missing(&mut self, from: &Path, to: &Path, found: crate::missing::Found) {
         // (limited by a selection: said)
         let name = |p: &Path, only: Option<usize>| match only {
@@ -432,17 +438,22 @@ impl App {
             None => crate::ui::tilde(p),
         };
         let (a, b) = (name(from, found.only[0]), name(to, found.only[1]));
-        let n = found.missing.len();
+        let n = found.files.len();
+        let doubles = found.want == Want::Doubles;
         let files = |n: usize| format!("{} file{}", crate::ui::grouped(n as u64), if n == 1 { "" } else { "s" });
         let head = match n {
             0 if found.checked == 0 => format!("No files to look for in {a}"),
+            0 if doubles => format!("No doubles: {} of {a} looked for in {b}", files(found.checked)),
             0 if found.unsure.is_empty() => format!("Nothing missing: all {} of {a} are somewhere in {b}", files(found.checked)),
             0 => format!("Nothing surely missing: {} of {a} looked for in {b}", files(found.checked)),
-            _ => format!("{} of {} ({}) of {a} are nowhere in {b}", crate::ui::grouped(n as u64), files(found.checked), crate::listing::human_size(found.bytes)),
+            _ => format!("{} of {} ({}) of {a} are {} {b}", crate::ui::grouped(n as u64), files(found.checked), crate::listing::human_size(found.bytes), if doubles { "also in" } else { "nowhere in" }),
         };
         let mut lines = vec![head.clone()];
         if found.cut {
             lines.push("Not complete: there are more files than it looks at, so some may be there after all".into());
+        }
+        if doubles && n > 0 && found.to_snapshot {
+            lines.push("Compared with a snapshot: they were there when it was taken, maybe not today".into());
         }
         if found.probable > 0 {
             lines.push(format!("{} counted as there by size and date, not read", files(found.probable)));
@@ -450,8 +461,12 @@ impl App {
         if !found.skipped.is_empty() {
             lines.push(format!("Not looked into: {} (search_skip, compare_skip)", found.skipped.iter().cloned().collect::<Vec<_>>().join(", ")));
         }
-        if n > 0 && !found.from_snapshot {
-            lines.push("They become the collection: `:collection` shows it".into());
+        // (selected something else meanwhile: that isn't taken away)
+        let select = n > 0 && self.selection == self.missing_asked;
+        if select {
+            lines.push("They are selected: the yellow dots lead to them".into());
+        } else if n > 0 {
+            lines.push("Not selected, as you selected something else meanwhile: Esc clears that, then run it again".into());
         }
         if n > 0 {
             lines.push(String::new());
@@ -461,15 +476,19 @@ impl App {
             lines.extend([String::new(), format!("{} can't be told: the same size is there, but a checksum is missing or a file unreadable", files(found.unsure.len()))]);
             lines.extend(found.unsure.iter().take(1000).map(|p| format!("  {}", p.strip_prefix(from).unwrap_or(p).display())));
         }
-        self.cmd.show_text("collect_missing", from, lines);
-        if n > 0 && !found.from_snapshot {
-            self.replace_collection_with(found.missing);
-        }
-        if matches!(self.mode, Mode::Normal) {
+        self.cmd.show_text(if doubles { "select_doubles" } else { "select_missing" }, from, lines);
+        if select {
+            self.selection = found.files.into_iter().collect();
+            // (a trash or move typed just now was meant for something else)
+            self.last_weighty = Some(("new selection", Instant::now()));
+            let keep = if found.from_snapshot { "" } else { ", :collect puts them in the collection" };
+            // (it may have taken long: there for a while)
+            self.message = Some((format!("{head}. Selected: follow the yellow dots (: lists them{keep})"), false, Instant::now() + Duration::from_secs(12)));
+        } else if matches!(self.mode, Mode::Normal) {
             // (it stays until closed)
             self.open_command();
-        } else if !matches!(self.mode, Mode::Confirm { .. }) {
-            self.info(format!("{head} (: shows them)"));
+        } else {
+            self.info(format!("{head} (: shows more)"));
         }
     }
 
@@ -488,7 +507,7 @@ impl App {
             self.selection.remove(p);
         }
         let (n, s) = (paths.len(), if had == 1 { "" } else { "s" });
-        let question = format!("Replace the collection ({had} path{s}) with these {n}? The files stay where they are; U brings the old list back.");
+        let question = format!("The collection still lists {had} file{s} from before. List these {n} instead? No file is touched; U brings the old list back.");
         self.mode = Mode::Confirm { question, request: Request::Write { path: c, content: crate::collection::text(&paths), expect }, dont_ask: false };
     }
 

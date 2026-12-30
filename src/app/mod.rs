@@ -37,7 +37,7 @@ pub enum Msg {
     Copies(PathBuf, Vec<PathBuf>),
     /// `:find_duplicates` done: the folder, how many files were checked, the groups.
     Duplicates(PathBuf, usize, Vec<Vec<PathBuf>>),
-    /// `:collect_missing` done: the two folders, what it found (or why not).
+    /// `:select_missing` done: the two folders, what it found (or why not).
     Missing(PathBuf, PathBuf, Result<Box<crate::missing::Found>, String>),
     /// The folder index, read from its file (false) or walked (true).
     Folders(crate::folders::FolderIndex, bool),
@@ -1027,6 +1027,8 @@ pub struct App {
     pub offset: usize,
     pub filter: String,
     pub selection: BTreeSet<PathBuf>,
+    /// The selection when `:select_missing` started: it only replaces that one.
+    missing_asked: BTreeSet<PathBuf>,
     /// What the selected items are and how big, for drawing (read in a worker).
     pub facts: crate::facts::Facts,
     /// Anchor of a Shift+arrow range selection.
@@ -1357,6 +1359,7 @@ impl App {
             undo_path: env.undo.clone(),
             pending: 0,
             progress: None,
+            missing_asked: BTreeSet::new(),
             works: Vec::new(),
             work_speed: Speed::default(),
             progress_clock: None,
@@ -1736,7 +1739,9 @@ impl App {
 
     /// Whether `dir` contains (at any depth) a selected item.
     pub fn has_selection_below(&self, dir: &Path) -> bool {
-        self.selection.iter().any(|p| p != dir && p.starts_with(dir))
+        // (paths sort by their parts: what is in it comes right after it)
+        use std::ops::Bound::{Excluded, Unbounded};
+        self.selection.range::<Path, _>((Excluded(dir), Unbounded)).next().is_some_and(|p| p.starts_with(dir))
     }
 
 }

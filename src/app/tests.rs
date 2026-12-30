@@ -5812,7 +5812,7 @@ fn the_copies_of_the_focused_file_get_a_dot_in_both_panels() {
 }
 
 #[test]
-fn collect_missing_then_copy_keeps_the_copies_at_hand() {
+fn select_missing_then_copy_keeps_the_copies_at_hand() {
     let (d, mut app) = fixture();
     let r = root(&d);
     std::fs::create_dir_all(r.join("phone")).unwrap();
@@ -5825,17 +5825,18 @@ fn collect_missing_then_copy_keeps_the_copies_at_hand() {
     settle(&mut app);
     app.open_panel(&r.join("target"));
     settle(&mut app);
-    app.collect_missing();
+    app.select_missing(crate::missing::Want::Missing);
     let t = Instant::now();
-    let c = crate::collection::the(&d.path().join("side/collections"));
-    while crate::collection::count(&c) == 0 && t.elapsed() < Duration::from_secs(5) {
+    while app.selection.is_empty() && t.elapsed() < Duration::from_secs(5) {
         if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
             app.on_msg(m);
         }
     }
-    assert_eq!(crate::collection::read(&c).unwrap(), [r.join("phone/IMG_0001.jpg")], "only what the target lacks");
-    // (the result shows until closed)
-    app.on_key(key(KeyCode::Esc));
+    assert_eq!(app.selection.iter().collect::<Vec<_>>(), [&r.join("phone/IMG_0001.jpg")], "only what the target lacks");
+    assert!(matches!(app.mode, Mode::Normal), "no question, no panel in the way");
+    let c = crate::collection::the(&d.path().join("side/collections"));
+    app.collect();
+    assert_eq!(crate::collection::read(&c).unwrap(), [r.join("phone/IMG_0001.jpg")]);
     // copied from the collection into the target's inbox: the collection holds the copies
     app.close_panel();
     app.open_collection();
@@ -8658,7 +8659,7 @@ fn a_refused_undo_stays_in_the_queue_until_forgotten() {
 }
 
 #[test]
-fn collect_missing_takes_a_snapshot_and_the_selection() {
+fn select_missing_takes_a_snapshot_and_the_selection() {
     let (d, mut app) = fixture();
     let r = root(&d);
     for (p, text) in [("drive/a/one.jpg", "first"), ("drive/a/two.jpg", "the second"), ("drive/b/three.jpg", "a third one"), ("new/kept.jpg", "a third one")] {
@@ -8670,7 +8671,7 @@ fn collect_missing_takes_a_snapshot_and_the_selection() {
     let c = crate::collection::the(&d.path().join("side/collections"));
     let run = |app: &mut App| -> Vec<String> {
         app.cmd.run = None;
-        app.collect_missing();
+        app.select_missing(crate::missing::Want::Missing);
         let t = Instant::now();
         while app.cmd.run.is_none() {
             assert!(t.elapsed() < Duration::from_secs(5), "{:?}", app.message);
@@ -8678,8 +8679,9 @@ fn collect_missing_takes_a_snapshot_and_the_selection() {
                 app.on_msg(m);
             }
         }
-        assert!(app.cmd_output_shown(), "stays until closed");
-        app.on_key(key(KeyCode::Esc));
+        if app.cmd_output_shown() {
+            app.on_key(key(KeyCode::Esc));
+        }
         app.cmd.run.as_ref().unwrap().lines.clone()
     };
     // in the snapshot, which lies in the folder beside: all of it, though a row is focused
@@ -8693,9 +8695,11 @@ fn collect_missing_takes_a_snapshot_and_the_selection() {
     let lines = run(&mut app);
     assert!(lines[0].starts_with("2 of 3 files"), "{lines:?}");
     assert!(lines.iter().any(|l| l.starts_with("  a/  (all 2 files")), "{lines:?}");
-    assert_eq!(crate::collection::count(&c), 0, "nothing there to collect");
+    assert_eq!(app.selection.iter().cloned().collect::<Vec<_>>(), [snap.join("a/one.jpg"), snap.join("a/two.jpg")]);
+    assert!(app.has_selection_below(&snap.join("a")) && !app.has_selection_below(&snap.join("b")), "the dots lead there");
+    assert_eq!(crate::collection::count(&c), 0, "the collection is left alone");
     // only what is selected
-    app.selection.insert(snap.join("b"));
+    app.selection = [snap.join("b")].into();
     let lines = run(&mut app);
     assert!(lines[0].starts_with("Nothing missing: all 1 file "), "{lines:?}");
     app.selection.clear();
@@ -8705,14 +8709,76 @@ fn collect_missing_takes_a_snapshot_and_the_selection() {
     let lines = run(&mut app);
     assert!(lines[0].starts_with("3 of 3 files") && lines[0].contains("nowhere in the 1 selected in "), "{lines:?}");
     app.selection.clear();
-    // the other way: real files, the collection
+    // something else selected while it runs: kept
+    app.select_missing(crate::missing::Want::Missing);
+    app.selection.insert(snap.join("b"));
+    let t = Instant::now();
+    while !app.cmd_output_shown() {
+        assert!(t.elapsed() < Duration::from_secs(5));
+        if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+            app.on_msg(m);
+        }
+    }
+    assert_eq!(app.selection.iter().collect::<Vec<_>>(), [&snap.join("b")]);
+    app.on_key(key(KeyCode::Esc));
+    app.selection.clear();
+    // the other way: real files
     app.go_to(&r.join("new"));
     settle(&mut app);
     std::fs::write(r.join("new/fresh.jpg"), "new since then").unwrap();
     app.open_panel(&snap.join("a"));
     settle(&mut app);
     run(&mut app);
-    assert_eq!(crate::collection::read(&c).unwrap(), [r.join("new/fresh.jpg"), r.join("new/kept.jpg")]);
+    assert_eq!(app.selection.iter().cloned().collect::<Vec<_>>(), [r.join("new/fresh.jpg"), r.join("new/kept.jpg")]);
+}
+
+#[test]
+fn select_doubles_selects_what_is_there_too() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    for (p, text) in [("here/sub/one.jpg", "same in both"), ("here/two.jpg", "only here"), ("there/renamed.jpg", "same in both")] {
+        std::fs::create_dir_all(r.join(p).parent().unwrap()).unwrap();
+        std::fs::write(r.join(p), text).unwrap();
+    }
+    app.go_to(&r.join("here"));
+    settle(&mut app);
+    app.open_panel(&r.join("there"));
+    settle(&mut app);
+    app.on_key(ch(':'));
+    for c in "select_doubles".chars() {
+        app.on_key(ch(c));
+    }
+    app.on_key(key(KeyCode::Enter));
+    let t = Instant::now();
+    while app.selection.is_empty() {
+        assert!(t.elapsed() < Duration::from_secs(5), "{:?}", app.message);
+        if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+            app.on_msg(m);
+        }
+    }
+    assert_eq!(app.selection.iter().collect::<Vec<_>>(), [&r.join("here/sub/one.jpg")]);
+    let (said, ..) = app.message.clone().unwrap();
+    assert!(said.starts_with("1 of 2 files") && said.contains("also in"), "{said}");
+}
+
+#[test]
+fn drawing_stays_quick_with_a_huge_selection() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    for i in 0..60 {
+        std::fs::create_dir(r.join(format!("d{i}"))).unwrap();
+    }
+    app.reload();
+    settle(&mut app);
+    app.selection = (0..100_000).map(|i| r.join(format!("d{}/sub{}/{i}.jpg", i % 60, i % 700))).collect();
+    footer(&mut app);
+    let t = Instant::now();
+    for _ in 0..5 {
+        footer(&mut app);
+    }
+    let one = t.elapsed() / 5;
+    println!("a frame with 100,000 selected: {} ms", one.as_millis());
+    assert!(one < Duration::from_millis(1000), "{one:?}");
 }
 
 #[test]

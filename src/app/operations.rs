@@ -1264,6 +1264,11 @@ impl App {
                     }
                     KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => {
                         if let Mode::Confirm { request, .. } = std::mem::replace(&mut self.mode, Mode::Normal) {
+                            if let Request::Write { path, .. } = &request
+                                && crate::collection::is_collection(path)
+                            {
+                                self.info("The collection is replaced: :collection shows it");
+                            }
                             if matches!(request, Request::Trash { .. } | Request::Delete { .. } | Request::Zip { .. } | Request::Unzip { .. }) {
                                 self.selection.clear();
                             }

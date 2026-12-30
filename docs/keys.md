@@ -114,12 +114,13 @@ Each action is also a command: `:trash`, `:hidden`, `:new_folder`.
 | `select` | `space` | `space` | Toggle select and move down |
 | `select_all` | `A` | `a` | Select all matches (again: none) |
 | `invert_selection` | | | Invert the selection here: selected rows (of the matches, in a search its hits) unselected, the others selected; elsewhere it stays |
+| `select_missing` | | | Two panels: select the files here (in the selection, else all below this folder) whose content is nowhere on the other side. Renamed, moved or with another date is not missing. Either side can be a snapshot |
+| `select_doubles` | | | Two panels: select the files here (in the selection, else all below this folder) whose content is on the other side too, under any name. Always compared by content |
 | `collect` | | | Add the selection (or a search's hits, or the command output's paths) to the [collection](../README.md#collections) |
 | `collection` | | | Open the collection |
 | `uncollect` | `X` | `X` | Take the selection (or the focused row) out of the collection: the files stay |
 | `replace_collection` | | | Replace the collection with the selection (or a search's hits), after a question (`U` brings the old list back); the files stay |
 | `collect_copies` | | | The collection becomes the focused file and its copies elsewhere, after a question: to sort out which to keep |
-| `collect_missing` | | | Two panels: the files here (the selection, else all below this folder) whose content is nowhere below the other one become the collection, after a question; renamed ones count as there. Either side can be a snapshot |
 | `drop_collection` | | | Empty the collection, after a question (its file to the trash: `U` brings it back); the files stay |
 | `move` | `M` | `M` | Move: pick where in the jump list (to the other of two panels; here what is selected elsewhere) |
 | `copy` | `C` | `C` | Copy: pick where in the jump list (to the other of two panels; here what is selected elsewhere) |
