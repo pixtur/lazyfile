@@ -67,6 +67,15 @@ pub enum Step {
 }
 
 impl Step {
+    /// Every path this step changed something at.
+    pub fn paths(&self) -> Vec<&Path> {
+        match self {
+            Step::Moved { from, to } | Step::Copied { from, to, .. } | Step::Uncopied { from, to } | Step::Packed { from, to, .. } => vec![from, to],
+            Step::Archived { to, .. } => vec![to],
+            Step::Trashed { path } | Step::Restored { path } | Step::Created { path, .. } | Step::Removed { path, .. } | Step::Deleted { path } | Step::Rewrote { path, .. } | Step::Chmoded { path, .. } => vec![path],
+        }
+    }
+
     /// The path this step leaves behind (to focus or flash it), if any.
     pub fn result(&self) -> Option<&Path> {
         match self {

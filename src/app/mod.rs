@@ -28,8 +28,10 @@ pub enum Msg {
     /// A thumbnail for the picture strip, and one for the film strip (None: no picture).
     Thumb(crate::thumbs::Key, Option<crate::thumbs::Thumb>),
     Film(crate::thumbs::Key, Option<crate::thumbs::Thumb>),
-    /// Something changed in a watched folder.
-    FsChanged(PathBuf),
+    /// Something changed in a watched folder, and when.
+    FsChanged(PathBuf, Instant),
+    /// The other list's folder was read ([`panels::PanelRead`] holds the answer).
+    PanelListed,
     /// The duplicate index's answer: a previewed file and its copies elsewhere.
     Copies(PathBuf, Vec<PathBuf>),
     /// `:find_duplicates` done: the folder, how many files were checked, the groups.
@@ -641,11 +643,30 @@ pub struct Panel {
     pub forward: Vec<PathBuf>,
     /// The name under its cursor.
     pub focus: Option<String>,
+    /// The folder `entries` are of (None: not read yet), and when that reading began:
+    /// what changed before is in them.
+    pub listed: Option<PathBuf>,
+    as_of: Option<Instant>,
+    /// How `entries` are sorted.
+    sorted: Option<listing::Sort>,
+    /// Being read in a worker; the old list stays until it's there.
+    read: Option<panels::PanelRead>,
+    /// When the last reading ended, and how long it took.
+    last_read: Option<(Instant, Duration)>,
+    /// Something changed there since: read again soon.
+    due: Option<Instant>,
+    /// Tells of changes there (None: can't be watched, so read again after every operation).
+    watcher: Option<notify::RecommendedWatcher>,
 }
 
 impl Panel {
     pub fn at(dir: &Path) -> Panel {
-        Panel { dir: dir.to_path_buf(), entries: Vec::new(), offset: 0, error: None, filter: String::new(), back: Vec::new(), forward: Vec::new(), focus: None }
+        Panel { dir: dir.to_path_buf(), entries: Vec::new(), offset: 0, error: None, filter: String::new(), back: Vec::new(), forward: Vec::new(), focus: None, listed: None, as_of: None, sorted: None, read: None, last_read: None, due: None, watcher: None }
+    }
+
+    /// Its folder hasn't been read yet (`entries` say nothing about it).
+    pub fn reading(&self) -> bool {
+        self.listed.as_ref() != Some(&self.dir) && self.error.is_none()
     }
 }
 
@@ -987,6 +1008,8 @@ pub struct App {
     /// The search's list of what's hidden was opened (stays so for the next searches).
     search_hidden_open: bool,
     reload_due: Option<Instant>,
+    /// When the last reading of the shown folder began: what changed before is in it.
+    read_began: Option<Instant>,
     /// The shown folder's repository: its git status (None outside one, or without git).
     pub git: Option<Arc<crate::git::Status>>,
     /// A `git status` running; asked again meanwhile: run once more after it.
@@ -999,6 +1022,8 @@ pub struct App {
     indexed: Vec<PathBuf>,
     /// How long showing a folder waits for its listing before showing "reading…".
     pub list_wait: Duration,
+    /// How long reading the other list again waits: not at all (the old one stays shown).
+    pub(crate) refresh_wait: Duration,
     /// A file to open in $EDITOR (the main loop does it).
     pub edit: Option<PathBuf>,
     /// Items whose names to edit in $EDITOR (the main loop does it).
@@ -1237,6 +1262,7 @@ impl App {
             folders_checked: None,
             search_hidden_open: false,
             reload_due: None,
+            read_began: None,
             git: None,
             git_busy: false,
             git_again: false,
@@ -1245,6 +1271,7 @@ impl App {
             indexed: Vec::new(),
             // tests: wait, so a busy machine doesn't make them flaky
             list_wait: if cfg!(test) { Duration::from_secs(10) } else { LIST_WAIT },
+            refresh_wait: if cfg!(test) { Duration::from_secs(10) } else { Duration::ZERO },
             edit: None,
             rename_in_editor: None,
             lit: Vec::new(),

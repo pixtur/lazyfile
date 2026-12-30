@@ -629,7 +629,7 @@ impl App {
         let name = focus.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
         let cwd = self.cwd.clone();
         self.load_dir(&cwd, name.as_deref());
-        self.refresh_panel();
+        self.panel_after(&batch, error.is_some(), &gone);
         let verb = match kind {
             DoneKind::Do => "",
             DoneKind::Undo => "Undone: ",

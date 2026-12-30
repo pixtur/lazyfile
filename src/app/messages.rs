@@ -25,10 +25,13 @@ impl App {
         {
             self.message = None;
         }
-        if self.reload_due.is_some_and(|t| t.elapsed() > Duration::from_millis(150)) {
+        // (one reading at a time: a change during a slow one is read after it)
+        if self.loading.is_none() && self.reload_due.is_some_and(|t| t.elapsed() > Duration::from_millis(150)) {
             self.reload_due = None;
-            self.reload();
+            self.reload_list();
+            self.panel_unwatched();
         }
+        self.tick_panel();
         self.flash.retain(|_, t| t.elapsed() < FLASH);
         if self.resort_due.is_some_and(|t| t.elapsed() > Duration::from_millis(500)) {
             self.resort_due = None;
@@ -1082,11 +1085,13 @@ impl App {
                     self.folder_index = ix;
                 }
             }
-            Msg::FsChanged(dir) => {
-                if dir == self.cwd && self.reload_due.is_none() {
+            Msg::FsChanged(dir, at) => {
+                if dir == self.cwd && self.reload_due.is_none() && self.read_began.is_none_or(|t| at > t) {
                     self.reload_due = Some(Instant::now());
                 }
+                self.panel_changed(&dir, at);
             }
+            Msg::PanelListed => self.finish_panel(Duration::ZERO),
             Msg::Drives(d) => {
                 // one plugged in (not the drives there at the start): said, as the sidebar showed it
                 if self.drives_seen {

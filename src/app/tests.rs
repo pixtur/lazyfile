@@ -7629,3 +7629,137 @@ fn renaming_while_reading_in_the_search() {
     assert!(app.reading && r.join("photo-003-b.jpg").exists());
     assert_eq!(app.search().and_then(|s| s.focused()), Some(r.join("photo-003-b.jpg")));
 }
+
+/// Take what the workers send, with ticks, until `ok` (5 s at most) or for `ms`.
+fn run_until(app: &mut App, ms: u64, ok: impl Fn(&App) -> bool) -> bool {
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_millis(ms) {
+        if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(5)) {
+            app.on_msg(m);
+        }
+        app.tick();
+        if ok(app) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Two lists, the other one on `out` (one.txt, two.txt), both folders watched, nothing
+/// waited for.
+fn two_watched_lists() -> (tempfile::TempDir, App, PathBuf) {
+    let (d, mut app) = fixture();
+    let out = d.path().join("out");
+    std::fs::create_dir(&out).unwrap();
+    std::fs::write(out.join("one.txt"), "1").unwrap();
+    std::fs::write(out.join("two.txt"), "22").unwrap();
+    app.watch = true;
+    app.watch_dir();
+    app.open_panel(&out);
+    app.refresh_wait = Duration::ZERO;
+    (d, app, out)
+}
+
+fn other(app: &App) -> Vec<String> {
+    app.panel.as_ref().unwrap().entries.iter().map(|e| e.name.clone()).collect()
+}
+
+#[test]
+fn a_reading_begun_before_an_operation_never_shows() {
+    let (_d, mut app, out) = two_watched_lists();
+    app.watch = false;
+    app.panel.as_mut().unwrap().watcher = None;
+    app.refresh_panel();
+    // it is done, with one.txt, but not taken yet
+    std::thread::sleep(Duration::from_millis(100));
+    std::fs::remove_file(out.join("one.txt")).unwrap();
+    app.refresh_panel();
+    assert_eq!(other(&app), ["one.txt", "two.txt"], "the old list stays while it's read");
+    let first = app.panel.as_ref().unwrap().as_of;
+    assert!(run_until(&mut app, 5000, |a| a.panel.as_ref().unwrap().as_of != first));
+    assert_eq!(other(&app), ["two.txt"], "the first list to arrive is one without it");
+}
+
+#[test]
+fn the_other_list_is_read_only_when_something_changed_there() {
+    let (d, mut app, out) = two_watched_lists();
+    let r = root(&d);
+    let as_of = |a: &App| a.panel.as_ref().unwrap().as_of;
+    let before = as_of(&app);
+    // an operation in this list's folder: the other one isn't read
+    app.send(ops::Request::Trash { paths: vec![r.join("alpha.txt")] });
+    settle(&mut app);
+    assert!(!run_until(&mut app, 500, |a| as_of(a) != before || a.panel.as_ref().unwrap().read.is_some()));
+    assert!(!names(&app).contains(&"alpha.txt".to_string()));
+    // one in its folder: read once, not again for the watcher telling the same
+    app.send(ops::Request::Trash { paths: vec![out.join("one.txt")] });
+    settle(&mut app);
+    assert!(run_until(&mut app, 5000, |a| as_of(a) != before));
+    assert_eq!(other(&app), ["two.txt"]);
+    let once = as_of(&app);
+    assert!(!run_until(&mut app, 500, |a| as_of(a) != once), "read once");
+    // a change made by another program shows too
+    std::fs::write(out.join("three.txt"), "3").unwrap();
+    assert!(run_until(&mut app, 5000, |a| other(a) == ["three.txt", "two.txt"]), "{:?}", other(&app));
+}
+
+#[test]
+fn the_other_list_of_an_unwatched_folder_is_read_after_every_operation() {
+    let (d, mut app, out) = two_watched_lists();
+    app.watch = false;
+    app.panel.as_mut().unwrap().watcher = None;
+    std::fs::write(out.join("three.txt"), "3").unwrap();
+    app.send(ops::Request::Trash { paths: vec![root(&d).join("alpha.txt")] });
+    settle(&mut app);
+    assert!(run_until(&mut app, 5000, |a| other(a).len() == 3));
+}
+
+#[test]
+fn what_arrives_while_the_other_list_is_read_stays() {
+    let (_d, mut app, out) = two_watched_lists();
+    app.refresh_panel();
+    std::thread::sleep(Duration::from_millis(100));
+    std::fs::write(out.join("late.txt"), "").unwrap();
+    app.arrived_in(&out, "late.txt");
+    app.finish_panel(Duration::from_secs(5));
+    assert_eq!(other(&app), ["late.txt", "one.txt", "two.txt"]);
+}
+
+#[test]
+fn tab_keeps_the_list_and_its_watcher() {
+    let (d, mut app, out) = two_watched_lists();
+    let r = root(&d);
+    app.on_key(key(KeyCode::Tab));
+    assert_eq!(app.cwd, out);
+    let p = app.panel.as_ref().unwrap();
+    assert!(p.dir == r && !p.reading() && p.read.is_none() && p.watcher.is_some());
+    assert!(other(&app).contains(&"alpha.txt".to_string()));
+    // changes on either side still show
+    std::fs::write(r.join("fresh.txt"), "").unwrap();
+    std::fs::write(out.join("fresh2.txt"), "").unwrap();
+    assert!(run_until(&mut app, 5000, |a| other(a).contains(&"fresh.txt".to_string()) && names(a).contains(&"fresh2.txt".to_string())));
+}
+
+#[test]
+fn a_new_folder_in_the_other_list_says_it_is_read_and_hidden_ones_follow() {
+    let (_d, mut app, out) = two_watched_lists();
+    std::fs::create_dir(out.join("sub")).unwrap();
+    std::fs::write(out.join("sub/.dot"), "").unwrap();
+    app.list_wait = Duration::ZERO;
+    let draw = |app: &mut App| {
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 20)).unwrap();
+        term.draw(|f| crate::ui::draw(f, app)).unwrap();
+        term.backend().buffer().content().iter().map(|c| c.symbol()).collect::<String>()
+    };
+    app.panel.as_mut().unwrap().dir = out.join("sub");
+    app.refresh_panel();
+    if app.panel.as_ref().unwrap().reading() {
+        assert!(other(&app).is_empty(), "not the old folder's items");
+        assert!(draw(&mut app).contains("reading…"));
+    }
+    assert!(run_until(&mut app, 5000, |a| !a.panel.as_ref().unwrap().reading()));
+    app.show_hidden = false;
+    assert!(!draw(&mut app).contains(".dot"));
+    app.show_hidden = true;
+    assert!(draw(&mut app).contains(".dot"));
+}

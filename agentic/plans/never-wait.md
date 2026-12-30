@@ -1,0 +1,58 @@
+# Never wait on the disk: folders show at once, deleting runs in the background
+
+**Goal:** entering or reloading a folder never stalls the keys or leaves an unexplained empty list, even on a slow exFAT drive.
+
+## What the code does today
+- The main list already reads in a worker, but shows nothing until the whole folder is read, sizes and dates included.
+- The second panel reads on the UI thread, also after every file operation. This is a real freeze.
+- `load_dir` and `reload` also ask the disk directly whether a folder exists.
+- A folder you leave is still read to the end, slowing down the next one.
+- The drive index already stores each file's name, size and date.
+- `:delete` already runs in a worker, but its rows stay until the end (only a search hides them at once), and it reports no progress. Ctrl-C can't stop it inside a folder.
+- Creating or deleting one empty file stalls 1–3 s, only with two panels. After each operation the second panel is read in full on the UI thread, whether or not it changed, and again about 0.15 s later when the folder watcher reports the same change.
+- For the trash, the UI thread also runs the check for files inside each folder, before the question.
+
+## Stage 1: background reading (first)
+- [x] First commit, on its own: the second panel is read in a worker and keeps its old list meanwhile. It is read again only if the operation touched its folder, and once instead of twice.
+- [ ] One reader for both panels. It sends names in batches, then sizes and dates.
+- [ ] Leaving a folder cancels its read; late batches are dropped.
+- [ ] Rows appear as they arrive, and the cursor stays on its item. The frame says `reading… 812`.
+- [ ] A reload keeps the old list until the new one is complete, so nothing flickers or flashes as new.
+- [ ] Restoring the cursor, edit-after-create and the slide transition wait for their item or the end.
+- [ ] Size scan and empty-folder checks pause while a folder on that drive is read.
+- [ ] Existence checks move into the reader.
+
+## Stage 2: delete and trash without waiting
+- [ ] After the yes, the rows leave both panels and the selection at once. The cursor moves to the next row.
+- [ ] A reload during the job keeps them hidden. If one fails or is stopped, whatever is still on disk shows again, with the error.
+- [ ] The status bar shows `Delete 3 items`, a bar and the current file. The total comes from known folder sizes or the drive index; without one it counts up: `1,204 deleted`. No counting pass first, as that is slow on this drive.
+- [ ] Deleting goes file by file, so Ctrl-C stops it inside a folder too. The message says how many are already gone for good.
+- [ ] The trash moves a folder as one item, so its progress counts the selected items.
+- [ ] The check for files inside folders leaves the UI thread; the question appears at once.
+
+## Stage 3: show the index version
+- [ ] If reading takes over 0.2 s, show the indexed rows dimmed: `from the index, checking… 812/1866`.
+- [ ] A row turns normal once its name is found. Size and date follow.
+- [ ] Rows not found disappear only after a complete read without errors. The cursor moves to the next row.
+
+## Stage 4: enter guessed folders
+- [ ] Enter opens the indexed contents. If the folder is gone: back to the parent, row removed, `"2009" is no longer there`.
+
+## File safety
+- A dimmed row is checked on disk before any operation is journaled.
+- Hiding a row is only display: the journal is still written before each delete, and links are removed, never followed.
+- "Select all" covers the rows listed so far, and the question says the list is incomplete.
+
+## Checks
+- Tests use a fake slow reader: cancel, reload, cursor, undo, both panels, missing folder, read error halfway, a delete that fails or is stopped halfway.
+- Time to first rows and longest key delay on the USB drive, before and after, reading only.
+- One commit per stage, with changelog and docs. On start, this plan also goes to `agentic/plans/`.
+
+## Decided
+- While reading, rows sort in as they arrive.
+
+## Keeping the lists right
+- An operation drops a reading under way: it may have begun before, and would show what was just deleted.
+- Each change is stamped with its time; one from before the current reading began is already in it.
+- A list isn't read again only while its folder is watched; an unwatched one is read after every operation.
+- While a folder keeps changing, reading it takes a fifth of the time at most.

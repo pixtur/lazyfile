@@ -87,6 +87,9 @@ impl App {
         } else if changed || self.watcher.is_none() {
             self.watch_dir();
         }
+        // (covers whatever changed until now)
+        self.reload_due = None;
+        self.read_began = Some(Instant::now());
         // read in a worker; a quick answer is used at once, a slow one arrives later
         let (rtx, rrx) = std::sync::mpsc::channel();
         let (tx, folder) = (self.tx.clone(), dir.to_path_buf());
@@ -247,27 +250,37 @@ impl App {
     }
 
     pub(super) fn watch_dir(&mut self) {
+        self.watcher = self.watch_folder(&self.cwd);
+    }
+
+    /// Tell of changes in `dir` ([`Msg::FsChanged`]); None if it can't be watched.
+    pub(super) fn watch_folder(&self, dir: &Path) -> Option<notify::RecommendedWatcher> {
         if !self.watch {
-            return;
+            return None;
         }
         use notify::Watcher;
         let tx = self.tx.clone();
-        let dir = self.cwd.clone();
-        let w = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+        let folder = dir.to_path_buf();
+        let mut w = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
             if let Ok(ev) = res
                 && !matches!(ev.kind, notify::EventKind::Access(_))
             {
-                let _ = tx.send(Msg::FsChanged(dir.clone()));
+                let _ = tx.send(Msg::FsChanged(folder.clone(), Instant::now()));
             }
-        });
-        self.watcher = match w {
-            Ok(mut w) => w.watch(&self.cwd, notify::RecursiveMode::NonRecursive).ok().map(|_| w),
-            Err(_) => None,
-        };
+        })
+        .ok()?;
+        w.watch(dir, notify::RecursiveMode::NonRecursive).ok()?;
+        Some(w)
     }
 
-    /// Re-read the current folder, keeping the focused entry.
+    /// Re-read the current folder, keeping the focused entry, and the other list's.
     pub fn reload(&mut self) {
+        self.reload_list();
+        self.refresh_panel();
+    }
+
+    /// Re-read the current folder only.
+    pub(super) fn reload_list(&mut self) {
         // the folder shown is gone: up to the nearest one still there, said
         if self.archive.is_none()
             && self.collection.is_none()
@@ -277,13 +290,11 @@ impl App {
             let gone = self.cwd.clone();
             self.load_dir(&up, child.as_deref());
             self.info(format!("{} is gone: up to {}", crate::ui::tilde(&gone), crate::ui::tilde(&up)));
-            self.refresh_panel();
             return;
         }
         let focus = self.focused().map(|e| e.name.clone());
         let cwd = self.cwd.clone();
         self.load_dir(&cwd, focus.as_deref());
-        self.refresh_panel();
     }
 
     /// Sort, apply hidden-file setting and filter; put the cursor on `focus` if given.

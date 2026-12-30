@@ -359,6 +359,12 @@ const EMPTY_CHECKS: usize = 2000;
 
 /// Which folders aren't checked for being empty: see [`empty_folders`].
 pub fn read_dir(dir: &Path) -> std::io::Result<Vec<Entry>> {
+    read_dir_while(dir, || true)
+}
+
+/// [`read_dir`], given up (an error) once the answer isn't `wanted` any more: a big folder
+/// on a slow drive would be read to its end for nothing, and slow down the next.
+pub fn read_dir_while(dir: &Path, wanted: impl Fn() -> bool) -> std::io::Result<Vec<Entry>> {
     let mut out = Vec::new();
     let rd = match std::fs::read_dir(dir) {
         Ok(rd) => rd,
@@ -374,6 +380,9 @@ pub fn read_dir(dir: &Path) -> std::io::Result<Vec<Entry>> {
     };
     let fs = Fs::of(dir);
     for e in rd {
+        if !wanted() {
+            return Err(std::io::ErrorKind::Interrupted.into());
+        }
         let Ok(e) = e else { continue };
         if let Some(entry) = Entry::from_path_in(&e.path(), fs) {
             out.push(entry);

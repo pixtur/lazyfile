@@ -30,6 +30,10 @@
   they did the same as `Shift+↑↓`: seek). On a picture `Home` `End` go to the first and last
   file (they did nothing). In a PDF or video, `Home` `End` go to its start and
   end, not just one step.
+- Fixed: with two panels, every operation froze lazyfile while it read the other panel's
+  folder again (seconds for thousands of files on an exFAT drive). It is read in the
+  background now, only when something changed there, and follows changes made by other
+  programs.
 - Fixed: a mouse report or a paste that lost its end froze lazyfile, and the keys typed next
   were lost.
 - **The search line shows how it's read**: `*`, `?`, `/`, what's after `|` and a regex's signs are

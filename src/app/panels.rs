@@ -516,13 +516,28 @@ impl App {
 
     pub fn swap_panel(&mut self) {
         // (its folder gone: it climbs to the nearest one still there first; never stuck)
-        if self.panel.as_ref().is_some_and(|p| !super::listable(&p.dir)) {
-            self.refresh_panel();
+        if let Some(p) = self.panel.as_mut().filter(|p| !super::listable(&p.dir))
+            && let Some((up, child)) = nearest_existing(&p.dir)
+        {
+            let gone = p.climb(up.clone(), child);
+            self.say_climbed(&gone, &up);
         }
         let Some(p) = self.panel.take() else { return };
         let focus = self.focused().map(|e| e.name.clone());
         // (its scroll position too: it shows the same rows once it is the other list)
-        let mine = Panel { filter: std::mem::take(&mut self.filter), back: std::mem::take(&mut self.back), forward: std::mem::take(&mut self.forward), focus, offset: self.offset, ..Panel::at(&self.cwd) };
+        // (and its list, with the watcher that kept it up to date: not read again)
+        let known = self.loading.is_none() && self.error.is_none() && self.listed.as_ref() == Some(&self.cwd);
+        let mut mine = Panel { filter: std::mem::take(&mut self.filter), back: std::mem::take(&mut self.back), forward: std::mem::take(&mut self.forward), focus, offset: self.offset, ..Panel::at(&self.cwd) };
+        if known {
+            mine.entries = self.entries.clone();
+            listing::sort_entries(&mut mine.entries, self.sort, &|_: &Entry| None);
+            mine.listed = Some(self.cwd.clone());
+            mine.as_of = self.read_began;
+            mine.sorted = Some(self.sort);
+            mine.due = self.reload_due;
+            mine.watcher = self.watcher.take();
+        }
+        let current = mine.watcher.is_some();
         self.back = p.back;
         self.forward = p.forward;
         // not a visit: each list keeps its own history; and no folder transition: the lists
@@ -536,11 +551,12 @@ impl App {
             self.set_filter(p.filter);
         }
         self.panel = Some(mine);
-        self.refresh_panel();
+        if !current {
+            self.refresh_panel();
+        }
         self.active_left = !self.active_left;
     }
 
-    /// Read the panel's folder again (after operations, on reload).
     /// An item arrived in `dest` (a copy or move running): it's added to the target
     /// panel or the list showing `dest`, and glows as it lands. Only the item is read: a
     /// big folder on a slow drive isn't read again for every item.
@@ -558,6 +574,9 @@ impl App {
         if shown_in_panel {
             let sort = self.sort;
             let p = self.panel.as_mut().expect("shown");
+            if let Some(r) = p.read.as_mut() {
+                r.arrived.push(e.clone());
+            }
             p.entries.retain(|x| x.path != path);
             p.entries.push(e);
             listing::sort_entries(&mut p.entries, sort, &|_: &Entry| None);
@@ -568,27 +587,59 @@ impl App {
         }
     }
 
+    /// Read the other list's folder again, in a worker: the list it has stays until the new
+    /// one is there. A reading under way is dropped: it may have begun before whatever
+    /// this is asked for (it would show again what was just deleted).
     pub fn refresh_panel(&mut self) {
-        let show_hidden = self.show_hidden;
+        let Some(p) = self.panel.as_ref() else { return };
+        let dir = p.dir.clone();
+        let known = p.listed.as_ref() == Some(&dir);
+        // (watched before it's read: nothing is missed in between)
+        let watcher = if known && p.watcher.is_some() { None } else { dir.is_dir().then(|| self.watch_folder(&dir)).flatten() };
+        let (wait, tx) = (if known { self.refresh_wait } else { self.list_wait }, self.tx.clone());
+        let Some(p) = self.panel.as_mut() else { return };
+        if !known {
+            // not the old folder's items under the new folder's name
+            p.entries.clear();
+            p.listed = None;
+            p.error = None;
+            p.last_read = None;
+        }
+        if watcher.is_some() || !known {
+            p.watcher = watcher;
+        }
+        p.due = None;
+        p.read = Some(PanelRead::start(&dir, tx));
+        self.finish_panel(wait);
+    }
+
+    /// The other list's folder was read (waits for it up to `wait`): show it.
+    pub(super) fn finish_panel(&mut self, wait: Duration) {
         let sort = self.sort;
+        let Some(p) = self.panel.as_mut() else { return };
+        use std::sync::mpsc::RecvTimeoutError::{Disconnected, Timeout};
+        let r = match p.read.as_ref().map(|r| r.rx.recv_timeout(wait)) {
+            None | Some(Err(Timeout)) => return,
+            Some(Ok(r)) => r,
+            // (the worker crashed: said, not waited for)
+            Some(Err(Disconnected)) => PanelListing { up: None, entries: Err(std::io::Error::other("reading it failed")) },
+        };
+        let Some(read) = p.read.take() else { return };
+        p.last_read = Some((Instant::now(), read.began.elapsed()));
+        p.as_of = Some(read.began);
         // its folder gone (a copy stopped and removed, a drive unplugged): up to the
         // nearest one still there, on the row it came from, and said
-        if let Some(gone) = self.panel.as_ref().map(|p| p.dir.clone()).filter(|d| !super::listable(d))
-            && let Some((up, child)) = nearest_existing(&gone)
-        {
-            if let Some(p) = self.panel.as_mut() {
-                p.dir = up.clone();
-                p.focus = child;
-                p.offset = 0;
-                p.filter.clear();
-            }
-            self.info(format!("{} is gone: the other list shows {}", crate::ui::tilde(&gone), crate::ui::tilde(&up)));
-        }
-        let Some(p) = self.panel.as_mut() else { return };
-        match listing::read_dir(&p.dir) {
+        let gone = r.up.map(|(up, child)| p.climb(up, child));
+        match r.entries {
             Ok(mut entries) => {
-                entries.retain(|e| show_hidden || !e.hidden);
+                // (what arrived while it was read may be missing in it)
+                for e in read.arrived.iter().filter(|e| ops::exists(&e.path)) {
+                    if !entries.iter().any(|x| x.path == e.path) {
+                        entries.push(e.clone());
+                    }
+                }
                 listing::sort_entries(&mut entries, sort, &|_: &Entry| None);
+                p.sorted = Some(sort);
                 p.entries = entries;
                 p.error = None;
             }
@@ -597,9 +648,65 @@ impl App {
                 p.error = Some(e.to_string());
             }
         }
+        p.listed = Some(p.dir.clone());
         p.offset = p.offset.min(p.entries.len().saturating_sub(1));
+        if let Some(gone) = gone {
+            let up = p.dir.clone();
+            let watcher = self.watch_folder(&up);
+            if let Some(p) = self.panel.as_mut() {
+                p.watcher = watcher;
+            }
+            self.say_climbed(&gone, &up);
+        }
     }
 
+    fn say_climbed(&mut self, gone: &Path, up: &Path) {
+        self.info(format!("{} is gone: the other list shows {}", crate::ui::tilde(gone), crate::ui::tilde(up)));
+    }
+
+    /// An operation ended: the other list is read again if something changed in its folder
+    /// (always if that can't be told: it stopped part way, or the folder isn't watched).
+    pub(super) fn panel_after(&mut self, batch: &Batch, failed: bool, gone: &[PathBuf]) {
+        let Some(p) = &self.panel else { return };
+        let here = |q: &Path| q.parent() == Some(p.dir.as_path()) || p.dir.starts_with(q);
+        if failed || p.watcher.is_none() || batch.steps.iter().flat_map(|s| s.paths()).any(here) || gone.iter().any(|q| here(q)) {
+            self.refresh_panel();
+        }
+    }
+
+    /// Something changed in `dir` at that time: read again soon if the other list shows it
+    /// and wasn't (or isn't being) read since.
+    pub(super) fn panel_changed(&mut self, dir: &Path, at: Instant) {
+        if let Some(p) = self.panel.as_mut().filter(|p| p.dir == dir) {
+            let since = p.read.as_ref().map(|r| r.began).or(p.as_of);
+            if since.is_none_or(|t| at > t) {
+                p.due.get_or_insert(Instant::now());
+            }
+        }
+    }
+
+    /// The other list can't be watched: read along with this one.
+    pub(super) fn panel_unwatched(&mut self) {
+        if let Some(p) = self.panel.as_mut().filter(|p| p.watcher.is_none()) {
+            p.due.get_or_insert(Instant::now());
+        }
+    }
+
+    /// Every frame: the other list sorted as this one, and read again if it changed. While
+    /// it keeps changing (a long copy into it) reading takes a fifth of the time at most:
+    /// a big folder on a slow drive would hold up the copy.
+    pub(super) fn tick_panel(&mut self) {
+        let sort = self.sort;
+        let Some(p) = self.panel.as_mut() else { return };
+        if p.sorted.is_some_and(|s| s != sort) {
+            listing::sort_entries(&mut p.entries, sort, &|_: &Entry| None);
+            p.sorted = Some(sort);
+        }
+        let rested = p.last_read.is_none_or(|(ended, took)| ended.elapsed() >= took * 4);
+        if p.read.is_none() && rested && p.due.is_some_and(|t| t.elapsed() > Duration::from_millis(150)) {
+            self.refresh_panel();
+        }
+    }
 
     /// Whether the panel is on screen (it steps aside while reading or searching).
     pub fn panel_shown(&self) -> bool {
@@ -646,3 +753,51 @@ pub(super) fn nearest_existing(gone: &Path) -> Option<(PathBuf, Option<String>)>
     None
 }
 
+/// The other list's folder being read in a worker; dropped: given up.
+pub struct PanelRead {
+    rx: std::sync::mpsc::Receiver<PanelListing>,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    began: Instant,
+    /// Items that arrived meanwhile ([`App::arrived_in`]).
+    arrived: Vec<Entry>,
+}
+
+/// What a [`PanelRead`] found: the folder's items; the folder gone: those of the nearest
+/// one still there, and the name to put the cursor on.
+struct PanelListing {
+    up: Option<(PathBuf, Option<String>)>,
+    entries: std::io::Result<Vec<Entry>>,
+}
+
+impl PanelRead {
+    fn start(dir: &Path, tx: Sender<Msg>) -> PanelRead {
+        let (rtx, rx) = std::sync::mpsc::channel();
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (dir, stopped, began) = (dir.to_path_buf(), stop.clone(), Instant::now());
+        std::thread::spawn(move || {
+            let up = if super::listable(&dir) { None } else { nearest_existing(&dir) };
+            let shown = up.as_ref().map_or(&dir, |(u, _)| u);
+            let entries = listing::read_dir_while(shown, || !stopped.load(std::sync::atomic::Ordering::Relaxed));
+            if rtx.send(PanelListing { up, entries }).is_ok() {
+                let _ = tx.send(Msg::PanelListed);
+            }
+        });
+        PanelRead { rx, stop, began, arrived: Vec::new() }
+    }
+}
+
+impl Drop for PanelRead {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+impl Panel {
+    /// Its folder is gone: show `up` instead, on the row of `child`. Returns the old one.
+    fn climb(&mut self, up: PathBuf, child: Option<String>) -> PathBuf {
+        self.focus = child;
+        self.offset = 0;
+        self.filter.clear();
+        std::mem::replace(&mut self.dir, up)
+    }
+}
