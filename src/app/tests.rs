@@ -4716,11 +4716,23 @@ fn question_mark_and_f1_open_the_command_panel_and_the_footer_points_there() {
         let buf = term.backend().buffer().clone();
         (0..30).map(|y| (0..140).map(|x| buf[(x, y)].symbol().to_string()).collect::<String>() + "\n").collect::<String>()
     };
-    // the list's footer: a few hints and where the rest is
+    // the list's footer: the usual ones and where the rest is
     let s = screen(&mut app);
     let footer = s.lines().last().unwrap();
-    assert!(footer.contains(": commands") && footer.contains("filter"), "{footer}");
-    assert!(!footer.contains("rename") && !footer.contains("new folder"), "the rest is in the panel: {footer}");
+    for hint in ["filter", "space select", "C copy as…", "M move to…", "R rename", "D trash", "N new folder", "tab two panels", ": commands"] {
+        assert!(footer.contains(hint), "{hint}: {footer}");
+    }
+    // narrower: the file actions go first
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(100, 30)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let footer: String = (0..100).map(|x| term.backend().buffer()[(x, 29)].symbol().to_string()).collect();
+    assert!(footer.contains("tab two panels  : commands") && footer.contains("space select") && !footer.contains("new folder"), "{footer}");
+    // reading: what is about reading
+    app.reading = true;
+    let s = screen(&mut app);
+    let footer = s.lines().last().unwrap();
+    assert!(footer.contains("scroll") && footer.contains("edit  enter open") && !footer.contains("trash") && !footer.contains("back to"), "{footer}");
+    app.reading = false;
     for k in [ch('?'), key(KeyCode::F(1))] {
         app.mode = Mode::Normal;
         // even with a shell command's output on the line, the panel shows, choosing

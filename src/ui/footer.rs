@@ -145,6 +145,17 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
         }
     }
     let room = (area.width as usize).saturating_sub(right.width() + 1);
+    // the list, nothing selected: where not all fit, these go first (the way to the
+    // commands stays)
+    if matches!(app.mode, Mode::Normal) && !app.reading && app.selection.is_empty() && app.collection.is_none() {
+        let wide = |hints: &[(String, String)]| 1 + hints.iter().map(|(k, d)| arrows(k, icon_style()).width() + d.width() + 3).sum::<usize>();
+        for least in ["new folder", "trash", "rename", "move to…", "select"] {
+            if wide(&hints) <= room {
+                break;
+            }
+            hints.retain(|(_, d)| d != least);
+        }
+    }
     let mut spans = vec![Span::raw(" ")];
     let mut used = 1;
     for (k, d) in &hints {
@@ -736,10 +747,10 @@ pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
     } else if app.reading && matches!(app.mode, Mode::Normal | Mode::Search(_)) {
         // what Shift+↑↓ do depends on what's shown: scroll text, turn pages, seek in a video
         match app.preview.as_ref().and_then(|p| p.pages.map(|_| crate::theme::kind_of(&p.path.to_string_lossy(), false))) {
-            Some(crate::theme::Kind::Video) => &[("↑↓ pgup pgdn", "other file"), ("shift-↑↓", "seek"), ("space", "select"), ("D", "trash"), ("M", "move"), ("R", "rename"), ("N", "new folder"), ("←", "back to the list"), ("enter", "open")],
-            Some(_) => &[("↑↓", "other file"), ("shift-↑↓ pgup pgdn", "turn pages"), ("space", "select"), ("D", "trash"), ("M", "move"), ("R", "rename"), ("N", "new folder"), ("←", "back to the list"), ("enter", "open")],
-            None if app.cfg.external_editor() => &[("↑↓", "other file"), ("shift-↑↓ pgup pgdn", "scroll"), ("space", "select"), ("D", "trash"), ("M", "move"), ("R", "rename"), ("N", "new folder"), ("→ E", "$EDITOR"), ("alt-z", "wrap"), ("←", "back to the list"), ("enter", "open")],
-            None => &[("↑↓", "other file"), ("shift-↑↓ pgup pgdn", "scroll"), ("space", "select"), ("D", "trash"), ("M", "move"), ("R", "rename"), ("N", "new folder"), ("→", "edit"), ("E", "$EDITOR"), ("alt-z", "wrap"), ("←", "back to the list"), ("enter", "open")],
+            Some(crate::theme::Kind::Video) => &[("↑↓", "other file"), ("shift-↑↓", "seek"), ("enter", "open")],
+            Some(_) => &[("↑↓", "other file"), ("shift-↑↓", "turn pages"), ("enter", "open")],
+            None if app.cfg.external_editor() => &[("↑↓", "other file"), ("shift-↑↓", "scroll"), ("→ E", "$EDITOR"), ("enter", "open"), ("alt-z", "wrap")],
+            None => &[("↑↓", "other file"), ("shift-↑↓", "scroll"), ("→", "edit"), ("enter", "open"), ("E", "$EDITOR"), ("alt-z", "wrap")],
         }
     } else if let Mode::Compare(_) = app.mode {
         match &app.mode {
@@ -808,7 +819,7 @@ pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
             None => &[("type", "filter"), ("X", "uncollect"), ("esc", "leave"), ("`", "go to"), ("tab", "two panels"), (":", "commands")],
         }
     } else {
-        &[("type", "filter"), ("→", "enter/read"), ("`", "go to"), ("C", "copy as…"), ("tab", "two panels"), (":", "commands")]
+        &[("type", "filter"), ("→", "enter/read"), ("`", "go to"), ("space", "select"), ("C", "copy as…"), ("M", "move to…"), ("R", "rename"), ("D", "trash"), ("N", "new folder"), ("tab", "two panels"), (":", "commands")]
     }
 }
 
