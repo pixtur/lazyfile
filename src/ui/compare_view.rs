@@ -81,6 +81,8 @@ fn diff_lines(d: &crate::compare::Diff, width: usize, wrap: bool, newer: Option<
 struct DiffBody {
     lines: Vec<Line<'static>>,
     at: Vec<(u64, bool)>,
+    /// Which sides have it (left, right).
+    sides: Vec<[bool; 2]>,
     total: u64,
 }
 
@@ -102,7 +104,7 @@ fn beside_body(d: &crate::compare::Diff, lines: &[crate::compare::DLine], width:
     let cell = (width - 1) / 2;
     // each side as in the stacked view, only half as wide
     let body = diff_body(d, cell, wrap, colors);
-    let mut out = DiffBody { lines: Vec::new(), at: Vec::new(), total: body.total };
+    let mut out = DiffBody { lines: Vec::new(), at: Vec::new(), sides: Vec::new(), total: body.total };
     let mut all: Vec<Option<Line<'static>>> = body.lines.into_iter().map(Some).collect();
     let rows = |l: Option<Line<'static>>| match l {
         Some(l) if wrap => wrap_change(l, cell),
@@ -112,6 +114,7 @@ fn beside_body(d: &crate::compare::Diff, lines: &[crate::compare::DLine], width:
     // (the ground of a line goes with its spans: the row holds two)
     let spans = |l: Line<'static>| -> Vec<Span<'static>> { l.spans.into_iter().map(|s| Span::styled(s.content, l.style.patch(s.style))).collect() };
     let mut push = |left: Option<Line<'static>>, right: Option<Line<'static>>, at: (u64, bool)| {
+        let sides = [left.is_some(), right.is_some()];
         let (mut left, mut right) = (rows(left).into_iter(), rows(right).into_iter());
         loop {
             let (l, r) = (left.next(), right.next());
@@ -125,6 +128,7 @@ fn beside_body(d: &crate::compare::Diff, lines: &[crate::compare::DLine], width:
             row.extend(r.map(spans).unwrap_or_default());
             out.lines.push(Line::from(row));
             out.at.push(at);
+            out.sides.push(sides);
         }
     };
     let mut i = 0;
@@ -155,9 +159,9 @@ fn draw_diff(f: &mut Frame, area: Rect, d: &crate::compare::Diff, look: DiffLook
     use crate::compare::Diff;
     let width = area.width as usize;
     let DiffLook { colors, wrap, beside, keep } = look;
-    let (body, wrap) = match d {
-        Diff::Text { lines, .. } if beside && width >= 40 => (beside_body(d, lines, width, wrap, colors), false),
-        _ => (diff_body(d, width, wrap, colors), wrap),
+    let (body, wrap, split) = match d {
+        Diff::Text { lines, .. } if beside && width >= 40 => (beside_body(d, lines, width, wrap, colors), false, Some(area.x + (area.width - 1) / 2)),
+        _ => (diff_body(d, width, wrap, colors), wrap, None),
     };
     let scroll = keep.and_then(|k| body.at.iter().position(|a| a.0 >= k)).unwrap_or(scroll);
     let (n, mut area) = (body.lines.len(), area);
@@ -196,7 +200,7 @@ fn draw_diff(f: &mut Frame, area: Rect, d: &crate::compare::Diff, look: DiffLook
                 f.buffer_mut()[p].bg = SURFACE0;
             }
         }
-        *strip = Some(crate::app::DiffStrip { area: strip_at, at: body.at, total: body.total, text: area, rows: Vec::new() });
+        *strip = Some(crate::app::DiffStrip { area: strip_at, at: body.at, total: body.total, text: area, rows: Vec::new(), split });
     }
     // the rows shown, each with its line
     let mut shown: Vec<Line> = Vec::new();
@@ -204,7 +208,8 @@ fn draw_diff(f: &mut Frame, area: Rect, d: &crate::compare::Diff, look: DiffLook
         shown.extend(if wrap { wrap_change(l, width) } else { vec![l] });
         shown.truncate(h);
         if let Some(s) = strip {
-            s.rows.resize(shown.len(), s.at[i].0);
+            let (at, changed) = s.at[i];
+            s.rows.resize(shown.len(), crate::app::DiffRow { at, changed, sides: body.sides[i] });
         }
     }
     f.render_widget(Paragraph::new(shown), area);
@@ -265,7 +270,7 @@ fn diff_body(d: &crate::compare::Diff, width: usize, wrap: bool, [lc, rc]: [Colo
         if wrap { t } else { trunc(&t, w) }
     };
     match d {
-        Diff::None(why) => DiffBody { lines: vec![Line::styled(why.clone(), dim)], at: vec![(0, false)], total: 1 },
+        Diff::None(why) => DiffBody { lines: vec![Line::styled(why.clone(), dim)], at: vec![(0, false)], sides: vec![[true, true]], total: 1 },
         Diff::Text { lines, .. } => {
             let mut out = Vec::new();
             let (rows, total) = crate::compare::side_by_side(lines);
@@ -355,11 +360,13 @@ fn diff_body(d: &crate::compare::Diff, width: usize, wrap: bool, [lc, rc]: [Colo
                     }
                 });
             }
-            DiffBody { lines: out, at, total }
+            let sides = lines.iter().map(|l| [!matches!(l, DLine::Right(_)), !matches!(l, DLine::Left(_))]).collect();
+            DiffBody { lines: out, at, sides, total }
         }
         Diff::Binary { rows, left_len, right_len, .. } => {
             let mut out: Vec<Line> = Vec::new();
             let mut places: Vec<(u64, bool)> = Vec::new();
+            let mut sides = Vec::new();
             // a hex dump, the two sides stacked: the address once, the left bytes and
             // their text, then under them the right ones; the bytes that differ bright.
             // 16 bytes a row when there's room, else 8
@@ -377,6 +384,7 @@ fn diff_body(d: &crate::compare::Diff, width: usize, wrap: bool, [lc, rc]: [Colo
                     if next.is_some_and(|n| n != at) {
                         out.push(Line::raw(""));
                         places.push((at, false));
+                        sides.push([true, true]);
                     }
                     next = Some(at + k as u64);
                     for (first, side, other, c) in [(true, a, b, lc), (false, b, a, rc)] {
@@ -392,10 +400,11 @@ fn diff_body(d: &crate::compare::Diff, width: usize, wrap: bool, [lc, rc]: [Colo
                         }
                         out.push(Line::from(spans));
                         places.push((at, true));
+                        sides.push([first, !first]);
                     }
                 }
             }
-            DiffBody { lines: out, at: places, total: (*left_len).max(*right_len) }
+            DiffBody { lines: out, at: places, sides, total: (*left_len).max(*right_len) }
         }
     }
 }

@@ -9815,14 +9815,34 @@ fn the_line_under_the_mouse_lights_its_place_on_the_strip() {
         assert_eq!(strip.area.width, 100, "a column a line");
         let rows: Vec<String> = term.backend().buffer().content().chunks(104).map(|l| l.iter().map(|c| c.symbol()).collect()).collect();
         let find = |t: &str| rows.iter().position(|l| l.contains(t)).unwrap_or_else(|| panic!("{t}: {rows:#?}")) as u16;
-        // the changed line, a wrapped row of it, the one after it; on the strip itself, or below the last: none
-        let one = find("line 50 one");
-        for (y, want) in [(one, Some(50)), (one + 1, Some(50)), (find("line 51"), Some(51)), (find("line 47"), Some(47)), (strip.area.y, None), (strip.text.bottom() - 1, None)] {
-            app.mouse = Some((strip.text.x + 5, y));
+        // the old line, a wrapped row of it, its new version, those around, nothing: the spot
+        // in the upper dots, the lower ones or both, and the rows shaded
+        let (one, two) = (find("line 50 one"), find("line 50 two"));
+        let right = strip.text.x + 70;
+        let left = strip.text.x + 5;
+        let high = |y: u16| rows[y as usize..].iter().take_while(|l| l.contains("word")).count() as u16;
+        let all = high(one) / if beside { 1 } else { 2 };
+        assert!(all > 1, "wrapped: {rows:#?}");
+        let cases = [
+            (left, one, Some((50, true, false)), all),
+            (left, one + 1, Some((50, true, false)), all),
+            (right, two, Some((50, false, true)), all),
+            (left, find("line 51"), Some((51, true, true)), 1),
+            (right, find("line 47"), Some((47, true, true)), 1),
+            (left, strip.area.y, None, 0),
+            (left, strip.text.bottom() - 1, None, 0),
+        ];
+        let plain = term.backend().buffer().clone();
+        for (x, y, want, shaded) in cases {
+            app.mouse = Some((x, y));
             term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
             let buf = term.backend().buffer();
-            let lit: Vec<u16> = (0..100).filter(|&c| buf[(strip.area.x + c, strip.area.y)].bg == crate::theme::OVERLAY0 && buf[(strip.area.x + c, strip.area.y + 1)].bg == crate::theme::OVERLAY0).collect();
-            assert_eq!(lit, want.into_iter().collect::<Vec<u16>>(), "row {y}, beside {beside}");
+            let lit = |row: u16| (0..100).filter(|&c| buf[(strip.area.x + c, strip.area.y + row)].bg == crate::theme::SURFACE1).collect::<Vec<u16>>();
+            let want = |on: fn((u16, bool, bool)) -> bool| want.filter(|w| on(*w)).map(|w| w.0).into_iter().collect::<Vec<u16>>();
+            assert_eq!((lit(0), lit(1)), (want(|w| w.1), want(|w| w.2)), "({x}, {y}), beside {beside}");
+            // the whole width of the line's rows, the empty part too
+            let dark = (strip.text.y..strip.text.bottom()).filter(|&y| [strip.text.x, strip.text.right() - 1].iter().all(|&x| buf[(x, y)].bg != plain[(x, y)].bg)).count() as u16;
+            assert_eq!(dark, shaded, "rows shaded at ({x}, {y}), beside {beside}");
         }
     }
 }

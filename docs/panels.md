@@ -76,7 +76,7 @@ rate so far, and choosing and syncing wait until it's done.
   the left side above, the right one below it, lined up as if the files were side by side.
   When the differences need scrolling, the part in view is lit. The strip stays while you
   scroll; click or drag on it to go there. With the mouse over a line below, its place
-  on the strip lights up.
+  on the strip lights up, in the dots of its side.
 - **`s`** while reading puts the two sides next to each other, each changed line beside its new
   version; again: one above the other. lazyfile remembers it. Hex dumps, and panes less than 40
   columns wide, stay stacked.

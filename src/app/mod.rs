@@ -264,20 +264,47 @@ pub struct DiffStrip {
     /// Each line of the differences: where it is (of `total`), and whether it is a change.
     pub at: Vec<(u64, bool)>,
     pub total: u64,
-    /// The differences below it, and where each row shown is.
+    /// The differences below it, and what each row shown is.
     pub text: Rect,
-    pub rows: Vec<u64>,
+    pub rows: Vec<DiffRow>,
+    /// Side by side: the column between the two.
+    pub split: Option<u16>,
+}
+
+/// A row of the differences as drawn: where it is (of the strip's `total`), whether it is a
+/// change, and which sides have it (left, right).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct DiffRow {
+    pub at: u64,
+    pub changed: bool,
+    pub sides: [bool; 2],
 }
 
 impl DiffStrip {
-    /// The spot of the strip for the row of the differences at (x, y).
-    pub fn spot_of(&self, x: u16, y: u16) -> Option<Rect> {
+    /// The line of the differences at (x, y): its rows (wrapped, several), and its spot on
+    /// the strip, in the dots of the side it is on (the same on both: in both).
+    pub fn line_under(&self, x: u16, y: u16) -> Option<(Rect, Rect)> {
         if !self.text.contains((x, y).into()) || self.area.width == 0 {
             return None;
         }
-        let at = *self.rows.get((y - self.text.y) as usize)?;
-        let col = (at as u128 * self.area.width as u128 / self.total.max(1) as u128) as u16;
-        Some(Rect { x: self.area.x + col.min(self.area.width - 1), width: 1, height: 2.min(self.area.height), ..self.area })
+        let i = (y - self.text.y) as usize;
+        let row = *self.rows.get(i)?;
+        let first = i - self.rows[..i].iter().rev().take_while(|r| **r == row).count();
+        let last = i + self.rows[i..].iter().take_while(|r| **r == row).count();
+        let line = Rect { y: self.text.y + first as u16, height: (last - first) as u16, ..self.text };
+        // (a changed line beside its new version: the half the mouse is in)
+        let sides = match self.split {
+            Some(split) if row.changed && row.sides == [true, true] => [x < split, x >= split],
+            _ => row.sides,
+        };
+        let (top, height) = match sides {
+            [true, false] => (0, 1),
+            [false, true] => (1, 1),
+            _ => (0, 2),
+        };
+        let col = (row.at as u128 * self.area.width as u128 / self.total.max(1) as u128) as u16;
+        let spot = Rect { x: self.area.x + col.min(self.area.width - 1), y: self.area.y + top, width: 1, height }.intersection(self.area);
+        Some((line, spot))
     }
 
     /// Where to scroll for the column `x`: to the change there, a few lines before it; with
