@@ -16,11 +16,23 @@ pub(super) fn apart(d: std::time::Duration) -> String {
     }
 }
 
+/// The colors of the left and the right side's lines: the newer green, the older a darker
+/// blue. Neither newer: two others, green would claim something.
+fn side_colors(newer: Option<bool>) -> [Color; 2] {
+    let old = blend(BLUE, BASE, 0.75);
+    match newer {
+        Some(true) => [GREEN, old],
+        Some(false) => [old, GREEN],
+        None => [YELLOW, MAUVE],
+    }
+}
+
 /// How much differs, by side: `62 new · 11 old lines` when one side is newer (`newer`: the
 /// left one), else which side they are on.
 fn diff_counts(d: &crate::compare::Diff, newer: Option<bool>) -> Vec<Span<'static>> {
     use crate::compare::Diff;
     let dim = fg(OVERLAY0);
+    let [lc, rc] = side_colors(newer);
     match d {
         Diff::None(_) => Vec::new(),
         Diff::Text { left_only: 0, right_only: 0, .. } => vec![Span::styled("only line breaks differ", fg(PEACH))],
@@ -30,7 +42,7 @@ fn diff_counts(d: &crate::compare::Diff, newer: Option<bool>) -> Vec<Span<'stati
                 Some(false) => ("old", "new", " lines"),
                 None => ("only left", "only right", ""),
             };
-            vec![Span::styled(format!("{left_only} {l}"), fg(GREEN)), Span::styled(" · ", dim), Span::styled(format!("{right_only} {r}"), fg(BLUE)), Span::styled(unit, dim)]
+            vec![Span::styled(format!("{left_only} {l}"), fg(lc)), Span::styled(" · ", dim), Span::styled(format!("{right_only} {r}"), fg(rc)), Span::styled(unit, dim)]
         }
         Diff::Binary { differing, .. } => vec![Span::styled(format!("{differing} byte{}", if *differing == 1 { "" } else { "s" }), fg(PEACH)), Span::styled(" differ", dim)],
     }
@@ -53,9 +65,9 @@ fn diff_lines(d: &crate::compare::Diff, width: usize, wrap: bool, newer: Option<
     let mut out = Vec::new();
     if let Diff::Text { spots, .. } | Diff::Binary { spots, .. } = d {
         out.push(Line::from(diff_counts(d, newer)));
-        out.extend(spots_lines(spots, width));
+        out.extend(spots_lines(spots, width, side_colors(newer)));
     }
-    out.extend(diff_body(d, width, wrap).lines);
+    out.extend(diff_body(d, width, wrap, side_colors(newer)).lines);
     out
 }
 
@@ -70,10 +82,10 @@ struct DiffBody {
 /// The differences below what stays in view: the strip of where the changes are, the part
 /// shown lit in it, then the changes, scrolled. Returns how far they are scrolled (kept
 /// within bounds), how many there are and how many fit.
-fn draw_diff(f: &mut Frame, area: Rect, d: &crate::compare::Diff, wrap: bool, scroll: usize, strip: &mut Option<crate::app::DiffStrip>) -> (usize, usize, usize) {
+fn draw_diff(f: &mut Frame, area: Rect, d: &crate::compare::Diff, colors: [Color; 2], wrap: bool, scroll: usize, strip: &mut Option<crate::app::DiffStrip>) -> (usize, usize, usize) {
     use crate::compare::Diff;
     let width = area.width as usize;
-    let body = diff_body(d, width, wrap);
+    let body = diff_body(d, width, wrap, colors);
     let (n, mut area) = (body.lines.len(), area);
     let spots = if let Diff::Text { spots, .. } | Diff::Binary { spots, .. } = d { Some(spots) } else { None };
     let strip_at = Rect { height: 3.min(area.height), ..area };
@@ -102,7 +114,7 @@ fn draw_diff(f: &mut Frame, area: Rect, d: &crate::compare::Diff, wrap: bool, sc
         let a = col(from).min(width.saturating_sub(1));
         let b = (to as u128 * width as u128).div_ceil(body.total.max(1) as u128) as usize;
         let b = b.clamp(a + 1, width.max(a + 1));
-        f.render_widget(Paragraph::new(spots_lines(spots, width).to_vec()), strip_at);
+        f.render_widget(Paragraph::new(spots_lines(spots, width, colors).to_vec()), strip_at);
         // (all of it in view: nothing to say)
         if n > fits {
             let lit = Rect { x: strip_at.x + a as u16, width: (b - a) as u16, height: 2, ..strip_at }.intersection(strip_at);
@@ -161,9 +173,9 @@ fn wrap_change(line: Line<'static>, width: usize) -> Vec<Line<'static>> {
     leads.zip(rows).map(|(lead, r)| Line::from(std::iter::once(lead).chain(r.spans).collect::<Vec<_>>()).style(style)).collect()
 }
 
-/// Text lines with a bar in their side's color (left green, right blue), binary rows in hex
+/// Text lines with a bar in their side's color (`side_colors`), binary rows in hex
 /// with the bytes that differ bright.
-fn diff_body(d: &crate::compare::Diff, width: usize, wrap: bool) -> DiffBody {
+fn diff_body(d: &crate::compare::Diff, width: usize, wrap: bool, [lc, rc]: [Color; 2]) -> DiffBody {
     use crate::compare::{DLine, Diff};
     let dim = fg(OVERLAY0);
     // wrapping: whole lines (the paragraph wraps them); else cut at the edge
@@ -240,16 +252,16 @@ fn diff_body(d: &crate::compare::Diff, width: usize, wrap: bool) -> DiffBody {
                     (DLine::Left(_), Some(j)) => {
                         let (a, b) = crate::compare::word_marks(&text_of(l), &text_of(&lines[j]));
                         let first = first_change(&a).min(first_change(&b));
-                        changed_line(a, first, GREEN)
+                        changed_line(a, first, lc)
                     }
                     (DLine::Right(_), Some(j)) => {
                         let (a, b) = crate::compare::word_marks(&text_of(&lines[j]), &text_of(l));
                         let first = first_change(&a).min(first_change(&b));
-                        changed_line(b, first, BLUE)
+                        changed_line(b, first, rc)
                     }
                     (DLine::Same(t), _) => Line::from(vec![Span::styled("  ", dim), Span::styled(cut(t, room), fg(SUBTEXT))]),
-                    (DLine::Left(t), None) => Line::from(vec![change_bar(GREEN), Span::styled(cut(t, room), fg(TEXT))]).style(changed_ground(GREEN)),
-                    (DLine::Right(t), None) => Line::from(vec![change_bar(BLUE), Span::styled(cut(t, room), fg(TEXT))]).style(changed_ground(BLUE)),
+                    (DLine::Left(t), None) => Line::from(vec![change_bar(lc), Span::styled(cut(t, room), fg(TEXT))]).style(changed_ground(lc)),
+                    (DLine::Right(t), None) => Line::from(vec![change_bar(rc), Span::styled(cut(t, room), fg(TEXT))]).style(changed_ground(rc)),
                     (DLine::Skipped(n), _) => Line::styled(format!("  ⋯ {n} same lines"), dim.italic()),
                 });
             }
@@ -277,7 +289,7 @@ fn diff_body(d: &crate::compare::Diff, width: usize, wrap: bool) -> DiffBody {
                         places.push((at, false));
                     }
                     next = Some(at + k as u64);
-                    for (first, side, other, c) in [(true, a, b, GREEN), (false, b, a, BLUE)] {
+                    for (first, side, other, c) in [(true, a, b, lc), (false, b, a, rc)] {
                         let lead = if first { format!("{:0digits$x} ", row.offset + (part * k) as u64) } else { " ".repeat(digits + 1) };
                         let mut spans = vec![Span::styled(lead, dim)];
                         let style = |i: usize, x: &u8| if other.get(i) != Some(x) { fg(c).bold() } else { fg(OVERLAY0) };
@@ -353,9 +365,9 @@ pub(super) fn changed_pair(label: &str, l: &str, r: &str) -> Vec<Line<'static>> 
 }
 
 /// Where in a file the changes are: a dot for each spot that changed, the left side's
-/// (green) above, the right side's (blue) right below, two columns a character; then the
+/// above, the right side's right below, in their colors, two columns a character; then the
 /// upper border of what follows, as long as the file.
-pub(super) fn spots_lines(spots: &crate::compare::Spots, width: usize) -> [Line<'static>; 3] {
+pub(super) fn spots_lines(spots: &crate::compare::Spots, width: usize, [lc, rc]: [Color; 2]) -> [Line<'static>; 3] {
     let cols = width.max(1) * 2;
     // `dots`: the braille dots of the left and the right column
     let marks = |spots: &[bool], dots: [u32; 2]| -> String {
@@ -373,7 +385,7 @@ pub(super) fn spots_lines(spots: &crate::compare::Spots, width: usize) -> [Line<
         row.trim_end().to_string()
     };
     // (the bottom dots, then the top ones: they touch)
-    [Line::styled(marks(&spots[0], [0x40, 0x80]), fg(GREEN)), Line::styled(marks(&spots[1], [0x01, 0x08]), fg(BLUE)), Line::styled("▔".repeat(width), fg(SURFACE1))]
+    [Line::styled(marks(&spots[0], [0x40, 0x80]), fg(lc)), Line::styled(marks(&spots[1], [0x01, 0x08]), fg(rc)), Line::styled("▔".repeat(width), fg(SURFACE1))]
 }
 
 /// The color of a compare state.
@@ -398,34 +410,53 @@ fn draw_two_files(f: &mut Frame, area: Rect, app: &mut App) {
     let inner = Rect { x: inner.x + 1, width: inner.width.saturating_sub(2), ..inner };
     let width = inner.width as usize;
     let row = c.focused().cloned();
-    // each file: its side's color, as its lines have below; the sizes and dates line up
-    let side = |p: &Path, m: Option<&crate::compare::Meta>, col: Color| -> Line<'static> {
+    let newer = row.as_ref().and_then(newer_side);
+    let colors = side_colors(newer);
+    let diff = row.as_ref().and_then(|r| c.diffs.get(&r.rel)).filter(|_| row.as_ref().is_some_and(|r| r.state != State::Same));
+    // the lines only in this file, behind its name
+    let count = |left: bool| -> String {
+        let Some(crate::compare::Diff::Text { left_only, right_only, .. }) = diff else { return String::new() };
+        if left_only + right_only == 0 {
+            return String::new();
+        }
+        let n = if left { *left_only } else { *right_only };
+        let s = if n == 1 { "" } else { "s" };
+        match newer {
+            Some(newer) => format!("  {n} {} line{s}", if newer == left { "new" } else { "old" }),
+            None => format!("  {n} line{s} only here"),
+        }
+    };
+    // each file: its side's color, as its lines have below (none before they differ); the
+    // sizes and dates line up
+    let side = |p: &Path, m: Option<&crate::compare::Meta>, left: bool| -> Line<'static> {
         let facts = m.map(|m| format!("  {:>8}  {}", human_size(m.size), m.modified.map(crate::dates::long).unwrap_or_default())).unwrap_or_default();
         let name = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let mut folder = p.parent().map(tilde).unwrap_or_default();
         if !folder.ends_with('/') {
             folder.push('/');
         }
-        let room = width.saturating_sub(2 + facts.width());
+        let col = if diff.is_some() { colors[usize::from(!left)] } else { SUBTEXT };
+        let count = count(left);
+        let room = width.saturating_sub(2 + facts.width() + count.width());
         let name = trunc_middle(&name, room);
         let folder = if folder.width() + name.width() <= room { folder } else { String::new() };
         let gap = room.saturating_sub(folder.width() + name.width());
-        Line::from(vec![Span::styled("▌ ", fg(col)), Span::styled(folder, dim), Span::styled(name, fg(col).bold()), Span::raw(" ".repeat(gap)), Span::styled(facts, fg(SUBTEXT))])
+        Line::from(vec![Span::styled("▌ ", fg(col)), Span::styled(folder, dim), Span::styled(name, fg(col).bold()), Span::styled(count, fg(col)), Span::raw(" ".repeat(gap)), Span::styled(facts, fg(SUBTEXT))])
     };
-    let mut head = vec![side(&c.left, row.as_ref().and_then(|r| r.left.as_ref()), GREEN), side(&c.right, row.as_ref().and_then(|r| r.right.as_ref()), BLUE), Line::raw("")];
-    let mut diff = None;
+    let mut head = vec![side(&c.left, row.as_ref().and_then(|r| r.left.as_ref()), true), side(&c.right, row.as_ref().and_then(|r| r.right.as_ref()), false), Line::raw("")];
     match &row {
         None if c.outcome.is_some() => head.push(Line::styled("Can't read both files", fg(RED))),
         None => head.push(Line::styled("reading both…", dim)),
         Some(r) if r.state == State::Same => head.push(Line::styled(if r.same_content { "The same contents, only the date differs" } else { "The same contents" }, fg(GREEN).bold())),
-        Some(r) => match c.diffs.get(&r.rel) {
+        Some(_) => match diff {
             None => head.push(Line::styled("reading both…", dim)),
+            // (the counts are behind the names)
+            Some(crate::compare::Diff::Text { left_only, right_only, .. }) if left_only + right_only > 0 => {}
             Some(d) => {
-                let counts = diff_counts(d, newer_side(r));
+                let counts = diff_counts(d, newer);
                 if !counts.is_empty() {
                     head.push(Line::from(counts));
                 }
-                diff = Some(d);
             }
         },
     }
@@ -435,7 +466,7 @@ fn draw_two_files(f: &mut Frame, area: Rect, app: &mut App) {
     app.hits.preview = area;
     if let Some(d) = diff {
         let at = Rect { y: inner.y + h, height: inner.height - h, ..inner };
-        let (offset, total, fits) = draw_diff(f, at, d, wrap, c.diff_scroll, &mut app.hits.diff_strip);
+        let (offset, total, fits) = draw_diff(f, at, d, colors, wrap, c.diff_scroll, &mut app.hits.diff_strip);
         c.diff_scroll = offset;
         let below = 3.min(at.height);
         scrollbar(f, Rect { y: at.y + below, height: at.height - below, ..area }, total, fits, offset, LAVENDER);
@@ -895,7 +926,8 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
                 }
                 _ => "they differ, neither is newer".into(),
             };
-            fl.push(Line::styled(verdict, fg(if r.renamed().is_some() { TEAL } else { state_color(r.state) }).bold()));
+            // (new is green, as in the differences below)
+            fl.push(Line::styled(verdict, fg(if r.renamed().is_some() { TEAL } else if newer_side(r).is_some() { GREEN } else { state_color(r.state) }).bold()));
             // moved: where it is on the other side, how much of it, and how sure
             if let Some(m) = &r.moved {
                 let other = if r.left.is_some() { "right" } else { "left" };
@@ -940,7 +972,7 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
                     let taken = draw_diff_head(f, at, name, counts, verdict);
                     if let Some(d) = d {
                         let below = Rect { y: at.y + taken, height: at.height - taken, ..at };
-                        c.diff_scroll = draw_diff(f, below, d, wrap, c.diff_scroll, &mut app.hits.diff_strip).0;
+                        c.diff_scroll = draw_diff(f, below, d, side_colors(newer), wrap, c.diff_scroll, &mut app.hits.diff_strip).0;
                     }
                     return;
                 }

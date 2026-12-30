@@ -9386,10 +9386,26 @@ fn compare_two_selected_files_shows_their_differences() {
     assert!(crate::keymap::ACTIONS.iter().find(|a| a.name == "compare").unwrap().fits(&app.context()), "suggested");
     app.start_compare();
     let s = done(&mut app);
-    for want in ["script-v02.md", "script-v03.md", "1 old", "1 new", "the old end", "the new end", "esc back"] {
+    for want in ["script-v02.md", "script-v03.md", "script-v02.md  1 old line ", "script-v03.md  1 new line ", "the old end", "the new end", "esc back"] {
         assert!(s.contains(want), "{want}: {s}");
     }
     assert!(matches!(&app.mode, Mode::Compare(c) if c.left.ends_with("script-v02.md")), "in list order");
+    // the newer one green, on the right here; swapped, on the left
+    let bar_of = |app: &mut App, text: &str| {
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(110, 40)).unwrap();
+        term.draw(|f| crate::ui::draw(f, app)).unwrap();
+        let buf = term.backend().buffer();
+        let y = (0..40).find(|&y| (0..110).map(|x| buf[(x, y)].symbol()).collect::<String>().contains(text)).unwrap();
+        let ratatui::style::Color::Rgb(_, g, b) = buf[(2, y)].fg else { panic!("{text}") };
+        if g > b { "green" } else { "blue" }
+    };
+    for _ in 0..2 {
+        for (text, color) in [("the new end", "green"), ("the old end", "blue"), ("script-v03.md", "green"), ("script-v02.md", "blue")] {
+            assert_eq!(bar_of(&mut app, text), color, "{text}");
+        }
+        app.on_key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL));
+        done(&mut app);
+    }
     // all of it in view: no part of the strip is lit; too low for it: one is
     app.mouse = None;
     for (h, lit) in [(40, false), (14, true)] {

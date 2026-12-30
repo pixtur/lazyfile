@@ -73,10 +73,12 @@ rate so far, and choosing and syncing wait until it's done.
   changed words marked, other files as a hex dump of the differing bytes. `→` widens
   it to read. The line on top says how much is new and old, and which side is newer.
 - **The strip** above the differences is the whole file, a dot where something changed:
-  green for the left side, blue below it for the right one, lined up as if the files were
-  side by side. When the differences need
-  scrolling, the part in view is lit. The strip stays while you scroll; click or drag on it
-  to go there.
+  the left side above, the right one below it, lined up as if the files were side by side.
+  When the differences need scrolling, the part in view is lit. The strip stays while you
+  scroll; click or drag on it to go there.
+- **Colors** in the differences: green is new, blue is old. When neither side is newer: yellow
+  left, purple right. (In the list, the colors are the direction: green to the right, blue to
+  the left.)
 
 | Key | |
 |---|---|
@@ -119,7 +121,7 @@ Choose rows, check, go:
 
 Select two files, from any folders, and `:compare` shows what differs in them: text line by
 line with the changed words marked, other files as a hex dump of the differing bytes. The
-upper one in the list is the left one (green), the other the right one (blue). It says so when
+lines of the newer file are green, those of the older one blue. It says so when
 the contents are the same, or only the line breaks differ.
 
 `↑↓` `PgUp` `PgDn` `Home` `End` scroll, `w` wraps long lines, `Ctrl+X` swaps the two, `F5` reads
