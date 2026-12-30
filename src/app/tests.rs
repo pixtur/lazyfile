@@ -9499,8 +9499,16 @@ fn the_strip_of_changes_stays_shows_where_you_are_and_takes_clicks() {
     assert!(at("long.txt") < at("10 new · 10 old lines") && at("10 old") < at("left is newer by 2h"), "one line: {head}");
     assert_eq!(from, 0, "at the top");
     let y = app.hits.diff_strip.as_ref().unwrap().area.y as usize;
+    let strip_x = app.hits.diff_strip.as_ref().unwrap().area.x as usize;
     let braille = |l: &str, dots: u32| l.chars().any(|c| c as u32 > 0x2800 && c as u32 <= 0x28ff && (c as u32 - 0x2800) & !dots == 0);
     assert!(braille(&screen[y], 0xc0) && braille(&screen[y + 1], 0x09), "left above right, touching");
+    // lined up: a changed line has both dots in the same column
+    let columns = |l: &str, (one, two): (u32, u32)| -> Vec<usize> {
+        let dots = l.chars().skip(strip_x).map(|c| (c as u32).saturating_sub(0x2800)).map(|b| if b > 0xff { 0 } else { b });
+        dots.enumerate().flat_map(|(i, b)| [(b & one > 0).then_some(2 * i), (b & two > 0).then_some(2 * i + 1)]).flatten().collect()
+    };
+    let (green, blue) = (columns(&screen[y], (0x40, 0x80)), columns(&screen[y + 1], (0x01, 0x08)));
+    assert!(green.len() >= 10 && green == blue, "{green:?} {blue:?}");
     // a click in the middle: the change near there, and the strip says so
     let strip = app.hits.diff_strip.as_ref().unwrap().area;
     let x = strip.x + (strip.width as u32 * 555 / 1000) as u16;

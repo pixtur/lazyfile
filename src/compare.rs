@@ -936,6 +936,31 @@ pub fn diff(left: &Path, right: &Path) -> Diff {
     binary_diff(left, right, lm.len(), rm.len())
 }
 
+/// Where each line is with the two texts side by side, and how many rows that takes: in a
+/// changed part the left lines and the right ones start at the same row, and it is as long
+/// as its longer side.
+pub fn side_by_side(lines: &[DLine]) -> (Vec<u64>, u64) {
+    // the first row of the part, and how many of its lines each side has so far
+    let (mut base, mut left, mut right) = (0, 0, 0);
+    let mut at = Vec::with_capacity(lines.len());
+    for l in lines {
+        let side = match l {
+            DLine::Left(_) => &mut left,
+            DLine::Right(_) => &mut right,
+            DLine::Same(_) | DLine::Skipped(_) => {
+                base += left.max(right);
+                (left, right) = (0, 0);
+                at.push(base);
+                base += if let DLine::Skipped(n) = l { *n as u64 } else { 1 };
+                continue;
+            }
+        };
+        at.push(base + *side);
+        *side += 1;
+    }
+    (at, base + left.max(right))
+}
+
 /// Lines of two texts compared: the common start and end trimmed, the rest by longest
 /// common subsequence (or replaced whole, when that would be too big).
 pub fn text_diff(a: &str, b: &str) -> Diff {
@@ -975,13 +1000,14 @@ pub fn text_diff(a: &str, b: &str) -> Diff {
     }
     all.extend(a[a.len() - suf..].iter().map(|l| DLine::Same(l.to_string())));
     let mut spots = [vec![false; SPOTS], vec![false; SPOTS]];
-    for (i, l) in all.iter().enumerate() {
+    let (at, total) = side_by_side(&all);
+    for (l, at) in all.iter().zip(at) {
         let side = match l {
             DLine::Left(_) => 0,
             DLine::Right(_) => 1,
             _ => continue,
         };
-        mark(&mut spots[side], i as u64, i as u64 + 1, all.len() as u64);
+        mark(&mut spots[side], at, at + 1, total);
     }
     let left_only = all.iter().filter(|l| matches!(l, DLine::Left(_))).count();
     let right_only = all.iter().filter(|l| matches!(l, DLine::Right(_))).count();
@@ -1111,13 +1137,17 @@ mod diff_tests {
         let Diff::Text { lines, left_only, right_only, spots } = text_diff(a, b) else { panic!() };
         assert_eq!((left_only, right_only), (1, 2));
         assert!(lines.contains(&DLine::Left("seven".into())) && lines.contains(&DLine::Right("SEVEN".into())) && lines.contains(&DLine::Right("eleven".into())));
+        // side by side: 11 rows, the changed line on both sides of the same one
+        let (at, total) = side_by_side(&lines);
+        let row = |l: DLine| at[lines.iter().position(|x| *x == l).unwrap()];
+        assert_eq!((row(DLine::Left("seven".into())), row(DLine::Right("SEVEN".into())), row(DLine::Same("eight".into())), total), (6, 6, 7, 11));
         // far from the changes: left out, counted
         assert_eq!(lines[0], DLine::Skipped(3));
         assert!(lines.contains(&DLine::Same("four".into())), "context around the change");
-        // where: the change near line 7 of 12, and the end; not the start
+        // where: line 7 of 11, and the end; not the start
         // each on its side: the end is only on the right
         let [l, r] = spots;
-        assert!(l[spot(6, 12)] && r[spot(7, 12)] && !l[spot(7, 12) + 1] && r[SPOTS - 1] && !l[SPOTS - 1] && !l[0] && !r[0]);
+        assert!(l[spot(6, 11)] && r[spot(6, 11)] && !l[spot(7, 11) + 1] && !r[spot(7, 11) + 1] && r[SPOTS - 1] && !l[SPOTS - 1] && !l[0] && !r[0]);
     }
 
     #[test]

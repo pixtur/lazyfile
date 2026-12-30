@@ -279,7 +279,7 @@ impl DiffStrip {
         let change = (0..self.at.len()).filter(|&i| self.at[i].1 && (a.saturating_sub(near)..=b + near).contains(&self.at[i].0)).min_by_key(|&i| self.at[i].0.abs_diff(mid));
         match change {
             Some(mut i) => {
-                while i > 0 && self.at[i - 1].1 {
+                while i > 0 && self.at[i - 1].1 && self.at[i - 1].0 >= a {
                     i -= 1;
                 }
                 i.saturating_sub(3)

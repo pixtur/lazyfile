@@ -73,7 +73,8 @@ rate so far, and choosing and syncing wait until it's done.
   changed words marked, other files as a hex dump of the differing bytes. `→` widens
   it to read. The line on top says how much is new and old, and which side is newer.
 - **The strip** above the differences is the whole file, a dot where something changed:
-  green for the left side, blue below it for the right one. When the differences need
+  green for the left side, blue below it for the right one, lined up as if the files were
+  side by side. When the differences need
   scrolling, the part in view is lit. The strip stays while you scroll; click or drag on it
   to go there.
 

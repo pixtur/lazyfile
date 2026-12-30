@@ -93,8 +93,11 @@ fn draw_diff(f: &mut Frame, area: Rect, d: &crate::compare::Diff, wrap: bool, sc
     if let Some(spots) = spots {
         // the part in view, on the strip
         let end = (scroll + fit(&mut body.lines.iter().skip(scroll), h)).min(n);
-        let from = body.at.get(scroll).map_or(0, |a| a.0);
-        let to = body.at.get(end).map_or(body.total, |a| a.0);
+        // (in a changed part the right lines are beside the left ones: the first line in view
+        // isn't always the first in the file)
+        let from = body.at[scroll.min(n)..end].iter().map(|a| a.0).min().unwrap_or(0);
+        let to = (scroll..end).map(|i| if body.at[i].1 { body.at[i].0 + 1 } else { body.at.get(i + 1).map_or(body.total, |a| a.0) }).max().unwrap_or(body.total);
+        let to = if end == n && scroll == 0 { body.total } else { to };
         let col = |at: u64| (at as u128 * width as u128 / body.total.max(1) as u128) as usize;
         let a = col(from).min(width.saturating_sub(1));
         let b = (to as u128 * width as u128).div_ceil(body.total.max(1) as u128) as usize;
@@ -172,7 +175,8 @@ fn diff_body(d: &crate::compare::Diff, width: usize, wrap: bool) -> DiffBody {
         Diff::None(why) => DiffBody { lines: vec![Line::styled(why.clone(), dim)], at: vec![(0, false)], total: 1 },
         Diff::Text { lines, .. } => {
             let mut out = Vec::new();
-            let (mut at, mut total) = (Vec::new(), 0);
+            let (rows, total) = crate::compare::side_by_side(lines);
+            let at = rows.into_iter().zip(lines).map(|(at, l)| (at, matches!(l, DLine::Left(_) | DLine::Right(_)))).collect();
             // a run of left lines followed by a run of right ones: the k-th of each are
             // two versions of a line, compared by words
             let mut partner: Vec<Option<usize>> = vec![None; lines.len()];
@@ -232,8 +236,6 @@ fn diff_body(d: &crate::compare::Diff, width: usize, wrap: bool) -> DiffBody {
                 Line::from(spans).style(changed_ground(col))
             };
             for (i, l) in lines.iter().enumerate() {
-                at.push((total, matches!(l, DLine::Left(_) | DLine::Right(_))));
-                total += if let DLine::Skipped(n) = l { *n as u64 } else { 1 };
                 out.push(match (l, partner[i]) {
                     (DLine::Left(_), Some(j)) => {
                         let (a, b) = crate::compare::word_marks(&text_of(l), &text_of(&lines[j]));
