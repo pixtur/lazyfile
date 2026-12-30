@@ -763,6 +763,8 @@ pub struct Panel {
     pub dir: PathBuf,
     pub entries: Vec<Entry>,
     pub offset: usize,
+    /// Scrolled with the mouse: its cursor may be out of view.
+    pub scrolled: bool,
     pub error: Option<String>,
     pub filter: String,
     pub back: Vec<PathBuf>,
@@ -787,7 +789,7 @@ pub struct Panel {
 
 impl Panel {
     pub fn at(dir: &Path) -> Panel {
-        Panel { dir: dir.to_path_buf(), entries: Vec::new(), offset: 0, error: None, filter: String::new(), back: Vec::new(), forward: Vec::new(), focus: None, listed: None, as_of: None, sorted: None, read: None, last_read: None, due: None, watcher: None }
+        Panel { dir: dir.to_path_buf(), entries: Vec::new(), offset: 0, scrolled: false, error: None, filter: String::new(), back: Vec::new(), forward: Vec::new(), focus: None, listed: None, as_of: None, sorted: None, read: None, last_read: None, due: None, watcher: None }
     }
 
     /// Its folder hasn't been read yet (`entries` say nothing about it).
@@ -806,6 +808,16 @@ pub enum Scrolls {
     Filters,
     /// (moves its cursor: the pairs follow it)
     Compare,
+    /// Two files' differences.
+    Differences,
+    /// The text of the preview.
+    Preview,
+    /// The list that isn't active.
+    Panel,
+    /// The list of commands.
+    Commands,
+    /// What a command printed.
+    Output,
 }
 
 /// A scrollbar as drawn: its column, what it scrolls, rows in all and rows shown.
@@ -875,6 +887,8 @@ pub struct Hits {
     pub list_offset: usize,
     /// The target panel's rows (a click swaps, the wheel scrolls it).
     pub panel: Rect,
+    /// Its first row as drawn.
+    pub panel_offset: usize,
     /// The × in the panel's title.
     pub panel_close: Rect,
     /// The search's hidden-row chips: (where, which word after `|`).

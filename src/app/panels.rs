@@ -58,6 +58,7 @@ impl App {
                     p.forward.clear();
                     p.filter.clear();
                     p.offset = 0;
+                    p.scrolled = false;
                     p.focus = None;
                 }
                 self.refresh_panel();

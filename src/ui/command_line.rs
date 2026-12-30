@@ -220,7 +220,7 @@ pub(super) fn draw_commands(f: &mut Frame, area: Rect, app: &mut App) {
     }
     f.render_widget(Paragraph::new(shown), list);
     // on the panel's right edge
-    scrollbar(f, Rect { x: framed.x, width: framed.width + 1, ..list }, lines.len(), h, start, line_c);
+    scrollbar(f, &mut app.hits.scrollbars, Rect { x: framed.x, width: framed.width + 1, ..list }, crate::app::Scrolls::Commands, [lines.len(), h, start], line_c);
     if let Some(d) = detail.filter(|_| detail_h > 0) {
         let at = Rect { y: body.y + h as u16, height: detail_h as u16, ..body };
         let mut v = vec![Line::styled("─".repeat(w), fg(blend(accent, BASE, 0.25)))];
@@ -323,6 +323,13 @@ pub(super) fn draw_command_output(f: &mut Frame, area: Rect, app: &mut App) {
         }
     }
     // on the panel's edge, as for a file
-    scrollbar(f, Rect { x: body.x.saturating_sub(2), width: body.width + 4, ..body }, r.lines.len(), h, start, SURFACE1);
+    // (wrapped, fewer lines fit: scrolled up all the way, the first ones do)
+    let fits = if app.cmd.wrap {
+        let mut used = 0;
+        r.lines.iter().take_while(|l| { used += l.width().div_ceil(w).max(1); used <= h }).count().max(1)
+    } else {
+        h
+    };
+    scrollbar(f, &mut app.hits.scrollbars, Rect { x: body.x.saturating_sub(2), width: body.width + 4, ..body }, crate::app::Scrolls::Output, [r.lines.len(), fits, start], SURFACE1);
     app.hits.preview = body;
 }

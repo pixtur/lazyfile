@@ -107,7 +107,7 @@ impl App {
         // a scrollbar: pressed, it jumps there; dragged, it follows; let go, done
         match m.kind {
             MouseEventKind::Down(MouseButton::Left) => {
-                if let Some(b) = self.hits.scrollbars.iter().find(|b| x == b.at.x && y >= b.at.y && y < b.at.bottom()).copied() {
+                if let Some(b) = self.bar_at(x, y) {
                     self.dragging = Some(b);
                     return self.drag_bar(b, y);
                 }
@@ -346,8 +346,8 @@ impl App {
                     return;
                 }
                 MouseEventKind::ScrollDown | MouseEventKind::ScrollUp if over => {
+                    let max = self.output_most();
                     if let Some(run) = &mut self.cmd.run {
-                        let max = run.lines.len().saturating_sub(r.height as usize);
                         run.scroll = if m.kind == MouseEventKind::ScrollUp { (run.scroll + 3).min(max) } else { run.scroll.saturating_sub(3) };
                     }
                     return;
@@ -373,9 +373,12 @@ impl App {
                 MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {
                     // (the frame's two lines aren't rows)
                     let rows = self.panel.as_ref().map_or(0, |p| self.other_rows(p).len());
+                    let at = self.hits.panel_offset;
                     if let Some(p) = self.panel.as_mut() {
                         let max = rows.saturating_sub(h.saturating_sub(2));
-                        p.offset = if m.kind == MouseEventKind::ScrollDown { (p.offset + 3).min(max) } else { p.offset.saturating_sub(3) };
+                        p.offset = if m.kind == MouseEventKind::ScrollDown { (at + 3).min(max) } else { at.saturating_sub(3) };
+                        p.scrolled = true;
+                        self.hits.panel_offset = p.offset;
                     }
                 }
                 _ => {}
@@ -453,6 +456,23 @@ impl App {
         }
     }
 
+    /// The scrollbar at (x, y), the one drawn last. While something is asked in a box over the
+    /// lists, those stay as they are.
+    fn bar_at(&self, x: u16, y: u16) -> Option<crate::app::ScrollBar> {
+        use crate::app::Scrolls;
+        let b = *self.hits.scrollbars.iter().rev().find(|b| b.at.contains((x, y).into()))?;
+        match &self.mode {
+            Mode::Normal | Mode::Input { .. } | Mode::Edit(_) | Mode::Command | Mode::Compare(_) | Mode::Search(_) => Some(b),
+            Mode::MultiRename(_) => (b.scrolls == Scrolls::RenameNames).then_some(b),
+            _ => None,
+        }
+    }
+
+    /// How far a command's output can be scrolled up (0: all of it shows).
+    pub(super) fn output_most(&self) -> usize {
+        self.hits.scrollbars.iter().find(|b| b.scrolls == crate::app::Scrolls::Output).map_or(0, |b| b.total - b.view)
+    }
+
     /// A scrollbar held at row `y`: what it scrolls shows the part there (the top of the
     /// bar: the start; its bottom: the end). The cursor stays where it is.
     fn drag_bar(&mut self, b: crate::app::ScrollBar, y: u16) {
@@ -486,6 +506,31 @@ impl App {
                     c.cursor = (k * b.total.saturating_sub(1) as f32).round() as usize;
                 }
                 self.ask_diff();
+            }
+            crate::app::Scrolls::Differences => {
+                if let Mode::Compare(c) = &mut self.mode {
+                    c.diff_scroll = offset;
+                }
+            }
+            crate::app::Scrolls::Preview => {
+                if let Some(e) = self.preview_entry() {
+                    // (wrapped, the last lines take more rows than counted: from the very last
+                    // one the drawing fills the view)
+                    let line = if self.wrap && k >= 1.0 { b.total - 1 } else { offset };
+                    self.preview_scroll = Some((e.path, line, 0));
+                }
+            }
+            crate::app::Scrolls::Panel => {
+                if let Some(p) = self.panel.as_mut() {
+                    p.offset = offset;
+                    p.scrolled = true;
+                }
+            }
+            crate::app::Scrolls::Commands => self.scroll_commands(offset as isize - self.cmd.list_scroll as isize),
+            crate::app::Scrolls::Output => {
+                if let Some(r) = &mut self.cmd.run {
+                    r.scroll = b.total.saturating_sub(b.view + offset);
+                }
             }
         }
     }

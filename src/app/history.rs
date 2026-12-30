@@ -544,8 +544,8 @@ impl App {
             KeyCode::Up => self.cmd.browse(true),
             KeyCode::Down => self.cmd.browse(false),
             KeyCode::PageUp | KeyCode::PageDown => {
+                let max = self.output_most();
                 if let Some(r) = &mut self.cmd.run {
-                    let max = r.lines.len().saturating_sub(page);
                     r.scroll = if k.code == KeyCode::PageUp { (r.scroll + page).min(max) } else { r.scroll.saturating_sub(page) };
                 }
             }

@@ -520,7 +520,11 @@ fn draw_two_files(f: &mut Frame, area: Rect, app: &mut App) {
         let gap = room.saturating_sub(folder.width() + name.width());
         Line::from(vec![Span::styled("▌ ", fg(col)), Span::styled(folder, dim), Span::styled(name, fg(col).bold()), Span::styled(count, fg(col)), Span::raw(" ".repeat(gap)), Span::styled(facts, fg(SUBTEXT))])
     };
-    let mut head = vec![side(&c.left, row.as_ref().and_then(|r| r.left.as_ref()), true), side(&c.right, row.as_ref().and_then(|r| r.right.as_ref()), false), Line::raw("")];
+    let mut head = vec![side(&c.left, row.as_ref().and_then(|r| r.left.as_ref()), true), side(&c.right, row.as_ref().and_then(|r| r.right.as_ref()), false)];
+    // (what is said instead of the differences: a little apart)
+    if diff.is_none() {
+        head.push(Line::raw(""));
+    }
     match &row {
         None if c.outcome.is_some() => head.push(Line::styled("Can't read both files", fg(RED))),
         None => head.push(Line::styled("reading both…", dim)),
@@ -547,7 +551,7 @@ fn draw_two_files(f: &mut Frame, area: Rect, app: &mut App) {
         let (offset, total, fits) = draw_diff(f, at, d, look, c.diff_scroll, &mut app.hits.diff_strip);
         c.diff_scroll = offset;
         let below = 3.min(at.height);
-        scrollbar(f, Rect { y: at.y + below, height: at.height - below, ..area }, total, fits, offset, LAVENDER);
+        scrollbar(f, &mut app.hits.scrollbars, Rect { y: at.y + below, height: at.height - below, ..area }, crate::app::Scrolls::Differences, [total, fits, offset], LAVENDER);
     }
 }
 
@@ -756,9 +760,7 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
         c.offset = c.cursor + 1 - h;
     }
     // on the border beside the rows only, so the rounded corners stay
-    scrollbar(f, Rect { y: list.y, height: list.height, ..list_area }, c.view.len(), h, c.offset, border);
-    let total = c.view.len();
-    grab_into(&mut app.hits.scrollbars, Rect { y: list.y, height: list.height, ..list_area }, crate::app::Scrolls::Compare, total, h);
+    scrollbar(f, &mut app.hits.scrollbars, Rect { y: list.y, height: list.height, ..list_area }, crate::app::Scrolls::Compare, [c.view.len(), h, c.offset], border);
     // two equal halves (name, size, date) and the state between them; the dates go
     // when a half gets narrow
     const MID: usize = 4;

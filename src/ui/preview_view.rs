@@ -379,7 +379,9 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
                 }
             }
             let bar = Rect { y: body.y, height: body.height, ..panel };
-            scrollbar(f, bar, t.len(), h, at, SURFACE1);
+            // (wrapped, the last lines take more rows: at the end, the bar is too)
+            let at = if app.hits.preview_end { t.len().saturating_sub(h) } else { at };
+            scrollbar(f, &mut app.hits.scrollbars, bar, crate::app::Scrolls::Preview, [t.len(), h, at], SURFACE1);
             // where the matches are in the whole text: a tick each in the scrollbar
             if t.len() > h && bar.width > 0 && bar.height > 0 {
                 for &l in &ticks {

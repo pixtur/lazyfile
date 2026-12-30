@@ -51,6 +51,10 @@ made room for two panels and a jump list.
   side they are on, and the old version of a changed word is struck through.
   Changed lines are marked more quietly, and long ones wrap under their text.
 - `s` while reading the differences of two texts puts them side by side.
+- **Every scrollbar can be dragged**: now also in the preview, the second panel, the list of commands,
+  a command's output and the differences of two files.
+- The wheel scrolls the second panel past its cursor, and a wrapped command output up to its first
+  line.
 - Text selected in a prompt (typing replaces it) shows no bar cursor beside it.
 - **What can be clicked lights up under the mouse**: a slightly lighter ground, reddish for
   what removes or stops something (trash, eject, stopping a copy). Hovering does nothing

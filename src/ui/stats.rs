@@ -388,8 +388,7 @@ pub(super) fn draw_search_summary(f: &mut Frame, area: Rect, app: &mut App) -> u
     app.hits.side_more = more;
     // its scrollbar is in the free column before the list's frame
     let bar = Rect { width: area.width + 1, ..area };
-    list::scrollbar(f, bar, total, height, from, SURFACE1);
-    list::grab_into(&mut app.hits.scrollbars, bar, crate::app::Scrolls::Filters, total, height);
+    list::scrollbar(f, &mut app.hits.scrollbars, bar, crate::app::Scrolls::Filters, [total, height, from], SURFACE1);
     for (row, span, facet) in clicks {
         if let Some(row) = row.checked_sub(from as u16).filter(|r| *r < h) {
             let (x, w) = span.map(|(x, w)| (area.x + x, w)).unwrap_or((area.x, area.width));

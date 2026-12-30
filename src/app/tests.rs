@@ -720,11 +720,12 @@ fn the_wheel_scrolls_the_command_output() {
             app.on_msg(m);
         }
     }
-    app.hits.preview = Rect { x: 50, y: 2, width: 30, height: 20 };
+    screen_text(&mut app);
+    let over = app.hits.preview.x + 5;
     let wheel = |kind, x| MouseEvent { kind, column: x, row: 5, modifiers: KeyModifiers::NONE };
-    app.on_mouse(wheel(MouseEventKind::ScrollUp, 60));
+    app.on_mouse(wheel(MouseEventKind::ScrollUp, over));
     assert_eq!(app.cmd.run.as_ref().unwrap().scroll, 3, "up: back into the output");
-    app.on_mouse(wheel(MouseEventKind::ScrollDown, 60));
+    app.on_mouse(wheel(MouseEventKind::ScrollDown, over));
     assert_eq!(app.cmd.run.as_ref().unwrap().scroll, 0, "down: to the end again");
     assert!(matches!(app.mode, Mode::Command), "the row keeps the focus");
     app.on_mouse(wheel(MouseEventKind::Down(MouseButton::Left), 5));
@@ -9415,7 +9416,7 @@ fn compare_two_selected_files_shows_their_differences() {
     }
     // all of it in view: no part of the strip is lit; too low for it: one is
     app.mouse = None;
-    for (h, lit) in [(40, false), (14, true)] {
+    for (h, lit) in [(40, false), (13, true)] {
         let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(110, h)).unwrap();
         app.message = None;
         term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
@@ -9650,4 +9651,137 @@ fn differences_side_by_side() {
     }
     app.on_key(ch('s'));
     assert!(!app.beside && draw(&mut app, 100).iter().any(|l| l.contains("line 150 before") && !l.contains("after")));
+}
+
+/// Every bar drawn can be dragged: pressed at its bottom, the end shows; dragged to its top,
+/// the start. `first` and `last` are what shows only there.
+fn drag_bar_to_both_ends(app: &mut App, what: crate::app::Scrolls, first: &str, last: &str) {
+    let draw = |app: &mut App| -> String {
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
+        term.draw(|f| crate::ui::draw(f, app)).unwrap();
+        term.backend().buffer().content().iter().map(|c| c.symbol()).collect()
+    };
+    draw(app);
+    let b = *app.hits.scrollbars.iter().find(|b| b.scrolls == what).unwrap_or_else(|| panic!("{what:?}: no bar"));
+    let mouse = |kind, y| MouseEvent { kind, column: b.at.x, row: y, modifiers: KeyModifiers::NONE };
+    app.on_mouse(mouse(MouseEventKind::Down(MouseButton::Left), b.at.bottom() - 1));
+    let s = draw(app);
+    assert!(s.contains(last) && !s.contains(first), "{what:?}, the end: {s}");
+    // (a frame later it is still there)
+    assert!(draw(app).contains(last), "{what:?} stays");
+    app.on_mouse(mouse(MouseEventKind::Drag(MouseButton::Left), b.at.y + b.at.height / 2));
+    let s = draw(app);
+    assert!(!s.contains(last) && !s.contains(first), "{what:?}, the middle: {s}");
+    app.on_mouse(mouse(MouseEventKind::Drag(MouseButton::Left), b.at.y));
+    let s = draw(app);
+    assert!(s.contains(first) && !s.contains(last), "{what:?}, the start: {s}");
+    app.on_mouse(mouse(MouseEventKind::Up(MouseButton::Left), b.at.y));
+    assert!(app.dragging.is_none());
+}
+
+#[test]
+fn the_previews_scrollbar_can_be_dragged() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    // (long lines: wrapped, each takes several rows)
+    let text: String = (100..300).map(|i| format!("row{i} {}\n", "word ".repeat(30))).collect();
+    std::fs::write(r.join("aaa.txt"), text).unwrap();
+    app.reload();
+    settle(&mut app);
+    app.go_to_item(&r.join("aaa.txt"));
+    settle(&mut app);
+    let t = Instant::now();
+    while app.preview.as_ref().is_none_or(|p| !p.path.ends_with("aaa.txt")) {
+        assert!(t.elapsed() < Duration::from_secs(5), "previewed");
+        if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+            app.on_msg(m);
+        }
+        app.tick();
+    }
+    for wrap in [false, true] {
+        app.wrap = wrap;
+        drag_bar_to_both_ends(&mut app, crate::app::Scrolls::Preview, "row100", "row299");
+    }
+}
+
+#[test]
+fn the_second_panels_scrollbar_can_be_dragged_and_the_wheel_leaves_its_cursor() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let dir = r.join("many");
+    std::fs::create_dir(&dir).unwrap();
+    for i in 100..200 {
+        std::fs::write(dir.join(format!("f{i}.txt")), "x").unwrap();
+    }
+    app.open_panel(&dir);
+    settle(&mut app);
+    app.panel.as_mut().unwrap().focus = Some("f100.txt".into());
+    drag_bar_to_both_ends(&mut app, crate::app::Scrolls::Panel, "f100.txt", "f199.txt");
+    // the wheel, too, goes past the cursor
+    let at = app.hits.panel;
+    for _ in 0..3 {
+        app.on_mouse(MouseEvent { kind: MouseEventKind::ScrollDown, column: at.x + 3, row: at.y + 3, modifiers: KeyModifiers::NONE });
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    }
+    assert_eq!(app.hits.panel_offset, 9);
+}
+
+#[test]
+fn the_command_lists_scrollbar_can_be_dragged() {
+    let (_d, mut app) = fixture();
+    app.on_key(ch(':'));
+    app.on_key(ch('?'));
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let b = *app.hits.scrollbars.iter().find(|b| b.scrolls == crate::app::Scrolls::Commands).expect("the list's bar");
+    let mouse = |kind, y| MouseEvent { kind, column: b.at.x, row: y, modifiers: KeyModifiers::NONE };
+    for (y, want) in [(b.at.bottom() - 1, b.total - b.view), (b.at.y, 0)] {
+        app.on_mouse(mouse(MouseEventKind::Down(MouseButton::Left), y));
+        app.on_mouse(mouse(MouseEventKind::Up(MouseButton::Left), y));
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        assert_eq!(app.cmd.list_scroll, want);
+        assert!(matches!(app.mode, Mode::Command), "still open");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn the_command_outputs_scrollbar_can_be_dragged() {
+    let (_d, mut app) = fixture();
+    app.on_key(ch(':'));
+    app.cmd.input.set("!for i in $(seq 100 299); do echo row$i word word word word word word word word word word word word word word word word word word word word word word word word word word word word word; done");
+    app.on_key(key(KeyCode::Enter));
+    let t = Instant::now();
+    while app.cmd.running() && t.elapsed() < Duration::from_secs(10) {
+        if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+            app.on_msg(m);
+        }
+    }
+    for wrap in [false, true] {
+        app.cmd.wrap = wrap;
+        drag_bar_to_both_ends(&mut app, crate::app::Scrolls::Output, "row100", "row299");
+    }
+}
+
+#[test]
+fn the_differences_scrollbar_can_be_dragged() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let text = |mark: &str| (100..300).map(|i| format!("row{i} {mark}\n")).collect::<String>();
+    std::fs::write(r.join("a-v1.md"), text("one")).unwrap();
+    std::fs::write(r.join("a-v2.md"), text("two")).unwrap();
+    app.selection.extend([r.join("a-v1.md"), r.join("a-v2.md")]);
+    app.start_compare();
+    let t = Instant::now();
+    while !matches!(&app.mode, Mode::Compare(c) if !c.diffs.is_empty()) {
+        assert!(t.elapsed() < Duration::from_secs(5));
+        if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+            app.on_msg(m);
+        }
+    }
+    for beside in [false, true] {
+        app.beside = beside;
+        drag_bar_to_both_ends(&mut app, crate::app::Scrolls::Differences, "row100 one", "row299 two");
+    }
 }

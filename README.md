@@ -828,10 +828,9 @@ runs shell commands in the shown folder. See [docs/keys.md](docs/keys.md#command
 
 Wheel scrolls, click focuses, double click opens, Ctrl+click or right click selects,
 Shift+click selects a range (where the terminal passes it on: most keep Shift+click for
-selecting text); a click on the narrow list of two panels switches to it. The
-scrollbars of the list, the search results, the rename dialog and `:compare` can be
-dragged; a click on one jumps there. The cursor stays where it was (in `:compare` it is
-what moves).
+selecting text); a click on the narrow list of two panels switches to it. Every
+scrollbar can be dragged; a click on one jumps there. The cursor stays where it was (in the
+list of `:compare` it is what moves).
 
 What a click acts on **lights up** under the mouse: a slightly lighter ground, reddish for
 what removes or stops something. Hovering does nothing else, and a key puts it out until

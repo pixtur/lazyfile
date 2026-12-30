@@ -75,13 +75,13 @@ pub(super) fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
         return;
     }
     let h = rows.height as usize;
-    // its cursor stays in view
+    // its cursor stays in view (unless the mouse scrolled away)
     let focus_at = p.focus.as_ref().and_then(|n| shown.iter().position(|r| match r {
         PanelRow::Folder(g) => g.id() == *n,
         PanelRow::Item(e, _) => e.name == *n || e.path.as_os_str() == n.as_str(),
     }));
     let mut offset = p.offset.min(shown.len().saturating_sub(h));
-    if let Some(at) = focus_at {
+    if let Some(at) = focus_at.filter(|_| !p.scrolled) {
         if at < offset {
             offset = at;
         } else if at >= offset + h {
@@ -95,7 +95,7 @@ pub(super) fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
         let focus_row = focus_at.and_then(|a| a.checked_sub(offset));
         let lines: Vec<Line> = shot.iter().take(h).enumerate().map(|(i, l)| leaving_row(l, fixed.get(i).copied().unwrap_or(0), w, k, Some(i) == focus_row)).collect();
         f.render_widget(Paragraph::new(lines), rows);
-        scrollbar(f, Rect { y: rows.y, height: rows.height, ..area }, shown.len(), h, offset, line_c);
+        scrollbar(f, &mut Vec::new(), Rect { y: rows.y, height: rows.height, ..area }, crate::app::Scrolls::Panel, [shown.len(), h, offset], line_c);
         return;
     }
     let now = SystemTime::now();
@@ -174,12 +174,15 @@ pub(super) fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
         })
         .collect();
     f.render_widget(Paragraph::new(lines), rows);
-    scrollbar(f, Rect { y: rows.y, height: rows.height, ..area }, shown.len(), h, offset, line_c);
+    let mut bars = Vec::new();
+    scrollbar(f, &mut bars, Rect { y: rows.y, height: rows.height, ..area }, crate::app::Scrolls::Panel, [shown.len(), h, offset], line_c);
     let marks = list_marks(app, shown.iter().map(|r| match r {
         PanelRow::Item(e, _) => e.path.as_path(),
         PanelRow::Folder(_) => std::path::Path::new(""),
     }));
     scroll_ticks(f, rows.x + rows.width.saturating_sub(1), rows, shown.len(), &marks);
+    app.hits.scrollbars.extend(bars);
+    app.hits.panel_offset = offset;
 }
 
 /// The narrowest the names get while the size and date still show in a leaving row.

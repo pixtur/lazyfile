@@ -251,8 +251,7 @@ pub(super) fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
     }
     app.offset = app.offset.min(app.view.len().saturating_sub(h));
     app.hits.list_offset = app.offset;
-    scrollbar(f, Rect { y: list.y, height: list.height, ..area }, app.view.len(), h, app.offset, border);
-    grab_bar(app, Rect { y: list.y, height: list.height, ..area }, crate::app::Scrolls::List, app.view.len(), h);
+    scrollbar(f, &mut app.hits.scrollbars, Rect { y: list.y, height: list.height, ..area }, crate::app::Scrolls::List, [app.view.len(), h, app.offset], border);
 
     // sizes in bytes, shaded by size relative to the biggest item in this folder
     let size_of = |e: &crate::listing::Entry| -> Option<u64> {
@@ -421,25 +420,15 @@ pub(super) fn scroll_ticks(f: &mut Frame, x: u16, rows: Rect, total: usize, mark
     }
 }
 
-/// A scrollbar on the right border of `area`, only when `total` rows overflow `view`.
-/// A scrollbar drawn at the right edge of `area` can be dragged: where it is, for the
-/// mouse (none when nothing scrolls).
-pub(super) fn grab_bar(app: &mut App, area: Rect, scrolls: crate::app::Scrolls, total: usize, view: usize) {
-    grab_into(&mut app.hits.scrollbars, area, scrolls, total, view);
-}
-
-/// The same, into the frame's list of bars (while what scrolls is borrowed).
-pub(super) fn grab_into(bars: &mut Vec<crate::app::ScrollBar>, area: Rect, scrolls: crate::app::Scrolls, total: usize, view: usize) {
-    if total > view && area.width > 0 {
-        let at = Rect { x: area.right() - 1, width: 1, ..area };
-        bars.push(crate::app::ScrollBar { at, scrolls, total, view });
-    }
-}
-
-pub(super) fn scrollbar(f: &mut Frame, area: Rect, total: usize, view: usize, offset: usize, border: Color) {
-    if total <= view {
+/// A scrollbar on the right border of `area`, only when `total` rows overflow `view`
+/// (`rows`: total, view, the first one shown). Drawn, it can be dragged: `bars` are the
+/// frame's, for the mouse, which scrolls what `scrolls` says (`App::drag_bar`).
+pub(super) fn scrollbar(f: &mut Frame, bars: &mut Vec<crate::app::ScrollBar>, area: Rect, scrolls: crate::app::Scrolls, rows: [usize; 3], border: Color) {
+    let [total, view, offset] = rows;
+    if total <= view || area.width == 0 || area.height == 0 {
         return;
     }
+    bars.push(crate::app::ScrollBar { at: Rect { x: area.right() - 1, width: 1, ..area }, scrolls, total, view });
     let mut sb = ScrollbarState::new(total.saturating_sub(view)).position(offset).viewport_content_length(view);
     f.render_stateful_widget(
         Scrollbar::new(ScrollbarOrientation::VerticalRight)
