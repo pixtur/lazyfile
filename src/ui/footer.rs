@@ -426,7 +426,8 @@ pub(super) fn at_cursor(style: Style) -> Style {
 }
 
 /// The terminal's own cursor (a bar) goes where a text field marked it; the mark goes. With
-/// several fields on screen, the last one: it lies on top.
+/// several fields on screen, the last one: it lies on top. Text selected in it: no cursor
+/// (nor one in a field behind).
 pub(super) fn place_cursor(f: &mut Frame) {
     let mut at = None;
     let buf = f.buffer_mut();
@@ -434,6 +435,10 @@ pub(super) fn place_cursor(f: &mut Frame) {
         if buf.content[i].modifier.contains(Modifier::SLOW_BLINK) {
             buf.content[i].modifier.remove(Modifier::SLOW_BLINK);
             at = Some(buf.pos_of(i));
+        }
+        if buf.content[i].modifier.contains(Modifier::RAPID_BLINK) {
+            buf.content[i].modifier.remove(Modifier::RAPID_BLINK);
+            at = None;
         }
     }
     if let Some(at) = at {
@@ -446,14 +451,13 @@ pub(super) fn input_line(inp: &crate::input::TextInput, width: usize) -> Line<'s
     let text: Vec<char> = inp.chars.clone();
     // scroll so the cursor stays visible
     let start = inp.cursor.saturating_sub(width.saturating_sub(2));
-    // a selection: on a lighter ground (typing replaces it), the cursor after it
+    // a selection: on a lighter ground (typing replaces it); it is the cursor, no bar beside it
     if let Some((a, b)) = inp.selected {
         let part = |r: std::ops::Range<usize>| -> String { text.get(r.start.max(start)..r.end.max(start)).map(|c| c.iter().collect()).unwrap_or_default() };
         return Line::from(vec![
             Span::styled(part(0..a), fg(TEXT)),
-            Span::styled(part(a..b), Style::default().fg(TEXT).bg(blend(LAVENDER, BASE, 0.35))),
+            Span::styled(part(a..b), Style::default().fg(TEXT).bg(blend(LAVENDER, BASE, 0.35)).add_modifier(Modifier::RAPID_BLINK)),
             Span::styled(part(b..text.len()), fg(TEXT)),
-            Span::styled(" ", at_cursor(fg(TEXT))),
         ]);
     }
     let mut spans = Vec::new();

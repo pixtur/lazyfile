@@ -9252,3 +9252,42 @@ fn c_on_one_item_copies_it_as_its_next_version() {
     settle(&mut app);
     assert!(r.join("src/script-v02.md").exists());
 }
+
+#[test]
+fn selected_text_in_a_prompt_has_no_bar_cursor() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let bar = |app: &mut App| {
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 24)).unwrap();
+        term.draw(|f| crate::ui::draw(f, app)).unwrap();
+        assert!(term.backend().buffer().content().iter().all(|c| !c.modifier.intersects(ratatui::style::Modifier::SLOW_BLINK | ratatui::style::Modifier::RAPID_BLINK)));
+        let s = format!("{:?}", term.backend());
+        assert!(s.contains("cursor: true") != s.contains("cursor: false"), "{s}");
+        s.contains("cursor: true")
+    };
+    app.load_dir(&r, Some("alpha.txt"));
+    settle(&mut app);
+    app.on_key(ch('C'));
+    assert!(!bar(&mut app), "( (2) is selected)");
+    app.on_key(key(KeyCode::Right));
+    assert!(bar(&mut app), "an arrow drops the selection: the bar is back");
+    app.on_key(key(KeyCode::Esc));
+    // not in the search behind it either
+    app.start_search();
+    type_text(&mut app, "alpha");
+    wait_search(&mut app);
+    assert!(bar(&mut app));
+    app.on_key(ch('C'));
+    settle(&mut app);
+    assert!(matches!(app.mode, Mode::Input { .. }) && !bar(&mut app));
+    app.on_key(ch('x'));
+    assert!(bar(&mut app), "typed over it");
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(key(KeyCode::Esc));
+    settle(&mut app);
+    // names with nothing in common: the empty field has its bar
+    app.selection.insert(r.join("alpha.txt"));
+    app.selection.insert(r.join("beta.rs"));
+    app.on_key(ch('N'));
+    assert!(matches!(&app.mode, Mode::Input { input, .. } if input.text().is_empty()) && bar(&mut app));
+}

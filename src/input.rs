@@ -22,7 +22,8 @@ impl TextInput {
         let mut t = TextInput::new(s);
         let to = to.min(t.chars.len());
         let from = from.min(to);
-        t.selected = Some((from, to));
+        // (nothing in it: only a cursor)
+        t.selected = (from < to).then_some((from, to));
         t.cursor = to;
         t
     }
