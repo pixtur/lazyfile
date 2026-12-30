@@ -188,11 +188,17 @@ end
   while something selected is elsewhere, the [selection box](#selection-across-folders).
 - **Right:** the [preview](#preview) of the focused item.
 - **Footer:** the keys that matter right now, and the last undoable action or the
-  progress of a running copy: a bar filling dot by dot (the one worked on blinks; with a large file on the way, the bottom row of dots is that file's own, over the whole width), the item being copied (after a few seconds the time left instead, `~20min left`), how fast it goes (`~3.2MB/s`, over the last 5 s; from 100 columns on), and `ctrl-c stop`. In the lists, items still waiting in an operation carry a quiet dot `·` before the icon, the one worked on a spinner; done ones lose it. Inside a folder being copied too: what's copied has no mark, the folder and file on the way a spinner, the rest a dot (copies go by name, depth first) (press it
-  or click it; `Esc` never stops a copy). Quitting while something runs asks first:
+  progress of a running copy: a bar filling dot by dot (the one worked on blinks; with a
+  large file on the way, the bottom row of dots is that file's own), the item being copied
+  (after a few seconds the time left instead, `~20min left`), how fast it goes (`~3.2MB/s`,
+  over the last 5 s; from 100 columns on), and `ctrl-c stop` (press it or click it; `Esc`
+  never stops a copy). With several jobs queued it numbers them (`Job 2/4: …`). Quitting while something runs asks first:
   wait until it's done and then quit, stop it and quit, or keep working. New folders and files, renames, and moves on
   the same drive don't wait for a running copy, unless they touch what it touches (its
   sources, or the names it is making): those wait their turn.
+- **Marks in the lists** while something runs: a quiet dot `·` before the icon of what still
+  waits, a spinner on what is worked on, nothing on what is done. Inside a folder being
+  copied too (copies go by name, depth first).
 
 ## Concepts
 
@@ -272,7 +278,7 @@ file name, `A` selects all hits, then `C`.
 
 ### Moving and copying with one panel
 
-There is no second panel. Instead:
+You don't need a second panel:
 
 - **Pick where:** `M` (move) or `C` (copy) on the selection, or else on the focused item,
   opens the [jump list](#jump-list) titled "Move photo-001.jpg to" (or "Copy 3 items
@@ -296,13 +302,14 @@ question is what happens to files that differ:
 - `Enter` or `o`: **overwrite**. The old files go to the trash, so `U` brings them back.
 - `k`: **keep both**, the new one as `name (2).ext`.
 - `s`: **sync**: nothing is copied yet; the two sides open in the
-  [comparison](docs/panels.md), where you choose file by file. (Not offered for items from several folders or from an archive.)
+  [comparison](docs/panels.md), where you choose file
+  by file. Not offered for items from several folders or from an archive.
 
 A move works the same way; an original that is in the target already goes to the trash.
 
 A copy stopped part way (`Ctrl+C`, or an error) keeps what it copied whole and asks
-whether to keep it (`Enter`) or move it to the trash (`t`); copy again and overwrite (`Enter`) to go on: only
-what's missing is copied.
+whether to keep it (`Enter`) or move it to the trash (`t`); to go on, copy
+again and choose overwrite (`Enter`): only what's missing is copied.
 
 ### Jump list
 
@@ -501,7 +508,7 @@ you take it out.
 ### Two panels
 
 `Tab` (or `Ctrl+←` / `Ctrl+→` on a folder) opens a second list beside the one you're in:
-`Tab` switches, `m`/`c` move and copy to the other list, `Ctrl+X` swaps the sides.
+`Tab` switches, `M`/`C` move and copy to the other list, `Ctrl+X` swaps the sides.
 `Ctrl+←` / `Ctrl+→` send a folder the way the arrow points: toward the other list, the
 focused folder (or the one you're in) opens there; toward yours, the other list's folder
 opens here.
@@ -678,7 +685,7 @@ turns it off.
 In a **git repository**, a mark beside each size says what changed: `M` (or `D`, `T`)
 changed and not staged (peach), a letter in green for what's staged (`A` added, `M`, `R`
 renamed), `+` untracked (teal), `!` a merge conflict (red). A folder with changes below
-it gets a `•` in the color of what matters most there. Ignored files and folders are
+it gets a `•` in the color of what matters most there. Ignored files and folders
 say `(ignored)` behind the name (files inside an ignored folder don't: the title
 does), and where the ignoring starts they're dimmed too (less than hidden ones, the
 icon too). Inside an ignored folder nothing is dimmed (it

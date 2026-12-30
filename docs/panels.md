@@ -38,8 +38,9 @@ rate so far, and choosing and syncing wait until it's done.
 - **Left out:** the folders the system keeps on a drive (`.Spotlight-V100`, `.Trashes`,
   `.Trash-*`, `$RECYCLE.BIN`, `System Volume Information`, …: `compare_skip` in the
   [config](config.md)) and those in `search_skip`; the bottom rule counts them
-  (`skipped 3`). By content, when that's more
-than a minute, it points to `b` (by size and date: nothing read).
+  (`skipped 3`).
+- **From a copy:** when names exist already where you copy or move to, `s` in the question
+  opens this view with just those items, the originals on the left. One panel is enough.
 
 ![Comparing two builds](screenshots/compare.png)
 
@@ -54,7 +55,7 @@ than a minute, it points to `b` (by size and date: nothing read).
 
 - **By content** (the default): files of the same size are read and compared byte by
   byte. `b` switches to **by size and date**: nothing is read, for slow drives and
-  phones.
+  phones. When comparing by content takes more than a minute, the bottom rule points to `b`.
 - Dates 2 s apart, or whole hours apart with the same size, count as the same (FAT,
   time zones).
 - **Moved files.** A file only on one side may be on the other side under another
