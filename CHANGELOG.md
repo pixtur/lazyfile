@@ -47,6 +47,7 @@ made room for two panels and a jump list.
 - `:compare`, reading the differences: the name, the number of new and old lines and which side is
   newer share one line. It stays while scrolling, as does the strip of changes, which shows the
   part in view; click or drag on it to go there. `Space`, `<` and `>` choose the pair there, too.
+  The line under the mouse lights up its place on the strip.
   Its dots show both files side by side. In the differences green is new and blue is old, whichever
   side they are on, and the old version of a changed word is struck through.
   Changed lines are marked more quietly, and long ones wrap under their text.

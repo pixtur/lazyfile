@@ -264,9 +264,23 @@ pub struct DiffStrip {
     /// Each line of the differences: where it is (of `total`), and whether it is a change.
     pub at: Vec<(u64, bool)>,
     pub total: u64,
+    /// The differences below it, and where each row shown is.
+    pub text: Rect,
+    pub rows: Vec<u64>,
 }
 
 impl DiffStrip {
+    /// The spot of the strip for the row of the differences at (x, y).
+    pub fn spot_of(&self, x: u16, y: u16) -> Option<Rect> {
+        if !self.text.contains((x, y).into()) || self.area.width == 0 {
+            return None;
+        }
+        let at = *self.rows.get((y - self.text.y) as usize)?;
+        let col = (at as u128 * self.area.width as u128 / self.total.max(1) as u128) as u16;
+        // (the dots; not the line below them)
+        Some(Rect { x: self.area.x + col.min(self.area.width - 1), width: 1, height: 2.min(self.area.height), ..self.area })
+    }
+
     /// Where to scroll for the column `x`: to the change there, a few lines before it; with
     /// none there, to that part of the file.
     pub fn line_at(&self, x: u16) -> usize {

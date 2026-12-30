@@ -209,6 +209,14 @@ pub fn centered(area: Rect, w: u16, h: u16) -> Rect {
 /// it removes or stops something. Weaker than a cursor row, and only where a click does
 /// something: that is what it says.
 fn light_hovered(f: &mut Frame, app: &App) {
+    // over a line of the differences: where it is, on the strip above
+    if let Some((x, y)) = app.mouse.filter(|_| app.focused)
+        && let Some(r) = app.hits.diff_strip.as_ref().and_then(|s| s.spot_of(x, y))
+    {
+        for at in r.intersection(f.area()).positions() {
+            f.buffer_mut()[at].bg = OVERLAY0;
+        }
+    }
     let Some((r, danger)) = app.mouse.filter(|_| app.focused).and_then(|(x, y)| app.clickable(x, y)) else { return };
     let buf = f.buffer_mut();
     for at in r.intersection(buf.area).positions() {

@@ -9785,3 +9785,41 @@ fn the_differences_scrollbar_can_be_dragged() {
         drag_bar_to_both_ends(&mut app, crate::app::Scrolls::Differences, "row100 one", "row299 two");
     }
 }
+
+#[test]
+fn the_line_under_the_mouse_lights_its_place_on_the_strip() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let text = |mark: &str| (0..100).map(|i| if i == 50 { format!("line {i} {mark} {}\n", "word ".repeat(40)) } else { format!("line {i}\n") }).collect::<String>();
+    std::fs::write(r.join("a-v1.md"), text("one")).unwrap();
+    std::fs::write(r.join("a-v2.md"), text("two")).unwrap();
+    app.selection.extend([r.join("a-v1.md"), r.join("a-v2.md")]);
+    app.start_compare();
+    let t = Instant::now();
+    while !matches!(&app.mode, Mode::Compare(c) if !c.diffs.is_empty()) {
+        assert!(t.elapsed() < Duration::from_secs(5));
+        if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+            app.on_msg(m);
+        }
+    }
+    app.wrap = true;
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(104, 30)).unwrap();
+    for beside in [false, true] {
+        app.beside = beside;
+        app.mouse = None;
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        let strip = app.hits.diff_strip.clone().unwrap();
+        assert_eq!(strip.area.width, 100, "a column a line");
+        let rows: Vec<String> = term.backend().buffer().content().chunks(104).map(|l| l.iter().map(|c| c.symbol()).collect()).collect();
+        let find = |t: &str| rows.iter().position(|l| l.contains(t)).unwrap_or_else(|| panic!("{t}: {rows:#?}")) as u16;
+        // the changed line, a wrapped row of it, the one after it; beside the strip's lines: none
+        let one = find("line 50 one");
+        for (y, want) in [(one, Some(50)), (one + 1, Some(50)), (find("line 51"), Some(51)), (find("line 47"), Some(47)), (strip.area.y + 2, None), (strip.text.bottom() - 1, None)] {
+            app.mouse = Some((strip.text.x + 5, y));
+            term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+            let buf = term.backend().buffer();
+            let lit: Vec<u16> = (0..100).filter(|&c| buf[(strip.area.x + c, strip.area.y)].bg == crate::theme::OVERLAY0 && buf[(strip.area.x + c, strip.area.y + 1)].bg == crate::theme::OVERLAY0).collect();
+            assert_eq!(lit, want.into_iter().collect::<Vec<u16>>(), "row {y}, beside {beside}");
+        }
+    }
+}

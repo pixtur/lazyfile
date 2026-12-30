@@ -196,10 +196,17 @@ fn draw_diff(f: &mut Frame, area: Rect, d: &crate::compare::Diff, look: DiffLook
                 f.buffer_mut()[p].bg = SURFACE0;
             }
         }
-        *strip = Some(crate::app::DiffStrip { area: strip_at, at: body.at, total: body.total });
+        *strip = Some(crate::app::DiffStrip { area: strip_at, at: body.at, total: body.total, text: area, rows: Vec::new() });
     }
-    let shown = body.lines.into_iter().skip(scroll).take(h);
-    let shown: Vec<Line> = if wrap { shown.flat_map(|l| wrap_change(l, width)).take(h).collect() } else { shown.collect() };
+    // the rows shown, each with its line
+    let mut shown: Vec<Line> = Vec::new();
+    for (i, l) in body.lines.into_iter().enumerate().skip(scroll).take(h) {
+        shown.extend(if wrap { wrap_change(l, width) } else { vec![l] });
+        shown.truncate(h);
+        if let Some(s) = strip {
+            s.rows.resize(shown.len(), s.at[i].0);
+        }
+    }
     f.render_widget(Paragraph::new(shown), area);
     (scroll, n, fits)
 }
@@ -462,7 +469,9 @@ pub(super) fn spots_lines(spots: &crate::compare::Spots, width: usize, [lc, rc]:
         row.trim_end().to_string()
     };
     // (the bottom dots, then the top ones: they touch)
-    [Line::styled(marks(&spots[0], [0x40, 0x80]), fg(lc)), Line::styled(marks(&spots[1], [0x01, 0x08]), fg(rc)), Line::styled("▔".repeat(width), fg(SURFACE1))]
+    // (quieter than the lines themselves)
+    let quiet = |c: Color| fg(blend(c, BASE, if c == old_color() { 0.6 } else { 0.8 }));
+    [Line::styled(marks(&spots[0], [0x40, 0x80]), quiet(lc)), Line::styled(marks(&spots[1], [0x01, 0x08]), quiet(rc)), Line::styled("▔".repeat(width), fg(SURFACE1))]
 }
 
 /// The color of a compare state.
