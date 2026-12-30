@@ -2007,6 +2007,66 @@ fn select_in_the_search_and_rename_them() {
 }
 
 #[test]
+fn undoing_a_rename_in_the_search_shows_the_names_from_before() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let dir = r.join("photos");
+    std::fs::create_dir_all(dir.join("more")).unwrap();
+    let names = ["photo-1.jpg", "photo-2.jpg", "photo-3.jpg", "photo-4.jpg", "more/photo-5.jpg"];
+    for n in names {
+        std::fs::write(dir.join(n), n).unwrap();
+    }
+    app.go_to(&dir);
+    settle(&mut app);
+    app.on_key(ch('/'));
+    type_text(&mut app, "jpg");
+    wait_search(&mut app);
+    let shown = |app: &App| {
+        let s = app.search().expect("still the search");
+        let mut v: Vec<String> = s.hits.iter().map(|&i| s.paths[i].0.clone()).collect();
+        v.sort();
+        v
+    };
+    let before = shown(&app);
+    assert_eq!(before.len(), 5);
+    app.on_key(ch('A'));
+    let selected = app.selection.clone();
+    app.on_key(ch('R'));
+    app.on_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
+    type_text(&mut app, "$&-x");
+    // two of them left out
+    let Mode::MultiRename(dlg) = &mut app.mode else { panic!("the dialog") };
+    dlg.toggle_skip(0);
+    dlg.toggle_skip(1);
+    app.on_key(key(KeyCode::Enter));
+    settle(&mut app);
+    let after = shown(&app);
+    assert_eq!(after.iter().filter(|n| n.contains("-x.jpg")).count(), 3, "{after:?}");
+    for (k, want) in [('z', &before), ('y', &after), ('z', &before)] {
+        app.on_key(KeyEvent::new(KeyCode::Char(k), KeyModifiers::CONTROL));
+        settle(&mut app);
+        assert_eq!(&shown(&app), want);
+        assert!(shown(&app).iter().all(|n| dir.join(n).exists()));
+        assert_eq!(app.selection.len(), 5, "all still selected");
+    }
+    assert!(names.iter().all(|n| dir.join(n).exists()));
+    assert_eq!(app.selection, selected);
+    // the click on the undo hint takes the same way; the names swapped: right too
+    let swap = |a: &str, b: &str| (dir.join(a), dir.join(b));
+    app.focus_after = None;
+    let Mode::Search(search) = std::mem::replace(&mut app.mode, Mode::Normal) else { panic!() };
+    app.parked_search = Some(search);
+    app.apply_rename(vec![swap("photo-1.jpg", "photo-2.jpg"), swap("photo-2.jpg", "photo-1.jpg")]);
+    app.unpark_search();
+    settle(&mut app);
+    assert_eq!(std::fs::read_to_string(dir.join("photo-1.jpg")).unwrap(), "photo-2.jpg", "swapped");
+    app.undo_last();
+    settle(&mut app);
+    assert_eq!(std::fs::read_to_string(dir.join("photo-1.jpg")).unwrap(), "photo-1.jpg");
+    assert_eq!((shown(&app), app.selection.len()), (before, 5));
+}
+
+#[test]
 fn tab_in_the_search_looks_inside_files() {
     let (d, mut app) = fixture();
     let r = root(&d);

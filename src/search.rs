@@ -870,22 +870,37 @@ impl Search {
         self.done && self.paths.len() >= self.max
     }
 
-    /// Match the query again if it or the paths changed. While the listing grows, at
-    /// most every 300 ms (matching millions of paths takes a moment).
     /// Items were renamed (old path → new path, folders included): follow them.
     pub fn renamed(&mut self, pairs: &[(PathBuf, PathBuf)]) {
+        if pairs.is_empty() {
+            return;
+        }
+        let to: HashMap<&Path, &Path> = pairs.iter().map(|(a, b)| (a.as_path(), b.as_path())).collect();
+        let mut any = false;
         for item in &mut self.paths {
             let full = self.root.join(&item.0);
-            if let Some((a, b)) = pairs.iter().find(|(a, _)| full.starts_with(a))
+            if let Some((a, b)) = full.ancestors().find_map(|a| to.get(a).map(|b| (a, *b)))
                 && let Ok(rest) = full.strip_prefix(a)
-                && let Ok(rel) = b.join(rest).strip_prefix(&self.root)
+                // (`join` with nothing would end it in a slash)
+                && let Ok(rel) = if rest.as_os_str().is_empty() { b.to_path_buf() } else { b.join(rest) }.strip_prefix(&self.root)
             {
                 item.0 = slashed(rel);
+                any = true;
             }
         }
+        if !any {
+            return;
+        }
+        // the cursor stays on its file, at the same height
+        let on = self.hits.get(self.cursor).copied();
+        let up = self.cursor.saturating_sub(self.offset);
         self.positions.clear();
         self.matched_query = None;
         self.refresh();
+        if let Some(at) = on.and_then(|i| self.hits.iter().position(|&h| h == i)) {
+            self.cursor = at;
+            self.offset = at.saturating_sub(up);
+        }
     }
 
     /// An operation finished: rows gone to the trash whose item is back (undone), or never
@@ -947,6 +962,8 @@ impl Search {
         self.refresh();
     }
 
+    /// Match the query again if it or the paths changed. While the listing grows, at
+    /// most every 300 ms (matching millions of paths takes a moment).
     pub fn refresh(&mut self) {
         let q = self.input.text();
         let key = (q.clone(), self.paths.len(), self.fuzzy, self.regex);

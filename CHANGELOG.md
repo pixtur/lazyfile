@@ -86,6 +86,9 @@ made room for two panels and a jump list.
   jump list a click on the star of a row does the same.
 - With the jump list open, a click on a row of the list beside it closes it and goes there; the
   wheel scrolls that list.
+- Fixed: undoing a rename left the new names in the search's list (files that no longer exist);
+  now the names from before are back, and what was selected still is. `Ctrl+Z` and `Ctrl+Y`
+  work in the search.
 - Fixed: with the jump list closed again, `Ctrl+Z` after removing a bookmark undid the last file
   operation; now it brings the bookmark back.
 - Jump list: `Shift+1`…`9` go to that bookmark, as in the list, and no longer change numbers by

@@ -112,6 +112,7 @@ Commands for files (`D`, `M`, …) do nothing while the keys are in the filters.
 | `S` | order: best match, name, date, size, extension |
 | `H` | show or hide hidden files |
 | `R` | rename the hit or the selection, then come back |
+| `Ctrl+Z` `Ctrl+Y` | undo, redo (`U` and `Y` are typed) |
 | `Ctrl+G` | drag the selected hits (or the focused one) into other apps; the search stays |
 | `Ctrl+C` | the selected hits (or the focused one) on the clipboard, to paste into any app |
 | `P` | their paths as text on the clipboard |

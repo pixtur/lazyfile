@@ -583,6 +583,17 @@ impl App {
             let went: HashSet<&Path> = batch.missing.iter().map(PathBuf::as_path).chain(batch.steps.iter().flat_map(|s| s.paths())).collect();
             left.retain(|p| !p.ancestors().any(|a| went.contains(a)));
         }
+        // names undone or redone: a search's rows and the selection follow (doing it, they did
+        // at once, see `apply_rename`)
+        if kind != DoneKind::Do {
+            let moves = ops::Step::moves(&batch.steps);
+            if let Some(s) = self.search_mut() {
+                s.renamed(&moves);
+            }
+            // (all out before any goes in: names may have been swapped)
+            let selected: Vec<PathBuf> = moves.into_iter().filter_map(|(a, b)| self.selection.remove(&a).then_some(b)).collect();
+            self.selection.extend(selected);
+        }
         // a search: rows trashed and brought back (undone) or left show again
         let back: HashSet<&Path> = batch.steps.iter().filter_map(|s| s.result()).chain(left.iter().map(PathBuf::as_path)).collect();
         if let Some(s) = self.search_mut() {
@@ -980,11 +991,9 @@ impl App {
         if let Some(s) = self.parked_search.as_mut() {
             s.renamed(&pairs);
         }
-        for (a, b) in &pairs {
-            if self.selection.remove(a) {
-                self.selection.insert(b.clone());
-            }
-        }
+        // (all out before any goes in: names may be swapped)
+        let selected: Vec<PathBuf> = pairs.iter().filter(|(a, _)| self.selection.remove(a)).map(|(_, b)| b.clone()).collect();
+        self.selection.extend(selected);
         if let Some(f) = self.focused().map(|e| e.path.clone())
             && let Some((_, b)) = pairs.iter().find(|(a, _)| *a == f)
         {

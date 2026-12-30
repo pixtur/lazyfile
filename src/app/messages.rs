@@ -156,6 +156,10 @@ impl App {
             self.mode_parked = Some((Box::new(m), shown));
             return;
         }
+        // undo and redo, as in the list (`U` and `Y` are typed here)
+        if k.modifiers == KeyModifiers::CONTROL && matches!(k.code, KeyCode::Char('z' | 'y')) {
+            return if k.code == KeyCode::Char('z') { self.undo_last() } else { self.redo_last() };
+        }
         let Mode::Search(s) = &mut self.mode else { return };
         let page = self.hits.list.height.max(2) as usize - 1;
         match k.code {

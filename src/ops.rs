@@ -76,6 +76,25 @@ impl Step {
         }
     }
 
+    /// Where these steps took what they moved: from where it was before the first of them to
+    /// where it is after the last (a name may go through others on the way).
+    pub fn moves(steps: &[Step]) -> Vec<(PathBuf, PathBuf)> {
+        let mut out: Vec<(PathBuf, PathBuf)> = Vec::new();
+        // (where it is now → which of `out`)
+        let mut at: std::collections::HashMap<PathBuf, usize> = std::collections::HashMap::new();
+        for s in steps {
+            let Step::Moved { from, to } = s else { continue };
+            let i = at.remove(from).unwrap_or_else(|| {
+                out.push((from.clone(), to.clone()));
+                out.len() - 1
+            });
+            out[i].1 = to.clone();
+            at.insert(to.clone(), i);
+        }
+        out.retain(|(a, b)| a != b);
+        out
+    }
+
     /// The path this step leaves behind (to focus or flash it), if any.
     pub fn result(&self) -> Option<&Path> {
         match self {
