@@ -360,7 +360,7 @@ pub(super) fn draw_keep_folders(f: &mut Frame, list: Rect, main: Rect, app: &App
     ];
     let shown = |p: &Path| {
         let s = p.strip_prefix(dest.parent().unwrap_or(dest)).unwrap_or(p).display().to_string();
-        trunc(&s, 70)
+        trunc(&if cfg!(windows) { s.replace('\\', "/") } else { s }, 70)
     };
     if let Some(first) = sources.first() {
         let name = first.file_name().unwrap_or_default();
