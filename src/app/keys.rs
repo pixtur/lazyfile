@@ -226,7 +226,7 @@ impl App {
             return Err("Nothing to change".into());
         }
         let name = |p: &PathBuf| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let what = if paths.len() == 1 { name(&paths[0]) } else { format!("{} items", paths.len()) };
+        let what = if paths.len() == 1 { name(&paths[0]) } else { self.count_of(&paths) };
         // your own read (or a folder's enter) permission going: you'd be locked out
         let lockout = paths.iter().find(|p| {
             std::fs::symlink_metadata(p).is_ok_and(|m| {

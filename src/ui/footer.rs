@@ -39,9 +39,11 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     let mut stop_at: Option<u16> = None;
     let right: Line = if let Some(p) = &app.progress {
         // label, a bar of braille dots, percent, the item now; how to stop it
-        let mut spans = vec![Span::styled(format!("⟳ {}{} ", app.job_of().map(|(n, all)| format!("Job {n}/{all}: ")).unwrap_or_default(), doing(&p.label)), fg(YELLOW))];
+        // (no total to show a bar for: the lists' spinner instead)
+        let mut spans = if p.total == 0 { vec![super::list::busy_mark(true, MANTLE), Span::raw(" ")] } else { vec![] };
+        spans.extend([Span::styled(format!("{}{} ", app.job_of().map(|(n, all)| format!("Job {n}/{all}: ")).unwrap_or_default(), doing(&p.label)), fg(YELLOW))]);
         if p.total > 0 {
-            spans.push(Span::styled(braille_bar(p.done as f64 / p.total as f64, 10), fg(YELLOW)));
+            spans.extend(progress_bar(p.done as f64 / p.total as f64, 10, blink(), MANTLE));
             spans.push(Span::styled(format!(" {}%", (p.done * 100 / p.total).min(100)), fg(YELLOW)));
         }
         // (no total known: how many went so far)
@@ -149,7 +151,6 @@ fn doing(label: &str) -> String {
     format!("{ing} {rest}")
 }
 
-/// A progress bar of braille dots: two steps per cell, the rest as a faint track.
 /// How long a running operation still takes, at its rate so far: `~20 min`; None
 /// in its first seconds (no rate yet) or without a total.
 pub fn time_left(done: u64, total: u64, elapsed: std::time::Duration) -> Option<String> {
@@ -165,15 +166,24 @@ pub fn time_left(done: u64, total: u64, elapsed: std::time::Duration) -> Option<
     })
 }
 
-pub fn braille_bar(share: f64, cells: usize) -> String {
-    let steps = (share.clamp(0.0, 1.0) * (cells * 2) as f64).round() as usize;
-    (0..cells)
-        .map(|i| match steps.saturating_sub(i * 2) {
-            0 => '⣀',
-            1 => '⡇',
-            _ => '⣿',
-        })
-        .collect()
+/// A progress bar of braille dots, filling dot by dot: each column from the bottom up, the
+/// left one first. The dot being worked on blinks (`on`: lit now); the rest is a faint track.
+pub(super) fn progress_bar(share: f64, cells: usize, on: bool, bg: Color) -> Vec<Span<'static>> {
+    const ORDER: [u32; 8] = [0x40, 0x04, 0x02, 0x01, 0x80, 0x20, 0x10, 0x08];
+    let dots = (share.clamp(0.0, 1.0) * (cells * 8) as f64) as usize;
+    let (full, more) = (dots / 8, dots % 8);
+    let mut done = "⣿".repeat(full);
+    if full < cells {
+        let lit: u32 = ORDER[..more + usize::from(on)].iter().sum();
+        done.push(char::from_u32(0x2800 + lit).unwrap_or(' '));
+    }
+    let track = "⣀".repeat(cells.saturating_sub(full + 1));
+    vec![Span::styled(done, fg(YELLOW)), Span::styled(track, fg(blend(YELLOW, bg, 0.35)))]
+}
+
+/// Whether what blinks (twice a second) is lit now.
+pub(super) fn blink() -> bool {
+    cfg!(test) || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).is_ok_and(|d| d.as_millis() / 250 % 2 == 0)
 }
 
 /// A key as the help and the footer show it with keys = "vim": the Shift commands
@@ -339,8 +349,7 @@ pub(super) fn draw_input(f: &mut Frame, area: Rect, app: &App) {
     let title = match kind {
         InputKind::NewFolder => "New folder (a/b makes nested folders)".to_string(),
         InputKind::GroupFolder => {
-            let n = app.selection.len();
-            let items = if n == 1 { "1 item".to_string() } else { format!("{n} items") };
+            let items = app.count_of(&app.selection.iter().cloned().collect::<Vec<_>>());
             // (the list is narrow while reading)
             let hint = if app.reading { "" } else { ", moved into it (no selection: an empty one)" };
             format!("New folder for the {items} selected{hint}")
@@ -350,7 +359,7 @@ pub(super) fn draw_input(f: &mut Frame, area: Rect, app: &App) {
         InputKind::Rename => format!("Rename {}", target.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
         InputKind::GoTo => "Go to (tab completes)".to_string(),
         InputKind::Duplicate => format!("Duplicate {} as", target.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
-        InputKind::Zip => format!("Zip {} into one new zip", match app.targets().as_slice() { [p] => p.file_name().unwrap_or_default().to_string_lossy().into_owned(), v => format!("{} items", v.len()) }),
+        InputKind::Zip => format!("Zip {} into one new zip", match app.targets().as_slice() { [p] => p.file_name().unwrap_or_default().to_string_lossy().into_owned(), v => app.count_of(v) }),
         InputKind::BookmarkName => format!("Name the bookmark {} (empty: the folder's name)", target.as_ref().map(|p| crate::ui::tilde(p)).unwrap_or_default()),
     };
     // rename: in the focused row itself, where the name is (the list around it stays)
@@ -560,5 +569,21 @@ pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
         &[("type", "filter"), ("X", "uncollect"), ("tab", "two panels"), (":", "commands")]
     } else {
         &[("type", "filter"), ("→", "enter/read"), ("tab", "two panels"), (":", "commands")]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_progress_bar_fills_dot_by_dot_and_the_next_one_blinks() {
+        let bar = |share: f64, on: bool| progress_bar(share, 2, on, BASE).iter().map(|s| s.content.to_string()).collect::<String>();
+        assert_eq!((bar(0.0, true), bar(0.0, false)), ("⡀⣀".into(), "\u{2800}⣀".into()));
+        // 16 dots: up the left column, then up the right one
+        assert_eq!([1, 3, 4, 7, 8, 15].map(|n| bar(n as f64 / 16.0, false)), ["⡀⣀", "⡆⣀", "⡇⣀", "⣷⣀", "⣿\u{2800}", "⣿⣷"]);
+        assert_eq!(bar(3.0 / 16.0, true), "⡇⣀");
+        assert_eq!((bar(1.0, true), bar(1.0, false)), ("⣿⣿".into(), "⣿⣿".into()), "done: nothing blinks");
+        assert_eq!(bar(2.0, true), "⣿⣿");
     }
 }

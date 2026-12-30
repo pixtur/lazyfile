@@ -593,12 +593,12 @@ pub struct Send {
 }
 
 impl Send {
-    /// "Move photo.jpg", "Copy 3 items": the title's start.
-    pub fn title(&self) -> String {
+    /// "Move photo.jpg", "Copy 3 files" (`count`: these words): the title's start.
+    pub fn title(&self, count: &str) -> String {
         let verb = if self.moving { "Move" } else { "Copy" };
         match self.sources.as_slice() {
             [one] => format!("{verb} {} to", one.file_name().unwrap_or_default().to_string_lossy()),
-            many => format!("{verb} {} items to", many.len()),
+            _ => format!("{verb} {count} to"),
         }
     }
 }

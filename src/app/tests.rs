@@ -2619,9 +2619,6 @@ fn a_new_folder_does_not_wait_behind_a_copy() {
 
 #[test]
 fn the_footer_shows_progress_and_how_to_stop_and_the_panel_closes_with_a_click() {
-    assert_eq!(crate::ui::braille_bar(0.0, 4), "⣀⣀⣀⣀");
-    assert_eq!(crate::ui::braille_bar(0.375, 4), "⣿⡇⣀⣀");
-    assert_eq!(crate::ui::braille_bar(1.0, 4), "⣿⣿⣿⣿");
     let (d, mut app) = fixture();
     let out = d.path().join("out");
     std::fs::create_dir(&out).unwrap();
@@ -2632,7 +2629,7 @@ fn the_footer_shows_progress_and_how_to_stop_and_the_panel_closes_with_a_click()
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 30)).unwrap();
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
     let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
-    assert!(screen.contains("Copying 3 items ⣿⣿⣿⣿⣿⣀⣀⣀⣀⣀ 50% · photos  ctrl-c stop"), "progress with a bar and the way to stop");
+    assert!(screen.contains("Copying 3 items ⣿⣿⣿⣿⣿⡀⣀⣀⣀⣀ 50% · photos  ctrl-c stop"), "progress with a bar and the way to stop");
     // running a while: the time left instead of the item (half done in 10 min: 10 more)
     app.progress_clock = Some((("Copy 3 items".into(), 100), Instant::now() - Duration::from_secs(600)));
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
@@ -2678,7 +2675,7 @@ fn renames_and_moves_on_one_drive_pass_a_copy_unless_they_touch_it() {
         }
     }
     let labels: Vec<&str> = order.iter().map(|(l, _)| l.as_str()).collect();
-    assert_eq!(labels, ["Rename 1 item", "Move 1 item", "Copy 1 item", "Rename 1 item", "Move 1 item"], "{order:?}");
+    assert_eq!(labels, ["Rename 1 file", "Move 1 file", "Copy 1 folder", "Rename 1 file", "Move 1 file"], "{order:?}");
     assert!(r.join("first.txt").exists() && r.join("src").join("beta.rs").exists());
     // the waiting rename found the copy's folder there: refused, nothing overwritten
     assert!(order[3].1, "renaming onto the copied folder fails: {order:?}");
@@ -4456,7 +4453,7 @@ fn the_selection_box_shows_what_is_out_of_sight() {
     // elsewhere: the box, one row per item
     app.go_to(&r.join("src"));
     let s = draw(&mut app);
-    assert!(s.contains("Selection") && s.contains("2 items") && s.contains("alpha.txt") && s.contains("beta.rs"), "{s}");
+    assert!(s.contains("Selection") && s.contains("2 files") && s.contains("alpha.txt") && s.contains("beta.rs"), "{s}");
     // two panels with the other list on that folder: in sight again
     app.open_panel(&r);
     assert!(!draw(&mut app).contains("Selection"));
@@ -4469,7 +4466,7 @@ fn the_selection_box_shows_what_is_out_of_sight() {
     }
     app.go_to(&r);
     let s = draw(&mut app);
-    assert!(s.contains("12 items") && s.contains("src/") && !s.contains("f3.txt"), "{s}");
+    assert!(s.contains("12 files") && s.contains("src/") && !s.contains("f3.txt"), "{s}");
     // a click on an item row: its folder, on it
     app.selection.retain(|p| !p.starts_with(r.join("src")));
     app.go_to(&r.join("src"));
@@ -6103,7 +6100,7 @@ fn copying_hits_from_several_folders_asks_to_keep_their_folders() {
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
     let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
-    assert!(screen.contains("2 items from 2 folders") && screen.contains("keep their folders") && screen.contains("out/reviews/"), "{screen}");
+    assert!(screen.contains("2 files from 2 folders") && screen.contains("keep their folders") && screen.contains("out/reviews/"), "{screen}");
     // f: each in its folder, nothing clashing
     app.on_key(ch('f'));
     settle(&mut app);
@@ -6602,7 +6599,7 @@ fn the_selection_can_be_grouped_into_a_new_folder() {
     let Mode::Input { kind: InputKind::GroupFolder, input, .. } = &app.mode else { panic!("not the group prompt") };
     assert_eq!(input.text(), "2016-11-13 Berlin");
     let screen = screen_text(&mut app);
-    assert!(screen.contains("New folder for the 2 items selected"), "{screen}");
+    assert!(screen.contains("New folder for the 2 files selected"), "{screen}");
     app.on_key(key(KeyCode::End));
     type_text(&mut app, " Walk");
     app.on_key(key(KeyCode::Enter));
@@ -7052,7 +7049,7 @@ fn a_new_folder_for_the_selection_while_reading() {
     app.on_key(ch('N'));
     app.tick();
     assert!(app.reading && matches!(app.mode, Mode::Input { kind: InputKind::GroupFolder, .. }), "named while the picture stays");
-    assert!(screen_text(&mut app).contains("New folder for the 2 items selected"));
+    assert!(screen_text(&mut app).contains("New folder for the 2 files selected"));
     // (narrow: the list has no room of its own beside the picture)
     for w in [50, 70, 90, 99, 120, 200] {
         let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, 30)).unwrap();
@@ -7935,7 +7932,7 @@ fn rows_leave_when_deleting_starts_and_what_stays_comes_back() {
     assert!(a.exists() && app.selection.is_empty());
     assert!(!names(&app).iter().any(|n| n == "alpha.txt" || n == "beta.rs"));
     let text = screen(&mut app);
-    assert!(!text.contains("alpha.txt") && text.contains("Deleting 2 items"), "{text}");
+    assert!(!text.contains("alpha.txt") && text.contains("Deleting 2 files"), "{text}");
     // reading the folder again meanwhile doesn't bring them back
     app.reload();
     assert!(!names(&app).contains(&"alpha.txt".to_string()));
@@ -7977,11 +7974,11 @@ fn the_status_bar_says_which_job_of_how_many_runs() {
     let held = hold_worker(&mut app);
     app.send(ops::Request::Trash { paths: vec![r.join("alpha.txt")] });
     let text = screen(&mut app);
-    assert!(text.contains("Trashing 1 item") && !text.contains("Job "), "one job isn't numbered");
+    assert!(text.contains("Trashing 1 file") && !text.contains("Job "), "one job isn't numbered");
     app.send(ops::Request::Delete { files: 0, paths: vec![r.join("beta.rs"), r.join("Cargo.toml")] });
-    assert!(screen(&mut app).contains("Job 1/2: Trashing 1 item"), "the one running, not the one just queued");
+    assert!(screen(&mut app).contains("Job 1/2: Trashing 1 file"), "the one running, not the one just queued");
     run_next(&mut app, &d, &held, false);
-    assert!(screen(&mut app).contains("Job 2/2: Deleting 2 items"));
+    assert!(screen(&mut app).contains("Job 2/2: Deleting 2 files"));
     app.send(ops::Request::Trash { paths: vec![r.join("src")] });
     assert!(screen(&mut app).contains("Job 2/3"));
     run_next(&mut app, &d, &held, false);
@@ -8117,4 +8114,27 @@ fn a_remembered_folder_that_cant_be_read_shows_the_error_not_the_guesses() {
     app.finish_loading(&dir);
     assert!(names(&app).is_empty() && app.unchecked.is_empty(), "{:?}", names(&app));
     assert!(screen(&mut app).contains("the drive says no"));
+}
+
+#[test]
+fn files_and_folders_are_named_and_only_a_mix_is_items() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    std::fs::create_dir_all(r.join("one")).unwrap();
+    std::fs::create_dir_all(r.join("two")).unwrap();
+    std::fs::write(r.join("one/x.txt"), "x").unwrap();
+    app.reload();
+    let at = |names: &[&str]| -> Vec<PathBuf> { names.iter().map(|n| r.join(n)).collect() };
+    assert_eq!(app.count_of(&at(&["one", "two"])), "2 folders");
+    assert_eq!(app.count_of(&at(&["one"])), "1 folder");
+    assert_eq!(app.count_of(&at(&["alpha.txt", "beta.rs"])), "2 files");
+    assert_eq!(app.count_of(&at(&["one", "beta.rs"])), "2 items");
+    // elsewhere: looked up
+    assert_eq!(app.count_of(&at(&["one/x.txt", "beta.rs"])), "2 files");
+    // the same words once it is done (from the disk), so undo says them too
+    let dest = r.join("two");
+    app.send(ops::Request::Move { sources: at(&["alpha.txt", "beta.rs"]), dest, conflict: ops::Conflict::Skip, under: None, names: Default::default() });
+    assert!(app.progress.as_ref().is_some_and(|p| p.label == "Move 2 files"), "named from the start");
+    assert!(run_until(&mut app, 5000, |a| a.pending == 0));
+    assert_eq!(app.undo.last().unwrap().label, "Move 2 files");
 }

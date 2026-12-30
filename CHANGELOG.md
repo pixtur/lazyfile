@@ -37,6 +37,10 @@
   starts, the status bar shows how far it is, and Ctrl+C stops it also inside a folder that
   is deleted for good (it says how many files are gone). What stays shows again.
 - **The status bar numbers the jobs** when several are queued: `Job 2/4: Deleting 23 items`.
+- **Files and folders are called so**: "Copying 3 folders", "Trash 12 files"; "items" only
+  where it's both. While a copy is counted: `Copying 3 folders · counting… 999 files, 2.3G`.
+- The progress bar fills dot by dot, and the dot worked on blinks. The arrow before it,
+  which looked like "refresh", is gone.
 - **A slow folder on an indexed drive shows at once**, as the index remembers it: dimmed
   until each item is found on the drive (`from the index, checking… 812/1866`), and you can
   go on into its folders. One that is gone leads back, and says so.

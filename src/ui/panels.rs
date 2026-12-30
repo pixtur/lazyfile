@@ -277,7 +277,7 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
     // framed like the lists, the title (and the filter) in the top line
     let w0 = area.width.saturating_sub(6) as usize;
     // what Enter does (the list it acts for is the one whose frame is lit)
-    let verb = h.send.as_ref().map_or_else(|| "Go to".to_string(), |s| s.title());
+    let verb = h.send.as_ref().map_or_else(|| "Go to".to_string(), |s| s.title(&app.count_of(&s.sources)));
     let title = vec![Span::raw(" "), Span::styled(trunc(&verb, w0), fg(accent).bold()), Span::raw(" ")];
     let block = panel_block(line_c).title(Line::from(title));
     let framed = block.inner(area);

@@ -2,7 +2,32 @@
 use super::*;
 
 impl App {
+    /// What these are, as the lists shown know it (never asks the disk).
+    fn kinds_shown(&self, paths: &[PathBuf]) -> ops::Kinds {
+        let wanted: HashSet<&Path> = paths.iter().map(PathBuf::as_path).collect();
+        let rows = self.entries.iter().chain(self.panel.iter().flat_map(|p| &p.entries));
+        let known: HashMap<&Path, Option<bool>> = rows.filter(|e| wanted.contains(e.path.as_path())).map(|e| (e.path.as_path(), (!e.is_symlink && !e.broken).then_some(e.is_dir))).collect();
+        ops::Kinds::of(paths.iter().map(|p| known.get(p.as_path()).copied().flatten()))
+    }
+
+    /// "3 files", "3 folders", or "3 items" for both (or while it isn't known).
+    pub fn count_of(&self, paths: &[PathBuf]) -> String {
+        let mut kinds = self.kinds_shown(paths);
+        // some are elsewhere: asked in a worker (not for a great many)
+        if kinds == ops::Kinds::Mixed && paths.len() <= 500 && paths.iter().any(|p| p.parent() != Some(self.cwd.as_path())) {
+            let facts = self.facts.of(&paths.iter().map(PathBuf::as_path).collect::<Vec<_>>());
+            kinds = ops::Kinds::of(facts.into_iter().map(|f| match f {
+                Some(crate::facts::Fact::Dir) => Some(true),
+                Some(crate::facts::Fact::File(_)) => Some(false),
+                _ => None,
+            }));
+        }
+        kinds.count(paths.len())
+    }
+
     pub(super) fn send(&mut self, req: Request) {
+        // (before the rows of what goes are gone)
+        let kinds = self.kinds_shown(&req.items());
         // archives: copying out works, nothing inside changes yet: said at once
         if let Some(why) = Self::archive_refusal(&req) {
             return self.fail(why);
@@ -48,10 +73,10 @@ impl App {
         let quick = !with_main && (with_quick || req.quick());
         if quick {
             if self.pending == 0 {
-                self.progress = Some(ops::Progress { label: req.label(), ..Default::default() });
+                self.progress = Some(ops::Progress { label: req.label_as(kinds), ..Default::default() });
             }
             self.pending += 1;
-            self.lane_quick.push_back(Queued { label: req.label(), touches, leaves });
+            self.lane_quick.push_back(Queued { label: req.label_as(kinds), touches, leaves });
             self.busy_changed();
             let _ = self.quick.tx.send(req);
             return;
@@ -59,9 +84,9 @@ impl App {
         self.pending += 1;
         // (the one running keeps the status bar)
         if self.lane_main.is_empty() {
-            self.progress = Some(ops::Progress { label: req.label(), ..Default::default() });
+            self.progress = Some(ops::Progress { label: req.label_as(kinds), ..Default::default() });
         }
-        self.lane_main.push_back(Queued { label: req.label(), touches, leaves });
+        self.lane_main.push_back(Queued { label: req.label_as(kinds), touches, leaves });
         self.busy_changed();
         let _ = self.worker.tx.send(req);
     }
@@ -368,9 +393,9 @@ impl App {
         let what = if paths.len() == 1 {
             paths[0].file_name().unwrap_or_default().to_string_lossy().into_owned()
         } else if elsewhere > 0 {
-            format!("{} items ({elsewhere} in other folders)", paths.len())
+            format!("{} ({elsewhere} in other folders)", self.count_of(&paths))
         } else {
-            format!("{} items", paths.len())
+            self.count_of(&paths)
         };
         let what = if paths.len() > 1 && self.partly_listed() { format!("{what} (this folder is still being read: there may be more)") } else { what };
         if permanent {
@@ -505,7 +530,7 @@ impl App {
         // batch remembers it, so undo brings them back and redo takes them out again
         let moved_from: Vec<PathBuf> = batch.steps.iter().filter_map(|s| if let ops::Step::Moved { from, .. } = s { Some(from.clone()) } else { None }).collect();
         if kind == DoneKind::Do
-            && let Some(i) = self.uncollecting.iter().position(|(_, label, sources)| *label == batch.label && (moved_from.is_empty() || moved_from.iter().any(|f| sources.contains(f))))
+            && let Some(i) = self.uncollecting.iter().position(|(_, label, sources)| ops::same_op(label, &batch.label) && (moved_from.is_empty() || moved_from.iter().any(|f| sources.contains(f))))
         {
             let (c, _, _) = self.uncollecting.remove(i);
             if !moved_from.is_empty() {
@@ -523,7 +548,7 @@ impl App {
             .collect();
         if kind == DoneKind::Do
             && !copied.is_empty()
-            && let Some(i) = self.recollecting.iter().position(|(_, label, sources)| *label == batch.label && copied.iter().any(|(f, _)| sources.contains(f)))
+            && let Some(i) = self.recollecting.iter().position(|(_, label, sources)| ops::same_op(label, &batch.label) && copied.iter().any(|(f, _)| sources.contains(f)))
         {
             let (c, _, _) = self.recollecting.remove(i);
             batch.collection = Some(c);

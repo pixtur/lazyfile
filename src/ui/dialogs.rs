@@ -7,6 +7,10 @@ pub(crate) const DOCK_W: u16 = 90;
 /// Renaming several: the fields on the left, every item old → new on the right. `docked`:
 /// it fills `area`, the list's place; else centered over `area`.
 pub(super) fn draw_multi_rename(f: &mut Frame, area: Rect, docked: bool, app: &mut App) {
+    let what = match &app.mode {
+        Mode::MultiRename(d) => app.count_of(&d.items),
+        _ => return,
+    };
     let Mode::MultiRename(d) = &mut app.mode else { return };
     use crate::rename::Seg;
     let r = if docked {
@@ -18,7 +22,7 @@ pub(super) fn draw_multi_rename(f: &mut Frame, area: Rect, docked: bool, app: &m
         centered(area, w, h)
     };
     f.render_widget(Clear, r);
-    let block = panel_block(LAVENDER).style(Style::default().bg(BASE)).title(Span::styled(format!(" Rename {} items ", d.items.len()), fg(BLUE).bold()));
+    let block = panel_block(LAVENDER).style(Style::default().bg(BASE)).title(Span::styled(format!(" Rename {what} "), fg(BLUE).bold()));
     let inner = block.inner(r);
     f.render_widget(block, r);
     let form_w = (inner.width * 2 / 5).clamp(44, 52).min(inner.width);
@@ -348,7 +352,7 @@ pub(super) fn draw_keep_folders(f: &mut Frame, list: Rect, main: Rect, app: &App
     folders.dedup();
     let dest_name = dest.file_name().map_or_else(|| dest.display().to_string(), |n| n.to_string_lossy().into_owned());
     let mut lines = vec![
-        Line::styled(format!(" {n} item{} from {} folders, into {dest_name}/:", if n == 1 { "" } else { "s" }, folders.len()), fg(TEXT)),
+        Line::styled(format!(" {} from {} folders, into {dest_name}/:", app.count_of(sources), folders.len()), fg(TEXT)),
         Line::raw(""),
     ];
     let shown = |p: &Path| {
@@ -380,9 +384,11 @@ pub(super) fn draw_keep_folders(f: &mut Frame, list: Rect, main: Rect, app: &App
 pub(super) fn draw_quit_busy(f: &mut Frame, list: Rect, main: Rect, app: &App) {
     let mut lines = vec![Line::raw("")];
     if let Some(p) = &app.progress {
-        let mut spans = vec![Span::styled(format!(" ⟳ {}", p.label), fg(YELLOW).bold())];
+        let mut spans = vec![Span::styled(format!(" {}", p.label), fg(YELLOW).bold())];
         if p.total > 0 {
-            spans.push(Span::styled(format!("  {} {}%", braille_bar(p.done as f64 / p.total as f64, 10), (p.done * 100 / p.total).min(100)), fg(YELLOW)));
+            spans.push(Span::raw("  "));
+            spans.extend(super::footer::progress_bar(p.done as f64 / p.total as f64, 10, super::footer::blink(), BASE));
+            spans.push(Span::styled(format!(" {}%", (p.done * 100 / p.total).min(100)), fg(YELLOW)));
         }
         lines.push(Line::from(spans));
         if !p.current.is_empty() {

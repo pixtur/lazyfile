@@ -83,7 +83,7 @@ pub(super) fn draw_selection_box(f: &mut Frame, area: Rect, app: &mut App) {
         return;
     }
     let n = app.selection.len();
-    let right = format!(" {n} item{} · {} ", if n == 1 { "" } else { "s" }, size_text(app));
+    let right = format!(" {} · {} ", app.count_of(&app.selection.iter().cloned().collect::<Vec<_>>()), size_text(app));
     let block = panel_block(YELLOW)
         .title(Line::from(Span::styled(" Selection ", fg(YELLOW).bold())))
         .title(Line::from(Span::styled(right, fg(YELLOW))).right_aligned());

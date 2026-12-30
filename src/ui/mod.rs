@@ -384,7 +384,6 @@ use preview_view::*;
 use footer::*;
 use dialogs::*;
 use layout::{layout, rect_of, LayoutInput, PanelId};
-pub use footer::braille_bar;
 pub(crate) use footer::mode_hints;
 pub use dialogs::lit_color;
 pub use compare_view::grouped;

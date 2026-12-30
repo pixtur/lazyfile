@@ -264,11 +264,36 @@ impl Request {
         }
     }
 
+    /// The items it is about, for the word that names them.
+    pub fn items(&self) -> Vec<PathBuf> {
+        match self {
+            Request::Trash { paths } => paths.clone(),
+            Request::Pack { sources, .. } => sources.clone(),
+            Request::Duplicate { source, .. } => vec![source.clone()],
+            _ => self.sources().into_iter().cloned().collect(),
+        }
+    }
+
+    /// What its items are, from the disk (a worker asks; what is gone doesn't count).
+    fn kinds(&self) -> Kinds {
+        Kinds::of(self.items().iter().filter_map(|p| match std::fs::symlink_metadata(p) {
+            Ok(m) if m.is_dir() => Some(Some(true)),
+            Ok(m) if m.is_file() => Some(Some(false)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && !in_archive(p) => None,
+            _ => Some(None),
+        }))
+    }
+
     pub fn label(&self) -> String {
-        let n = |v: usize| if v == 1 { "1 item".to_string() } else { format!("{v} items") };
+        self.label_as(Kinds::Mixed)
+    }
+
+    /// Its name, with what its items are: "Copy 3 folders".
+    pub fn label_as(&self, kinds: Kinds) -> String {
+        let n = |v: usize| kinds.count(v);
         match self {
             Request::Copy { sources, .. } => format!("Copy {}", n(sources.len())),
-            Request::Duplicate { .. } => "Duplicate 1 item".to_string(),
+            Request::Duplicate { .. } => format!("Duplicate {}", n(1)),
             Request::Move { sources, .. } => format!("Move {}", n(sources.len())),
             Request::Trash { paths } => format!("Trash {}", n(paths.len())),
             Request::Delete { paths, .. } => format!("Delete {}", n(paths.len())),
@@ -280,12 +305,12 @@ impl Request {
             Request::Group { dir, sources } => format!("Group {} into {}", n(sources.len()), dir.file_name().unwrap_or_default().to_string_lossy()),
             Request::Pack { sources, to, .. } => format!("Zip {} into {}", if sources.len() == 1 { sources[0].file_name().unwrap_or_default().to_string_lossy().into_owned() } else { n(sources.len()) }, to.file_name().unwrap_or_default().to_string_lossy()),
             Request::Zip { folders, .. } if folders.len() == 1 => format!("Zip {}", folders[0].file_name().unwrap_or_default().to_string_lossy()),
-            Request::Zip { folders, .. } => format!("Zip each of {}", n(folders.len())),
+            Request::Zip { folders, .. } => format!("Zip each of {}", Kinds::Folders.count(folders.len())),
             Request::Unzip { archives, keep } => {
                 let verb = if *keep { "Extract" } else { "Unzip" };
                 match archives.as_slice() {
                     [one] => format!("{verb} {}", one.file_name().unwrap_or_default().to_string_lossy()),
-                    many => format!("{verb} {}", n(many.len())),
+                    many => format!("{verb} {} archives", many.len()),
                 }
             }
             Request::Sync { copies, moves } => format!("Sync {}", n(copies.len() + moves.len())),
@@ -294,6 +319,44 @@ impl Request {
             Request::Redo(b) => format!("Redo: {}", b.label),
         }
     }
+}
+
+/// What a number of items are, for the words that name them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kinds {
+    Files,
+    Folders,
+    /// Both, or links, or not known.
+    Mixed,
+}
+
+impl Kinds {
+    /// Of items that are folders (true), files (false), or something else (None).
+    pub fn of(items: impl IntoIterator<Item = Option<bool>>) -> Kinds {
+        let mut items = items.into_iter();
+        let Some(Some(first)) = items.next() else { return Kinds::Mixed };
+        match items.all(|i| i == Some(first)) {
+            true if first => Kinds::Folders,
+            true => Kinds::Files,
+            false => Kinds::Mixed,
+        }
+    }
+
+    /// "1 file", "3 folders", "3 items".
+    pub fn count(self, n: usize) -> String {
+        let word = match self {
+            Kinds::Files => "file",
+            Kinds::Folders => "folder",
+            Kinds::Mixed => "item",
+        };
+        format!("{n} {word}{}", if n == 1 { "" } else { "s" })
+    }
+}
+
+/// Whether two labels name the same operation (the word for its items may differ: it is
+/// looked up as the operation starts).
+pub fn same_op(a: &str, b: &str) -> bool {
+    a.split(' ').take(2).eq(b.split(' ').take(2))
 }
 
 /// The trash, behind a trait so tests never touch the user's real trash.
@@ -500,8 +563,7 @@ pub struct Ctx<'a> {
 /// Run a request. Returns the batch of what was done, and the first error (the batch
 /// then holds the steps done before it: they can still be undone).
 pub fn run(req: Request, ctx: &mut Ctx) -> (Batch, Option<String>) {
-    let label = req.label();
-    let mut batch = Batch::new(label.clone());
+    let mut batch = Batch::new(req.label());
     // the lists may show what isn't there any more (from a drive's index): found out before
     // anything is journaled or done
     batch.missing = req.sources().into_iter().filter(|p| !in_archive(p) && is_gone(p)).cloned().collect();
@@ -510,6 +572,8 @@ pub fn run(req: Request, ctx: &mut Ctx) -> (Batch, Option<String>) {
         [one] => return (batch.clone(), Some(format!("{} is no longer there: nothing was done", one.display()))),
         all => return (batch.clone(), Some(format!("{} items are no longer there: nothing was done", all.len()))),
     }
+    let label = req.label_as(req.kinds());
+    batch.label = label.clone();
     ctx.trash.start();
     ctx.journal.write("start", &label, &serde_json::Value::Null);
     SKIPPED.with(|n| n.set(0));
@@ -952,7 +1016,7 @@ fn transfer(sources: &[PathBuf], dest: &Path, conflict: Conflict, moving: bool, 
             if v.len() >= counted + 500 {
                 counted = v.len();
                 let bytes: u64 = v.iter().map(|i| i.1).sum();
-                let p = Progress { label: format!("{label}: counting… {} items, {}", v.len(), crate::listing::human_size(bytes)), ..Default::default() };
+                let p = Progress { label: format!("{label} · counting… {}, {}", Kinds::Files.count(v.iter().filter(|i| !i.2).count()), crate::listing::human_size(bytes)), ..Default::default() };
                 PROGRESS.with(|q| *q.borrow_mut() = p);
                 report(ctx, 0, false);
             }
@@ -2688,7 +2752,7 @@ mod tests {
         }
         fs::create_dir(t.p("out")).unwrap();
         let seen = t.run_reporting(Request::Copy { sources: vec![t.p("big")], dest: t.p("out"), conflict: Conflict::Skip, names: Names::Refuse, under: None });
-        assert!(seen.iter().any(|p| p.label.contains("counting… 1000 items")), "{:?}", seen.iter().map(|p| &p.label).take(3).collect::<Vec<_>>());
+        assert!(seen.iter().any(|p| p.label.contains("Copy 1 folder · counting… 999 files")), "{:?}", seen.iter().map(|p| &p.label).take(3).collect::<Vec<_>>());
         assert!(t.p("out/big/f1199.txt").exists());
     }
 
