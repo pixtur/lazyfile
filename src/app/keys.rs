@@ -485,6 +485,9 @@ impl App {
     /// `:uncollect`: the selection (or the focused row) out of the collection shown.
     pub(super) fn uncollect(&mut self) {
         let Some(c) = self.collection.clone() else { return self.fail("Not in a collection") };
+        if self.unsettled_said() {
+            return;
+        }
         let paths = self.targets();
         match crate::collection::remove(&c, &paths) {
             Ok(n) => {
@@ -555,6 +558,9 @@ impl App {
     /// `:zip_each`: the selected folders (or the focused one) each into a zip beside it,
     /// checked; asked first whether the folders stay or go to the trash. Undoable.
     pub(super) fn zip_each(&mut self) {
+        if self.unsettled_said() {
+            return;
+        }
         let paths = self.targets();
         if paths.is_empty() {
             return;
@@ -582,6 +588,9 @@ impl App {
     /// keeps the originals, Ctrl+T moves them to the trash once the zip is checked.
     /// Undoable.
     pub(super) fn start_zip(&mut self) {
+        if self.unsettled_said() {
+            return;
+        }
         let paths = self.targets();
         if paths.is_empty() {
             return;
@@ -641,6 +650,9 @@ impl App {
     /// asked first whether the archives stay or go to the trash (inside an archive
     /// nothing can go: no question). Undoable.
     pub(super) fn extract(&mut self) {
+        if self.unsettled_said() {
+            return;
+        }
         let paths = self.targets();
         if paths.is_empty() {
             return;

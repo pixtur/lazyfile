@@ -1,6 +1,6 @@
 //! Background reading of a drive (the size scan, a search checking what its index knew)
-//! waits while files on it go to the trash or come back: on a slow drive they'd hold each
-//! other up. Other drives are read on.
+//! waits while files on it go to the trash or come back, and while a folder to show is
+//! read: on a slow drive they'd hold each other up. Other drives are read on.
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -26,7 +26,12 @@ impl Pause {
     /// Hold the drives `paths` are on (by the folders they're in: the items may be gone).
     pub fn hold<'a>(self: &Arc<Self>, paths: impl Iterator<Item = &'a PathBuf>) -> Hold {
         let folders: HashSet<&Path> = paths.filter_map(|p| p.parent()).collect();
-        let devs: HashSet<u64> = folders.into_iter().filter_map(|f| std::fs::metadata(f).ok()).map(|m| dev_of(&m)).collect();
+        self.hold_folders(folders.into_iter())
+    }
+
+    /// Hold the drives these folders are on.
+    pub fn hold_folders<'a>(self: &Arc<Self>, folders: impl Iterator<Item = &'a Path>) -> Hold {
+        let devs: HashSet<u64> = folders.filter_map(|f| std::fs::metadata(f).ok()).map(|m| dev_of(&m)).collect();
         let mut held = self.held.lock().unwrap();
         for d in &devs {
             *held.entry(*d).or_default() += 1;

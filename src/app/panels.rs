@@ -522,7 +522,7 @@ impl App {
             let gone = p.climb(up.clone(), child);
             self.say_climbed(&gone, &up);
         }
-        let Some(p) = self.panel.take() else { return };
+        let Some(mut p) = self.panel.take() else { return };
         let focus = self.focused().map(|e| e.name.clone());
         // (its scroll position too: it shows the same rows once it is the other list)
         // (and its list, with the watcher that kept it up to date: not read again)
@@ -547,6 +547,19 @@ impl App {
         self.stepping = true;
         self.load_dir(&p.dir, p.focus.as_deref());
         self.stepping = false;
+        // (slow to read: its list as it was the other one stays until then)
+        if p.listed.as_ref() == Some(&self.cwd)
+            && let Some(l) = self.loading.as_mut()
+        {
+            l.first = false;
+            self.entries = std::mem::take(&mut p.entries);
+            self.listed = Some(self.cwd.clone());
+            self.rebuild(p.focus.as_deref());
+            let placed = self.focused().map(|e| e.name.clone());
+            if let Some(l) = self.loading.as_mut() {
+                l.placed = placed;
+            }
+        }
         if !p.filter.is_empty() {
             self.set_filter(p.filter);
         }
@@ -609,7 +622,7 @@ impl App {
             p.watcher = watcher;
         }
         p.due = None;
-        p.read = Some(PanelRead::start(&dir, tx));
+        p.read = Some(PanelRead::start(&dir, tx, self.pause.clone()));
         self.finish_panel(wait);
     }
 
@@ -770,14 +783,16 @@ struct PanelListing {
 }
 
 impl PanelRead {
-    fn start(dir: &Path, tx: Sender<Msg>) -> PanelRead {
+    fn start(dir: &Path, tx: Sender<Msg>, pause: Arc<crate::pause::Pause>) -> PanelRead {
         let (rtx, rx) = std::sync::mpsc::channel();
         let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let (dir, stopped, began) = (dir.to_path_buf(), stop.clone(), Instant::now());
         std::thread::spawn(move || {
             let up = if super::listable(&dir) { None } else { nearest_existing(&dir) };
             let shown = up.as_ref().map_or(&dir, |(u, _)| u);
-            let entries = listing::read_dir_while(shown, || !stopped.load(std::sync::atomic::Ordering::Relaxed));
+            let hold = pause.hold_folders(std::iter::once(shown.as_path()));
+            let entries = listing::read_dir_while(shown, |_| !stopped.load(std::sync::atomic::Ordering::Relaxed));
+            drop(hold);
             if rtx.send(PanelListing { up, entries }).is_ok() {
                 let _ = tx.send(Msg::PanelListed);
             }

@@ -30,6 +30,11 @@
   they did the same as `Shift+↑↓`: seek). On a picture `Home` `End` go to the first and last
   file (they did nothing). In a PDF or video, `Home` `End` go to its start and
   end, not just one step.
+- **Big folders on slow drives show while they are read**: the items appear as they come,
+  the frame counts them (`reading… 812`), and you can move and open right away. Leaving a
+  folder stops reading it, and folder sizes wait meanwhile. What you delete or move leaves
+  the list at once.
+- Fixed: moving the cursor while a slow folder was read again put it back.
 - Fixed: with two panels, every operation froze lazyfile while it read the other panel's
   folder again (seconds for thousands of files on an exFAT drive). It is read in the
   background now, only when something changed there, and follows changes made by other

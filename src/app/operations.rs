@@ -93,6 +93,9 @@ impl App {
     pub fn transfer(&mut self, dest: PathBuf, moving: bool) {
         // into the target panel: the selection or else the focused item; here: the
         // selection (the focused item is here already)
+        if self.unsettled_said() {
+            return;
+        }
         let sources: Vec<PathBuf> = if self.panel.is_some() && dest != self.cwd { self.targets() } else { self.selection.iter().cloned().collect() };
         self.transfer_paths(sources, dest, moving);
     }
@@ -198,6 +201,9 @@ impl App {
 
     /// Shift+P: the paths of the selection (or the focused item) as text.
     pub fn copy_paths(&mut self) {
+        if self.unsettled_said() {
+            return;
+        }
         let paths = self.targets();
         self.copy_paths_of(paths);
     }
@@ -222,6 +228,9 @@ impl App {
 
     /// Ctrl+C: the files themselves, to paste into another app or file manager.
     pub fn copy_files(&mut self) {
+        if self.unsettled_said() {
+            return;
+        }
         let paths = self.targets();
         self.copy_files_of(paths);
     }
@@ -265,6 +274,9 @@ impl App {
     /// Ctrl+G: a small window to drag the files into other apps (ripdrag or dragon-drop;
     /// on Windows one made with PowerShell, which every Windows has).
     pub fn drag(&mut self) {
+        if self.unsettled_said() {
+            return;
+        }
         let paths = self.targets();
         self.drag_paths(paths);
     }
@@ -324,6 +336,9 @@ impl App {
     }
 
     pub fn trash_targets(&mut self, permanent: bool) {
+        if self.unsettled_said() {
+            return;
+        }
         let paths = self.targets();
         self.trash_paths(paths, permanent);
     }
@@ -347,6 +362,7 @@ impl App {
         } else {
             format!("{} items", paths.len())
         };
+        let what = if paths.len() > 1 && self.partly_listed() { format!("{what} (this folder is still being read: there may be more)") } else { what };
         if permanent {
             self.mode = Mode::Confirm { question: format!("Delete {what} for good? This can't be undone."), request: Request::Delete { paths }, dont_ask: false };
             return;
@@ -628,6 +644,7 @@ impl App {
         let focus = here.or(self.focus_after.take()).or_else(|| results.iter().find(|p| p.parent() == Some(self.cwd.as_path())).cloned());
         let name = focus.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
         let cwd = self.cwd.clone();
+        self.drop_rows(&gone, &batch);
         self.load_dir(&cwd, name.as_deref());
         self.panel_after(&batch, error.is_some(), &gone);
         let verb = match kind {
@@ -649,6 +666,38 @@ impl App {
                 let note = batch.note.as_ref().map(|n| format!(" ({n})")).unwrap_or_default();
                 self.info(format!("{verb}{}{note}{hint}", batch.label))
             }
+        }
+    }
+
+    /// A command for the focused item while the cursor hasn't been put anywhere yet and
+    /// items still sort in around it (it could hit another one): refused, and said.
+    pub(super) fn unsettled_said(&mut self) -> bool {
+        let refused = self.selection.is_empty() && self.cursor_unsettled();
+        if refused {
+            self.info("Still reading this folder: move to an item first");
+        }
+        refused
+    }
+
+    /// The rows of what went leave both lists at once: reading the folder again can take
+    /// seconds.
+    fn drop_rows(&mut self, gone: &[PathBuf], batch: &Batch) {
+        // (something else may have got the name: a swap by renaming)
+        let there: HashSet<&Path> = batch.steps.iter().filter_map(|s| s.result()).collect();
+        let gone: HashSet<&Path> = gone.iter().map(PathBuf::as_path).filter(|p| !there.contains(p)).collect();
+        if gone.is_empty() || self.collection.is_some() {
+            return;
+        }
+        if let Some(p) = self.panel.as_mut() {
+            p.entries.retain(|e| !gone.contains(e.path.as_path()));
+        }
+        if self.entries.iter().any(|e| gone.contains(e.path.as_path())) {
+            self.entries.retain(|e| !gone.contains(e.path.as_path()));
+            if let Some(l) = self.loading.as_mut() {
+                l.got.retain(|e| !gone.contains(e.path.as_path()));
+            }
+            self.view.clear();
+            self.rebuild(None);
         }
     }
 

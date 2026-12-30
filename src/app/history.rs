@@ -869,6 +869,9 @@ impl App {
         if !here {
             return self.transfer(self.target_dir(), moving);
         }
+        if self.unsettled_said() {
+            return;
+        }
         let sources = self.targets();
         if sources.is_empty() {
             return;

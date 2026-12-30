@@ -26,7 +26,9 @@ impl App {
             self.message = None;
         }
         // (one reading at a time: a change during a slow one is read after it)
-        if self.loading.is_none() && self.reload_due.is_some_and(|t| t.elapsed() > Duration::from_millis(150)) {
+        // (while it keeps changing, reading takes a fifth of the time at most: see tick_panel)
+        let rested = self.last_read.is_none_or(|(ended, took)| ended.elapsed() >= took * 4);
+        if self.loading.is_none() && rested && self.reload_due.is_some_and(|t| t.elapsed() > Duration::from_millis(150)) {
             self.reload_due = None;
             self.reload_list();
             self.panel_unwatched();

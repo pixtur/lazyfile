@@ -173,6 +173,9 @@ pub(super) fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
     }
     let count = if app.filter.is_empty() { format!("{}/{}", app.cursor + 1, app.view.len()) } else { format!("{} match", app.match_count()) };
     // the count changes with hidden files: lit with them
+    if app.partly_listed() {
+        bottom.push((format!("reading… {}", app.entries.len()), PEACH, 8));
+    }
     bottom.push((if app.view.is_empty() { "empty".into() } else { count }, lit_color(app, Lit::Hidden, OVERLAY0), 9));
     let room = (area.width as usize).saturating_sub(4);
     while bottom.len() > 1 && bottom.iter().map(|(t, _, _)| t.width() + 3).sum::<usize>() > room {

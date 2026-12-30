@@ -7763,3 +7763,137 @@ fn a_new_folder_in_the_other_list_says_it_is_read_and_hidden_ones_follow() {
     app.show_hidden = true;
     assert!(draw(&mut app).contains(".dot"));
 }
+
+/// A folder of `r` (files a.txt … as named), entered while a reader fed by hand reads it.
+fn slow_reading(app: &mut App, r: &Path, focus: Option<&str>) -> (PathBuf, std::sync::mpsc::Sender<folder::Part>) {
+    let dir = r.join("slow");
+    std::fs::create_dir_all(&dir).unwrap();
+    for n in ["b.txt", "d.txt", "f.txt", "h.txt"] {
+        std::fs::write(dir.join(n), "x").unwrap();
+    }
+    app.list_wait = Duration::ZERO;
+    app.go_to(&dir);
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.entries.clear();
+    app.view.clear();
+    app.last_view.clear();
+    app.listed = None;
+    app.loading = Some(Loading { dir: dir.clone(), focus: focus.map(str::to_string), rx, stop: Default::default(), began: Instant::now(), first: true, got: Vec::new(), placed: None });
+    (dir, tx)
+}
+
+fn part(dir: &Path, names: &[&str]) -> Vec<Entry> {
+    names.iter().map(|n| Entry::from_path(&dir.join(n)).unwrap()).collect()
+}
+
+fn at(app: &App) -> &str {
+    &app.focused().unwrap().name
+}
+
+#[test]
+fn a_slow_folder_shows_its_items_as_they_are_read() {
+    let (d, mut app) = fixture();
+    let (dir, tx) = slow_reading(&mut app, &root(&d), None);
+    tx.send(folder::Part::Some(part(&dir, &["f.txt", "d.txt"]))).unwrap();
+    app.finish_loading(&dir);
+    assert_eq!(names(&app), ["d.txt", "f.txt"]);
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 20)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let text: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+    assert!(text.contains("reading… 2"));
+    // not moved yet: a command would hit whatever is there just then
+    assert!(app.targets().is_empty());
+    app.trash_targets(false);
+    assert!(app.pending == 0 && matches!(app.mode, Mode::Normal));
+    assert!(app.message.as_ref().unwrap().0.contains("Still reading"));
+    // at the top until moved, then on its item
+    tx.send(folder::Part::Some(part(&dir, &["b.txt"]))).unwrap();
+    app.finish_loading(&dir);
+    assert_eq!(at(&app), "b.txt");
+    app.on_key(key(KeyCode::Down));
+    assert_eq!((at(&app), app.targets()), ("d.txt", vec![dir.join("d.txt")]));
+    std::fs::write(dir.join("a.txt"), "").unwrap();
+    tx.send(folder::Part::Some(part(&dir, &["a.txt"]))).unwrap();
+    app.finish_loading(&dir);
+    assert_eq!((at(&app), app.cursor), ("d.txt", 2));
+    // moved back to where it was put: still moved
+    app.on_key(key(KeyCode::Up));
+    tx.send(folder::Part::Done(Ok(part(&dir, &["f.txt", "d.txt", "b.txt", "a.txt", "h.txt"])))).unwrap();
+    app.finish_loading(&dir);
+    assert!(app.loading.is_none() && !app.partly_listed());
+    assert_eq!(names(&app), ["a.txt", "b.txt", "d.txt", "f.txt", "h.txt"]);
+    assert_eq!(at(&app), "b.txt");
+}
+
+#[test]
+fn the_wanted_item_gets_the_cursor_when_it_is_read() {
+    let (d, mut app) = fixture();
+    let (dir, tx) = slow_reading(&mut app, &root(&d), Some("f.txt"));
+    tx.send(folder::Part::Some(part(&dir, &["d.txt", "h.txt"]))).unwrap();
+    app.finish_loading(&dir);
+    assert_eq!(at(&app), "d.txt");
+    tx.send(folder::Part::Some(part(&dir, &["f.txt"]))).unwrap();
+    app.finish_loading(&dir);
+    assert_eq!((at(&app), app.targets()), ("f.txt", vec![dir.join("f.txt")]));
+    tx.send(folder::Part::Done(Ok(part(&dir, &["d.txt", "h.txt", "f.txt", "b.txt"])))).unwrap();
+    app.finish_loading(&dir);
+    assert_eq!(at(&app), "f.txt");
+}
+
+#[test]
+fn a_range_selected_while_reading_keeps_its_start() {
+    let (d, mut app) = fixture();
+    let (dir, tx) = slow_reading(&mut app, &root(&d), None);
+    tx.send(folder::Part::Some(part(&dir, &["d.txt", "f.txt", "h.txt"]))).unwrap();
+    app.finish_loading(&dir);
+    app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT));
+    tx.send(folder::Part::Some(part(&dir, &["b.txt"]))).unwrap();
+    app.finish_loading(&dir);
+    app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT));
+    let want: std::collections::BTreeSet<PathBuf> = ["d.txt", "f.txt", "h.txt"].iter().map(|n| dir.join(n)).collect();
+    assert_eq!(app.selection.iter().cloned().collect::<std::collections::BTreeSet<_>>(), want);
+}
+
+#[test]
+fn a_slow_reload_keeps_the_list_and_the_cursor_where_it_was_moved() {
+    let (d, mut app) = fixture();
+    let (dir, tx) = slow_reading(&mut app, &root(&d), None);
+    tx.send(folder::Part::Done(Ok(part(&dir, &["b.txt", "d.txt", "f.txt"])))).unwrap();
+    app.finish_loading(&dir);
+    app.reload_list();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let l = app.loading.as_mut().expect("nothing waited for");
+    assert!(!l.first);
+    l.rx = rx;
+    assert_eq!(names(&app).len(), 3, "the old list stays");
+    app.on_key(key(KeyCode::Down));
+    tx.send(folder::Part::Done(Ok(part(&dir, &["b.txt", "d.txt", "f.txt", "h.txt"])))).unwrap();
+    app.finish_loading(&dir);
+    assert_eq!((names(&app).len(), at(&app)), (4, "d.txt"));
+    // left before it is read: the reading is given up
+    app.reload_list();
+    let stop = app.loading.as_ref().unwrap().stop.clone();
+    app.go_to(&root(&d));
+    assert!(stop.load(std::sync::atomic::Ordering::Relaxed));
+}
+
+#[test]
+fn a_deleted_row_leaves_at_once_and_a_late_part_does_not_bring_it_back() {
+    let (d, mut app) = fixture();
+    let (dir, tx) = slow_reading(&mut app, &root(&d), None);
+    tx.send(folder::Part::Some(part(&dir, &["b.txt", "d.txt", "f.txt"]))).unwrap();
+    app.finish_loading(&dir);
+    app.on_key(key(KeyCode::Down));
+    let late = part(&dir, &["d.txt", "h.txt"]);
+    app.send(ops::Request::Trash { paths: app.targets() });
+    let t = Instant::now();
+    while app.pending > 0 && t.elapsed() < Duration::from_secs(5) {
+        if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+            app.on_msg(m);
+        }
+    }
+    let _ = tx.send(folder::Part::Some(late));
+    assert!(!names(&app).contains(&"d.txt".to_string()) && at(&app) == "f.txt", "{:?}", names(&app));
+    assert!(run_until(&mut app, 5000, |a| a.loading.is_none()));
+    assert_eq!((names(&app), at(&app)), (vec!["b.txt".to_string(), "f.txt".into(), "h.txt".into()], "f.txt"));
+}

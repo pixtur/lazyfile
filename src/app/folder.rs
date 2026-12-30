@@ -91,43 +91,120 @@ impl App {
         self.reload_due = None;
         self.read_began = Some(Instant::now());
         // read in a worker; a quick answer is used at once, a slow one arrives later
-        let (rtx, rrx) = std::sync::mpsc::channel();
-        let (tx, folder) = (self.tx.clone(), dir.to_path_buf());
-        std::thread::spawn(move || {
-            let r = listing::read_dir(&folder);
-            if rtx.send(r).is_ok() {
-                let _ = tx.send(Msg::Listed(folder));
-            }
-        });
-        match rrx.recv_timeout(self.list_wait) {
-            Ok(r) => {
-                self.loading = None;
-                self.listed_now(dir, r, focus.as_deref());
-            }
-            Err(_) => {
-                if changed {
-                    // not the old folder's items under the new folder's name
-                    self.entries.clear();
-                    self.view.clear();
-                    self.matches.clear();
-                    self.listed = None;
-                    self.error = None;
-                }
-                self.loading = Some(Loading { dir: dir.to_path_buf(), focus, rx: rrx });
-            }
+        let first = self.listed.as_deref() != Some(dir);
+        let placed = if changed { None } else { self.focused().map(|e| e.name.clone()) };
+        self.loading = Some(Loading::start(dir, focus, first, placed, self.tx.clone(), self.pause.clone()));
+        self.take_parts(self.list_wait);
+        if self.loading.is_some() && changed {
+            // not the old folder's items under the new folder's name
+            self.entries.clear();
+            self.view.clear();
+            self.matches.clear();
+            self.last_view.clear();
+            self.listed = None;
+            self.error = None;
+            self.last_read = None;
         }
         if let Some((link, _)) = &followed {
             self.info(format!("{} is a link Windows doesn't list: this is where it leads", link.file_name().unwrap_or_default().to_string_lossy()));
         }
     }
 
-    /// A slow listing arrived: show it if that folder is still the one wanted.
+    /// More of a slow listing arrived: show it if that folder is still the one wanted.
     pub(super) fn finish_loading(&mut self, dir: &Path) {
-        let Some(l) = self.loading.take_if(|l| l.dir == dir) else { return };
-        match l.rx.try_recv() {
-            Ok(r) if self.cwd == dir => self.listed_now(dir, r, l.focus.as_deref()),
-            Ok(_) => {}
-            Err(_) => self.loading = Some(l),
+        if self.cwd == dir && self.loading.as_ref().is_some_and(|l| l.dir == dir) {
+            self.take_parts(Duration::ZERO);
+        }
+    }
+
+    /// Take what the reading of the folder has so far (waits up to `wait` for its end).
+    fn take_parts(&mut self, wait: Duration) {
+        let end = Instant::now() + wait;
+        let Some(l) = self.loading.as_mut() else { return };
+        let had = l.got.len();
+        let r = loop {
+            match l.rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
+                Ok(Part::Some(items)) => l.got.extend(items),
+                Ok(Part::Done(r)) => break r,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                    if l.got.len() > had && wait.is_zero() {
+                        self.show_part();
+                    }
+                    return;
+                }
+                // (the worker crashed: said, not waited for)
+                Err(_) => break Err(std::io::Error::other("reading it failed")),
+            }
+        };
+        let moved = self.moved_since();
+        let Some(mut l) = self.loading.take() else { return };
+        self.last_read = Some((Instant::now(), l.began.elapsed()));
+        let focus = if moved.is_some() { moved } else { l.focus.take() };
+        let anchor = self.anchor_name();
+        let dir = l.dir.clone();
+        self.listed_now(&dir, r, focus.as_deref());
+        self.anchor_at(anchor);
+    }
+
+    /// The item the cursor was moved to by hand while the folder is read, if it was.
+    fn moved_since(&self) -> Option<String> {
+        let l = self.loading.as_ref()?;
+        let here = self.focused().map(|e| e.name.clone())?;
+        (l.placed.is_some() && l.placed.as_ref() != Some(&here)).then_some(here)
+    }
+
+    /// The items here are only those read so far.
+    pub fn partly_listed(&self) -> bool {
+        self.loading.as_ref().is_some_and(|l| l.first) && !self.entries.is_empty()
+    }
+
+    /// The cursor is only where it happens to be: items still sort in around it. What's
+    /// under it isn't what a command is meant for.
+    pub(super) fn cursor_unsettled(&self) -> bool {
+        let wanted = self.loading.as_ref().and_then(|l| l.focus.as_ref());
+        self.partly_listed() && self.moved_since().is_none() && self.focused().map(|e| &e.name) != wanted
+    }
+
+    /// The item a range selected with Shift began at (kept as a row number: another item
+    /// may be there once more are listed).
+    fn anchor_name(&self) -> Option<(String, bool)> {
+        self.anchor.and_then(|(r, on)| Some((self.row(r)?.name.clone(), on)))
+    }
+
+    fn anchor_at(&mut self, a: Option<(String, bool)>) {
+        self.anchor = a.and_then(|(n, on)| Some((self.view.iter().position(|&i| self.entries[i].name == n)?, on)));
+    }
+
+    /// Show what was read so far of a folder not listed before. The cursor stays on its
+    /// item once moved; until then it's on the one wanted, or at the top.
+    fn show_part(&mut self) {
+        let here = self.moved_since();
+        let Some(l) = self.loading.as_ref().filter(|l| l.first) else { return };
+        // (read again from the start: the old rows stay until there are as many)
+        if l.got.len() < self.entries.len() {
+            return;
+        }
+        let (moved, anchor) = (here.is_some(), self.anchor_name());
+        let focus = here.or_else(|| l.focus.clone().filter(|f| l.got.iter().any(|e| e.name == *f)));
+        self.entries = l.got.clone();
+        self.view.clear();
+        self.last_view.clear();
+        if focus.is_none() {
+            self.cursor = 0;
+        }
+        self.rebuild(focus.as_deref());
+        self.anchor_at(anchor);
+        // (moved once: stays so, no item has an empty name)
+        let placed = if moved { Some(String::new()) } else { self.focused().map(|e| e.name.clone()) };
+        if let Some(l) = self.loading.as_mut() {
+            l.placed = placed;
+        }
+        self.start_turn();
+    }
+
+    fn start_turn(&mut self) {
+        if let Some((deeper, from, old)) = self.turn_from.take() {
+            self.turn = Some(Turn { start: Instant::now(), deeper, from, old });
         }
     }
 
@@ -216,9 +293,7 @@ impl App {
         {
             self.start_edit();
         }
-        if let Some((deeper, from, old)) = self.turn_from.take() {
-            self.turn = Some(Turn { start: Instant::now(), deeper, from, old });
-        }
+        self.start_turn();
     }
 
     /// How long a transition takes.
@@ -319,7 +394,8 @@ impl App {
         self.view = (0..self.entries.len()).filter(|&i| self.show_hidden || !self.entries[i].hidden).collect();
         let dirs: Vec<(PathBuf, Option<i64>)> =
             self.view.iter().map(|&i| &self.entries[i]).filter(|e| e.is_dir && !e.is_symlink).map(|e| (e.path.clone(), Some(crate::sizes::millis(e.modified)))).collect();
-        if self.archive.is_none() {
+        // (not while it's being read: that would hold up the reading)
+        if self.archive.is_none() && self.loading.is_none() {
             self.sizes.want_listed(dirs);
         }
         self.refilter();
@@ -523,3 +599,42 @@ fn denied_link_target(dir: &Path) -> Option<PathBuf> {
     }
     crate::ops::real_path(dir).ok().filter(|t| t != dir && t.is_dir())
 }
+
+/// What the reading of a folder sends.
+pub(super) enum Part {
+    /// More items (only for a folder not listed before).
+    Some(Vec<Entry>),
+    /// The end: all of them.
+    Done(std::io::Result<Vec<Entry>>),
+}
+
+impl Loading {
+    fn start(dir: &Path, focus: Option<String>, first: bool, placed: Option<String>, tx: Sender<Msg>, pause: Arc<crate::pause::Pause>) -> Loading {
+        let (ptx, rx) = std::sync::mpsc::channel();
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (folder, stopped) = (dir.to_path_buf(), stop.clone());
+        std::thread::spawn(move || {
+            let hold = pause.hold_folders(std::iter::once(folder.as_path()));
+            // (each part is sorted in: less and less often, so that a huge folder doesn't
+            // keep the UI busy)
+            let (mut sent, mut last, mut gap) = (0, Instant::now(), PART);
+            let r = listing::read_dir_while(&folder, |so_far| {
+                if first && last.elapsed() >= gap && so_far.len() > sent {
+                    if ptx.send(Part::Some(so_far[sent..].to_vec())).is_ok() {
+                        let _ = tx.send(Msg::Listed(folder.clone()));
+                    }
+                    (sent, last, gap) = (so_far.len(), Instant::now(), (gap * 3 / 2).min(PART * 10));
+                }
+                !stopped.load(std::sync::atomic::Ordering::Relaxed)
+            });
+            drop(hold);
+            if ptx.send(Part::Done(r)).is_ok() {
+                let _ = tx.send(Msg::Listed(folder));
+            }
+        });
+        Loading { dir: dir.to_path_buf(), focus, rx, stop, began: Instant::now(), first, got: Vec::new(), placed }
+    }
+}
+
+/// The items of a slow folder show this long after its reading began, then more and more.
+const PART: Duration = Duration::from_millis(100);

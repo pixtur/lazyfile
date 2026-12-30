@@ -80,7 +80,22 @@ pub enum Msg {
 pub struct Loading {
     pub dir: PathBuf,
     focus: Option<String>,
-    rx: std::sync::mpsc::Receiver<std::io::Result<Vec<Entry>>>,
+    rx: std::sync::mpsc::Receiver<folder::Part>,
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    began: Instant,
+    /// Not listed before: its items show as they are read (else the old list stays).
+    first: bool,
+    /// Those read so far.
+    got: Vec<Entry>,
+    /// The name the cursor was put on: on another one, it was moved by hand since.
+    placed: Option<String>,
+}
+
+/// Left before it was read: given up.
+impl Drop for Loading {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
 }
 
 /// Showing a folder waits this long for its listing; then the list says "reading…" and
@@ -1010,6 +1025,8 @@ pub struct App {
     reload_due: Option<Instant>,
     /// When the last reading of the shown folder began: what changed before is in it.
     read_began: Option<Instant>,
+    /// When the last one ended, and how long it took.
+    last_read: Option<(Instant, Duration)>,
     /// The shown folder's repository: its git status (None outside one, or without git).
     pub git: Option<Arc<crate::git::Status>>,
     /// A `git status` running; asked again meanwhile: run once more after it.
@@ -1263,6 +1280,7 @@ impl App {
             search_hidden_open: false,
             reload_due: None,
             read_began: None,
+            last_read: None,
             git: None,
             git_busy: false,
             git_again: false,
@@ -1531,7 +1549,11 @@ impl App {
                 self.selection.remove(&p);
             }
         } else {
+            let n = rows.len();
             self.selection.extend(rows);
+            if self.partly_listed() {
+                self.info(format!("Still reading this folder: the {n} items listed so far are selected"));
+            }
         }
     }
 
@@ -1560,7 +1582,11 @@ impl App {
     }
 
     /// Selected paths, or the focused one when nothing is selected.
+    /// (None while the cursor is only where it happens to be, see `cursor_unsettled`.)
     pub fn targets(&self) -> Vec<PathBuf> {
+        if self.selection.is_empty() && self.cursor_unsettled() {
+            return Vec::new();
+        }
         if self.selection.is_empty() { self.focused().map(|e| vec![e.path.clone()]).unwrap_or_default() } else { self.selection.iter().cloned().collect() }
     }
 

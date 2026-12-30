@@ -14,13 +14,13 @@
 
 ## Stage 1: background reading (first)
 - [x] First commit, on its own: the second panel is read in a worker and keeps its old list meanwhile. It is read again only if the operation touched its folder, and once instead of twice.
-- [ ] One reader for both panels. It sends names in batches, then sizes and dates.
-- [ ] Leaving a folder cancels its read; late batches are dropped.
-- [ ] Rows appear as they arrive, and the cursor stays on its item. The frame says `reading… 812`.
-- [ ] A reload keeps the old list until the new one is complete, so nothing flickers or flashes as new.
-- [ ] Restoring the cursor, edit-after-create and the slide transition wait for their item or the end.
-- [ ] Size scan and empty-folder checks pause while a folder on that drive is read.
-- [ ] Existence checks move into the reader.
+- [x] The list's reader sends items in batches, complete with size and date (names first would show rows without them; it can come with stage 3). The other list shows when it's read whole.
+- [x] Leaving a folder cancels its read; late batches are dropped.
+- [x] Rows appear as they arrive, and the cursor stays on its item. The frame says `reading… 812`.
+- [x] A reload keeps the old list until the new one is complete, so nothing flickers or flashes as new.
+- [x] Restoring the cursor, edit-after-create and the slide transition wait for their item or the end.
+- [x] Size scan and empty-folder checks pause while a folder on that drive is read.
+- [ ] Existence checks move into the reader (done for the other list; the main one still asks `is_dir`).
 
 ## Stage 2: delete and trash without waiting
 - [ ] After the yes, the rows leave both panels and the selection at once. The cursor moves to the next row.
@@ -42,6 +42,8 @@
 - A dimmed row is checked on disk before any operation is journaled.
 - Hiding a row is only display: the journal is still written before each delete, and links are removed, never followed.
 - "Select all" covers the rows listed so far, and the question says the list is incomplete.
+
+- Until the cursor is moved, a folder still being read has no focused item for commands: rows sort in around it, and one could hit another file.
 
 ## Checks
 - Tests use a fake slow reader: cancel, reload, cursor, undo, both panels, missing folder, read error halfway, a delete that fails or is stopped halfway.
