@@ -257,6 +257,38 @@ pub enum Mode {
     Compare(Box<CompareView>),
 }
 
+/// The strip above the differences of two files, as drawn: which line is where in the file.
+#[derive(Clone, Default)]
+pub struct DiffStrip {
+    pub area: Rect,
+    /// Each line of the differences: where it is (of `total`), and whether it is a change.
+    pub at: Vec<(u64, bool)>,
+    pub total: u64,
+}
+
+impl DiffStrip {
+    /// Where to scroll for the column `x`: to the change there, a few lines before it; with
+    /// none there, to that part of the file.
+    pub fn line_at(&self, x: u16) -> usize {
+        let w = u64::from(self.area.width.max(1));
+        let col = u64::from(x.saturating_sub(self.area.x)).min(w - 1);
+        let (a, b) = (col * self.total / w, (col + 1) * self.total / w);
+        let mid = (a + b) / 2;
+        // (the dots are rounded to parts of the file)
+        let near = self.total / crate::compare::SPOTS as u64 + 1;
+        let change = (0..self.at.len()).filter(|&i| self.at[i].1 && (a.saturating_sub(near)..=b + near).contains(&self.at[i].0)).min_by_key(|&i| self.at[i].0.abs_diff(mid));
+        match change {
+            Some(mut i) => {
+                while i > 0 && self.at[i - 1].1 {
+                    i -= 1;
+                }
+                i.saturating_sub(3)
+            }
+            None => self.at.iter().rposition(|p| p.0 <= mid).unwrap_or(0),
+        }
+    }
+}
+
 /// The compare view (`:compare`): two folders, their differences as one list.
 pub struct CompareView {
     /// `left` and `right` are two files: only their differences, no list.
@@ -864,6 +896,8 @@ pub struct Hits {
     pub rename_preview: Rect,
     /// Clickable rows of the rename dialog: fields 0-2, keep extension 3, regex 4.
     pub rename_fields: Vec<(Rect, usize)>,
+    /// The strip of where the changes are (`:compare`): a click scrolls there.
+    pub diff_strip: Option<DiffStrip>,
     /// The scrollbars drawn this frame: their column, what they scroll, how many rows
     /// there are and how many show.
     pub scrollbars: Vec<ScrollBar>,
@@ -1096,6 +1130,8 @@ pub struct App {
     last_click: Option<(Instant, usize)>,
     /// A scrollbar being dragged.
     pub(crate) dragging: Option<ScrollBar>,
+    /// Dragging along the strip of changes.
+    dragging_strip: bool,
     /// Where the mouse is, once it moved; None again after a key: what it is over lights up.
     pub(crate) mouse: Option<(u16, u16)>,
     /// Shift+digit characters on this keyboard layout.
@@ -1552,6 +1588,7 @@ impl App {
             rx,
             last_click: None,
             dragging: None,
+            dragging_strip: false,
             mouse: None,
         };
         app.restore_session();

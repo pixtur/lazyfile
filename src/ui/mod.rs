@@ -277,6 +277,7 @@ fn draw_all(f: &mut Frame, app: &mut App) {
     app.hits.width = area.width;
     app.hits.panel = Rect::default();
     app.hits.scrollbars.clear();
+    app.hits.diff_strip = None;
     app.hits.areas.clear();
     // the compare view takes everything but the footer (and the command line)
     if matches!(app.mode, Mode::Compare(_)) {

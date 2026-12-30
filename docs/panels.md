@@ -71,12 +71,14 @@ rate so far, and choosing and syncing wait until it's done.
   412"). The bottom rule counts them (`↘ 3 moved`).
 - The side shows what differs inside the focused pair: text line by line with the
   changed words marked, other files as a hex dump of the differing bytes. `→` widens
-  it to read.
+  it to read. The line on top says how much is new and old, and which side is newer.
+- **The strip** above the differences is the whole file, a dot where something changed; the
+  part in view is lit. It stays while you scroll; click or drag on it to go there.
 
 | Key | |
 |---|---|
 | `↑` `↓`, wheel | move through the pairs |
-| `→` | read the differences (`↑↓` the next pair, `Shift+↑↓` scroll, `←` back) |
+| `→` | read the differences (`↑↓` the next pair, `Shift+↑↓` scroll, `Space` `<` `>` choose as in the list, `←` back) |
 | `f` | list: changed and new, all, only changed, moved (kept; an empty list says what the others hold: `No changed files. f switches the view: 2 new · 15 moved`) |
 | `b` | by content, or by size and date |
 | `]` `[` | only the rows going to the right, or to the left (again: both); said in the bottom rule (`only ▶`) |

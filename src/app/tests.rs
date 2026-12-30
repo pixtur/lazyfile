@@ -563,7 +563,7 @@ fn compare_shows_how_the_two_panels_differ() {
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(150, 20)).unwrap();
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
     let screen: String = term.backend().buffer().content.iter().map(|c| c.symbol()).collect();
-    assert!(screen.contains("left words") && screen.contains("right words") && screen.contains("1 line only left"), "{screen}");
+    assert!(screen.contains("left words") && screen.contains("right words") && (screen.contains("1 only left") || screen.contains("1 new") || screen.contains("1 old")), "{screen}");
     app.on_key(key(KeyCode::Left));
     assert!(matches!(&app.mode, Mode::Compare(c) if !c.reading));
     // Ctrl+X swaps the sides, here and behind
@@ -9364,6 +9364,8 @@ fn compare_two_selected_files_shows_their_differences() {
     let text = |last: &str| (0..60).map(|i| format!("line {i}\n")).collect::<String>() + last;
     std::fs::write(r.join("script-v02.md"), text("the old end\n")).unwrap();
     std::fs::write(r.join("script-v03.md"), text("the new end\n")).unwrap();
+    let past = std::time::SystemTime::now() - Duration::from_secs(5400);
+    std::fs::File::options().write(true).open(r.join("script-v02.md")).unwrap().set_modified(past).unwrap();
     app.reload();
     settle(&mut app);
     let done = |app: &mut App| {
@@ -9384,7 +9386,7 @@ fn compare_two_selected_files_shows_their_differences() {
     assert!(crate::keymap::ACTIONS.iter().find(|a| a.name == "compare").unwrap().fits(&app.context()), "suggested");
     app.start_compare();
     let s = done(&mut app);
-    for want in ["script-v02.md", "script-v03.md", "1 line only left", "the old end", "the new end", "esc back"] {
+    for want in ["script-v02.md", "script-v03.md", "1 old", "1 new", "the old end", "the new end", "esc back"] {
         assert!(s.contains(want), "{want}: {s}");
     }
     assert!(matches!(&app.mode, Mode::Compare(c) if c.left.ends_with("script-v02.md")), "in list order");
@@ -9440,4 +9442,83 @@ fn compare_two_selected_files_shows_their_differences() {
     app.selection.insert(r.join("src2"));
     app.start_compare();
     assert!(matches!(&app.mode, Mode::Compare(c) if !c.files && c.left.ends_with("src") && c.right.ends_with("src2")));
+}
+
+#[test]
+fn the_strip_of_changes_stays_shows_where_you_are_and_takes_clicks() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let (a, b) = (r.join("a"), r.join("b"));
+    // 1000 lines, every 100th changed; the left one newer (not by whole hours: those count
+    // as the same date)
+    let text = |mark: &str| (0..1000).map(|i| if i % 100 == 50 { format!("line {i} {mark}\n") } else { format!("line {i}\n") }).collect::<String>();
+    for (dir, mark, ago) in [(&a, "new", 0), (&b, "old", 7500)] {
+        std::fs::create_dir(dir).unwrap();
+        for name in ["long.txt", "other.txt"] {
+            std::fs::write(dir.join(name), text(mark)).unwrap();
+            let t = std::time::SystemTime::now() - Duration::from_secs(ago);
+            std::fs::File::options().write(true).open(dir.join(name)).unwrap().set_modified(t).unwrap();
+        }
+    }
+    app.go_to(&a);
+    settle(&mut app);
+    app.open_panel(&b);
+    app.active_left = true;
+    app.start_compare();
+    let t = Instant::now();
+    while !matches!(&app.mode, Mode::Compare(c) if c.outcome.is_some() && c.diffs.len() == 2) {
+        assert!(t.elapsed() < Duration::from_secs(5));
+        if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+            app.on_msg(m);
+        }
+    }
+    app.on_key(key(KeyCode::Right));
+    app.wrap = false;
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(170, 24)).unwrap();
+    let mut draw = |app: &mut App| -> (Vec<String>, (u16, u16)) {
+        // (the spot under the mouse is lit on its own)
+        app.mouse = None;
+        term.draw(|f| crate::ui::draw(f, app)).unwrap();
+        let buf = term.backend().buffer();
+        let at = app.hits.diff_strip.as_ref().expect("the strip").area;
+        let lit: Vec<u16> = (at.x..at.right()).filter(|&x| buf[(x, at.y + 1)].bg == crate::theme::SURFACE0).collect();
+        (buf.content().chunks(170).map(|l| l.iter().map(|c| c.symbol()).collect()).collect(), (lit[0] - at.x, lit[lit.len() - 1] - at.x))
+    };
+    let (screen, (from, _)) = draw(&mut app);
+    let head = screen.iter().find(|l| l.contains("10 new · 10 old")).unwrap_or_else(|| panic!("{screen:#?}")).clone();
+    let at = |t: &str| head.rfind(t).unwrap_or_else(|| panic!("{t}: {head}"));
+    assert!(at("long.txt") < at("10 new · 10 old lines") && at("10 old") < at("left is newer by 2h"), "one line: {head}");
+    assert_eq!(from, 0, "at the top");
+    // a click in the middle: the change near there, and the strip says so
+    let strip = app.hits.diff_strip.as_ref().unwrap().area;
+    let x = strip.x + (strip.width as u32 * 555 / 1000) as u16;
+    let click = |kind, x| MouseEvent { kind, column: x, row: strip.y, modifiers: KeyModifiers::NONE };
+    app.on_mouse(click(MouseEventKind::Down(MouseButton::Left), x));
+    let (screen, (from, to)) = draw(&mut app);
+    assert!(screen.iter().any(|l| l.contains("line 550 new")), "{screen:#?}");
+    assert!(screen.iter().any(|l| l.contains("10 new · 10 old lines")), "stays");
+    assert!(from <= x - strip.x && x - strip.x <= to, "{from}..{to}: {}", x - strip.x);
+    // dragged to the end; let go: over
+    app.on_mouse(click(MouseEventKind::Drag(MouseButton::Left), strip.right() + 3));
+    let (screen, (_, to)) = draw(&mut app);
+    assert!(screen.iter().any(|l| l.contains("line 950 old")) && to == strip.width - 1, "{to}: {screen:#?}");
+    app.on_mouse(click(MouseEventKind::Up(MouseButton::Left), strip.x));
+    app.on_mouse(click(MouseEventKind::Drag(MouseButton::Left), strip.x));
+    assert!(draw(&mut app).1.1 == strip.width - 1);
+    // Space chooses the pair and goes on to the next, still reading; again: not chosen
+    let state = |app: &App| match &app.mode {
+        Mode::Compare(c) => (c.reading, c.cursor, c.chosen.len()),
+        _ => panic!("comparing"),
+    };
+    app.on_key(ch(' '));
+    assert_eq!(state(&app), (true, 1, 1));
+    app.on_key(key(KeyCode::Up));
+    app.on_key(ch(' '));
+    assert_eq!(state(&app), (true, 1, 0));
+    // narrow: no crash, whatever the size
+    for (w, h) in [(60, 8), (30, 5), (12, 3), (170, 4)] {
+        let mut t = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, h)).unwrap();
+        t.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        app.wrap = !app.wrap;
+    }
 }

@@ -44,6 +44,9 @@ made room for two panels and a jump list.
 - Quick edit remembers the cursor in each file until you quit.
 - **`:compare` with two files selected** shows what differs in them, over the whole width; with two
   folders selected it compares those, without a second panel.
+- `:compare`, reading the differences: the name, the number of new and old lines and which side is
+  newer share one line. It stays while scrolling, as does the strip of changes, which shows the
+  part in view; click or drag on it to go there. `Space`, `<` and `>` choose the pair there, too.
 - Text selected in a prompt (typing replaces it) shows no bar cursor beside it.
 - **What can be clicked lights up under the mouse**: a slightly lighter ground, reddish for
   what removes or stops something (trash, eject, stopping a copy). Hovering does nothing

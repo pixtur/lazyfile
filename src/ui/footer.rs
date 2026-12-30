@@ -716,7 +716,7 @@ pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
     } else if let Mode::Compare(_) = app.mode {
         match &app.mode {
             Mode::Compare(c) if c.files => &[("↑↓ pgup pgdn", "scroll"), ("w", "wrap"), ("ctrl-x", "swap"), ("F5", "again"), ("esc", "back")],
-            Mode::Compare(c) if c.reading => &[("↑↓", "other pair"), ("⇧↑↓ pgup pgdn", "scroll"), ("w", "wrap"), ("← esc", "back to the list")],
+            Mode::Compare(c) if c.reading => &[("↑↓", "other pair"), ("space", "choose"), ("< >", "direction"), ("⇧↑↓ pgup pgdn", "scroll"), ("w", "wrap"), ("← esc", "back to the list")],
             Mode::Compare(c) if c.other_half().is_some() => &[("↑↓", "move"), ("tab", "other half"), ("→", "differences"), ("space a", "choose"), ("< >", "direction"), ("c", "sync"), ("f", "filter"), ("[ ]", "one way"), ("b", "content / quick"), ("F5", "again"), ("ctrl-x", "swap"), ("esc", "back")],
             _ => &[("↑↓", "move"), ("→", "differences"), ("space a", "choose"), ("< >", "direction"), ("c", "sync"), ("f", "filter"), ("[ ]", "one way"), ("b", "content / quick"), ("F5", "again"), ("w", "wrap"), ("ctrl-x", "swap"), ("esc", "back")],
         }

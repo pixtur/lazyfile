@@ -29,6 +29,13 @@ impl App {
         }
     }
 
+    /// A click on the strip of changes: the differences scroll there.
+    fn go_to_strip(&mut self, x: u16) {
+        if let (Mode::Compare(c), Some(s)) = (&mut self.mode, &self.hits.diff_strip) {
+            c.diff_scroll = s.line_at(x);
+        }
+    }
+
     /// What a click at (x, y) would act on, to light it up: where it is, and whether it
     /// removes or stops something. None where a click does nothing.
     pub(crate) fn clickable(&self, x: u16, y: u16) -> Option<(Rect, bool)> {
@@ -47,7 +54,8 @@ impl App {
         let row = |list: Rect, offset: usize, rows: usize| (at(&list) && offset + ((y - list.y) as usize) < rows).then_some(Rect { y, height: 1, ..list });
         let calm = |r: Option<Rect>| r.map(|r| (r, false));
         match &self.mode {
-            Mode::Compare(c) => calm(row(h.list, c.offset, c.view.len())),
+            // (the strip: the spot a click goes to)
+            Mode::Compare(c) => calm(h.diff_strip.as_ref().filter(|s| at(&s.area)).map(|s| Rect { x, width: 1, ..s.area }).or_else(|| row(h.list, c.offset, c.view.len()))),
             Mode::History(_) => match h.jump_eject.iter().find(|(r, _)| at(r)) {
                 Some((r, _)) => Some((*r, true)),
                 None => calm(h.jump_rows.iter().map(|(r, _)| *r).find(|r| at(r))),
@@ -103,7 +111,14 @@ impl App {
                     self.dragging = Some(b);
                     return self.drag_bar(b, y);
                 }
+                self.dragging_strip = self.hits.diff_strip.as_ref().is_some_and(|s| s.area.contains((x, y).into()));
+                if self.dragging_strip {
+                    return self.go_to_strip(x);
+                }
             }
+            // the strip of changes: the same
+            MouseEventKind::Drag(MouseButton::Left) if self.dragging_strip => return self.go_to_strip(x),
+            MouseEventKind::Up(_) if std::mem::take(&mut self.dragging_strip) => return,
             MouseEventKind::Drag(MouseButton::Left) if let Some(b) = self.dragging => return self.drag_bar(b, y),
             MouseEventKind::Up(_) if self.dragging.take().is_some() => return,
             _ => {}

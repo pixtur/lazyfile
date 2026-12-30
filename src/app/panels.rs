@@ -411,8 +411,8 @@ impl App {
             }
         };
         // reading the differences: ⇧↑↓ scroll them, ↑↓ go to the next pair (as when
-        // reading a file)
-        if c.reading {
+        // reading a file). Space, < and > choose the row, as in the list
+        if c.reading && !matches!(k.code, KeyCode::Char(' ' | '<' | '>')) {
             match k.code {
                 KeyCode::Up | KeyCode::Char('k') if !shift => step(c, -1),
                 KeyCode::Down | KeyCode::Char('j') if !shift => step(c, 1),
