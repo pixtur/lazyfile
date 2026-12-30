@@ -50,8 +50,7 @@ impl App {
         // "Access is denied" (before anything else, so history and back never hold it)
         let followed = denied_link_target(dir).map(|t| (dir.to_path_buf(), t));
         let dir = followed.as_ref().map_or(dir, |(_, t)| t.as_path());
-        if let Some(e) = self.focused() {
-            let name = e.name.clone();
+        if let Some(name) = self.focus_id() {
             // (a cursor per folder visited: a long session's worth, then started over)
             if self.remembered.len() > 20_000 {
                 self.remembered.clear();
@@ -456,6 +455,8 @@ impl App {
         let id = |e: &Entry| if paths { e.path.to_string_lossy().into_owned() } else { e.name.clone() };
         let last = self.last_view.get(self.cursor).cloned();
         let focus = match focus {
+            // (its id already, not only a name)
+            Some(n) if paths && Path::new(n).is_absolute() => Some(n.to_string()),
             Some(n) if paths => last.filter(|l| Path::new(l).file_name().is_some_and(|f| f.to_string_lossy() == n)).or_else(|| self.entries.iter().find(|e| e.name == n).map(id)),
             Some(n) => Some(n.to_string()),
             None => last.or_else(|| self.focused().map(id)),

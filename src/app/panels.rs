@@ -541,7 +541,7 @@ impl App {
             self.say_climbed(&gone, &up);
         }
         let Some(mut p) = self.panel.take() else { return };
-        let focus = self.focused().map(|e| e.name.clone());
+        let focus = self.focus_id();
         // (its scroll position too: it shows the same rows once it is the other list)
         // (and its list, with the watcher that kept it up to date: not read again)
         let known = self.loading.is_none() && self.error.is_none() && self.listed.as_ref() == Some(&self.cwd);

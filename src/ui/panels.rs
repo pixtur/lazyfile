@@ -1,8 +1,40 @@
 //! The other list (two panels), the jump list, the sidebar (while searching).
 use super::*;
+use crate::app::groups::PanelRow;
+
+/// A folder line of a collection in the other list, quieter than in the active one.
+fn other_group_row(app: &App, p: &crate::app::Panel, g: &crate::app::groups::Group, w: usize, focus: bool) -> Line<'static> {
+    let bg = if focus { other_cursor_bg() } else { BASE };
+    let n = g.rows.len();
+    let picked = g.rows.iter().filter(|&&i| app.selection.contains(&p.entries[i].path)).count();
+    let note = if picked > 0 { format!("  {picked} of {n} selected") } else { format!("  {n} file{}", if n == 1 { "" } else { "s" }) };
+    let room = w.saturating_sub(4);
+    // (narrow: the folder's name matters more)
+    let note = if room < note.width() + 16 { String::new() } else { note };
+    let (above, last) = g.name.rsplit_once('/').map_or((String::new(), g.name.as_str()), |(a, l)| (format!("{a}/"), l));
+    let last = format!("{last}/");
+    let color = if g.gone { RED } else { TEXT };
+    let room = room.saturating_sub(note.width());
+    let folder = if above.is_empty() { Vec::new() } else { crate::ui::folder_spans(&above, &last, room, fg(blend(color, BASE, 0.6)), bg) };
+    let left = room.saturating_sub(folder.iter().map(|s| s.width()).sum());
+    let mut v = vec![Span::raw(" "), Span::styled(if app.is_collapsed(g) { "▸ " } else { "▾ " }, fg(OVERLAY0))];
+    v.extend(folder);
+    v.push(Span::styled(trunc_middle(&last, left), fg(color).bold()));
+    v.push(Span::styled(note, if picked > 0 { fg(YELLOW) } else { fg(blend(TEXT, bg, 0.4)).italic() }));
+    let used: usize = v.iter().map(|s| s.width()).sum();
+    v.push(Span::raw(" ".repeat(w.saturating_sub(used))));
+    fade_spans(&mut v, bg, 0.85);
+    if picked == n {
+        v[0] = Span::styled("•", fg(YELLOW));
+    }
+    Line::from(v).style(Style::default().bg(bg))
+}
 
 /// The other list of two panels (narrow): the folder M and C send to, names only.
 pub(super) fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
+    if across(app).is_none() {
+        app.across_shot = None;
+    }
     let Some(p) = &app.panel else { return };
     let ic = icons();
     // framed like the active list, in quiet colors; its bookmark as a tab in the title. Tab:
@@ -37,14 +69,17 @@ pub(super) fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
         return;
     }
     // its own filter (kept from when it was the active list)
-    let shown: Vec<&crate::listing::Entry> = p.entries.iter().filter(|e| (app.show_hidden || !e.hidden) && !app.leaving.contains(&e.path)).filter(|e| crate::filter::matches(&e.name, &p.filter).is_some()).collect();
+    let shown = app.other_rows(p);
     if shown.is_empty() {
         f.render_widget(Paragraph::new(Line::styled(if p.reading() { " reading…" } else if !p.entries.is_empty() && p.filter.is_empty() { going_or_hidden(app, &p.entries) } else if p.filter.is_empty() { " empty" } else { " no match" }, fg(OVERLAY0))), rows);
         return;
     }
     let h = rows.height as usize;
     // its cursor stays in view
-    let focus_at = p.focus.as_ref().and_then(|n| shown.iter().position(|e| e.name == *n));
+    let focus_at = p.focus.as_ref().and_then(|n| shown.iter().position(|r| match r {
+        PanelRow::Folder(g) => g.id() == *n,
+        PanelRow::Item(e, _) => e.name == *n || e.path.as_os_str() == n.as_str(),
+    }));
     let mut offset = p.offset.min(shown.len().saturating_sub(h));
     if let Some(at) = focus_at {
         if at < offset {
@@ -56,9 +91,6 @@ pub(super) fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
     let fade_out = across(app);
     // Tab: this list was the active one; while it narrows it is drawn as it last was, and
     // changes into the other list's look on the way
-    if fade_out.is_none() {
-        app.across_shot = None;
-    }
     if let (Some(k), Some((shot, fixed))) = (fade_out, app.across_shot.as_ref()) {
         let focus_row = focus_at.and_then(|a| a.checked_sub(offset));
         let lines: Vec<Line> = shot.iter().take(h).enumerate().map(|(i, l)| leaving_row(l, fixed.get(i).copied().unwrap_or(0), w, k, Some(i) == focus_row)).collect();
@@ -72,7 +104,11 @@ pub(super) fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
         .enumerate()
         .skip(offset)
         .take(h)
-        .map(|(i, e)| {
+        .map(|(i, row)| {
+            let (e, below) = match row {
+                PanelRow::Item(e, below) => (*e, *below),
+                PanelRow::Folder(g) => return other_group_row(app, p, g, w, Some(i) == focus_at),
+            };
             // one column in from the frame; as in the list: the icon, names gray with a
             // hint of their kind, folders bold, the extension shaded, hidden ones dimmed
             let w = w.saturating_sub(1);
@@ -95,11 +131,15 @@ pub(super) fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
                 bg = blend(GREEN, BASE, 0.45 * k.max(0.0));
             }
             let lead = |room: usize| {
+                // (below a folder line: set in)
+                let indent = if below { 2.min(room) } else { 0 };
+                let room = room - indent;
                 let mut v = vec![Span::raw(" "), Span::styled(icon.to_string(), fg(dim(crate::theme::file_color(&e.name, e.kind)))), if app.twin(&e.path) { Span::styled("•", fg(TEAL)) } else { Span::raw(" ") }];
                 let names = name_spans(&label, e.is_dir, room, style, bg);
                 let used: usize = names.iter().map(|s| s.width()).sum();
                 v.extend(names);
                 v.push(Span::raw(" ".repeat(room.saturating_sub(used))));
+                v.insert(1, Span::raw(" ".repeat(indent)));
                 // a little quieter than the active list
                 fade_spans(&mut v, bg, 0.85);
                 // selected: a yellow dot in the gap before the icon, in full (the
@@ -135,7 +175,10 @@ pub(super) fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
         .collect();
     f.render_widget(Paragraph::new(lines), rows);
     scrollbar(f, Rect { y: rows.y, height: rows.height, ..area }, shown.len(), h, offset, line_c);
-    let marks = list_marks(app, shown.iter().map(|e| e.path.as_path()));
+    let marks = list_marks(app, shown.iter().map(|r| match r {
+        PanelRow::Item(e, _) => e.path.as_path(),
+        PanelRow::Folder(_) => std::path::Path::new(""),
+    }));
     scroll_ticks(f, rows.x + rows.width.saturating_sub(1), rows, shown.len(), &marks);
 }
 

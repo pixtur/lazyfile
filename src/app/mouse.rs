@@ -356,9 +356,10 @@ impl App {
             match m.kind {
                 MouseEventKind::Down(MouseButton::Left) => self.swap_panel(),
                 MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => {
-                    let (hidden, leaving) = (self.show_hidden, &self.leaving);
+                    // (the frame's two lines aren't rows)
+                    let rows = self.panel.as_ref().map_or(0, |p| self.other_rows(p).len());
                     if let Some(p) = self.panel.as_mut() {
-                        let max = p.entries.iter().filter(|e| (hidden || !e.hidden) && !leaving.contains(&e.path)).count().saturating_sub(h);
+                        let max = rows.saturating_sub(h.saturating_sub(2));
                         p.offset = if m.kind == MouseEventKind::ScrollDown { (p.offset + 3).min(max) } else { p.offset.saturating_sub(3) };
                     }
                 }

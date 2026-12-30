@@ -615,8 +615,9 @@ fn path_parts(app: &App, dir: &Path, muted: f32) -> PathParts {
         let name = crate::collection::name(dir);
         let name = if name == crate::collection::THE { "Collection".to_string() } else { name };
         head.push(Span::styled(format!(" ≡ {name} "), Style::default().fg(BASE).bg(tab).bold()));
-        if let Some(root) = app.collection_root.as_ref().filter(|_| dir == app.cwd) {
-            head.push(Span::styled(format!(" in {}/ ", crate::ui::tilde(root)), fg(blend(TEXT, BASE, 0.5))));
+        let root = if dir == app.cwd { app.collection_root.clone() } else { app.panel.as_ref().filter(|p| p.dir == dir).and_then(|p| crate::collection::common_folder(&p.entries)) };
+        if let Some(root) = root {
+            head.push(Span::styled(format!(" in {}/ ", crate::ui::tilde(&root)), fg(blend(TEXT, BASE, 0.5 - 0.15 * muted))));
         }
         return PathParts { head, root: None, parts: Vec::new(), absolute: false, last_is_head: true };
     }

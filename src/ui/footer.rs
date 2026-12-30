@@ -133,7 +133,12 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
         hints.retain(|(k, _)| !k.eq_ignore_ascii_case("M") && !k.eq_ignore_ascii_case("C") && k != "tab");
         // (the other hints of the moment after these, as room allows)
         hints.retain(|(k, _)| k != "type" && !k.starts_with('→') && !k.starts_with("l "));
-        hints.splice(0..0, [(m.into(), format!("move {to}")), (c.into(), format!("copy {to}")), ("tab".into(), "switch".into())]);
+        if !app.selection_elsewhere() && app.panel.as_ref().is_some_and(|p| crate::app::groups::named_collection(&p.dir)) {
+            // (nothing is copied or moved there)
+            hints.splice(0..0, [(c.into(), "add to the collection".into()), ("tab".into(), "switch".into())]);
+        } else {
+            hints.splice(0..0, [(m.into(), format!("move {to}")), (c.into(), format!("copy {to}")), ("tab".into(), "switch".into())]);
+        }
     }
     let room = (area.width as usize).saturating_sub(right.width() + 1);
     let mut spans = vec![Span::raw(" ")];

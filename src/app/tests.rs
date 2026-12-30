@@ -9088,3 +9088,44 @@ fn reading_passes_over_folder_lines() {
     app.move_cursor(-1);
     assert_eq!(app.cursor, 1, "nothing before it");
 }
+
+#[test]
+fn the_collection_is_by_folder_in_the_other_list_too() {
+    let (_d, mut app, r) = albums();
+    app.collapsed.insert(r.join("Jazz/Blue"));
+    app.rebuild(None);
+    // on the second album's 01 (three have that name)
+    app.cursor = group_rows(&app).iter().position(|g| g == "[Rap/Kiz]").unwrap() + 1;
+    app.open_panel(&r);
+    settle(&mut app);
+    app.swap_panel();
+    settle(&mut app);
+    assert!(app.panel.as_ref().is_some_and(|p| groups::named_collection(&p.dir)) && app.cwd == r);
+    app.across_shot = None;
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 24)).unwrap();
+    app.cfg.transitions = false;
+    let mut draw = |app: &mut App| {
+        term.draw(|f| crate::ui::draw(f, app)).unwrap();
+        let b = term.backend().buffer();
+        b.content().chunks(b.area.width as usize).map(|l| l.iter().map(|c| c.symbol()).collect::<String>()).collect::<Vec<_>>().join("\n")
+    };
+    let text = draw(&mut app);
+    for want in ["▸ Jazz/Blue/  2 files", "▾ Rap/Kiz/  3 files", "▾ Rap/Solo/  1 file", "C add to the collection"] {
+        assert!(text.contains(want), "{want}: {text}");
+    }
+    assert!(!text.contains("move →"), "{text}");
+    app.selection.insert(r.join("Rap/Kiz/02.mp3"));
+    assert!(draw(&mut app).contains("Rap/Kiz/  1 of 3 selected"));
+    app.selection.clear();
+    // back in it: on the same row
+    app.swap_panel();
+    settle(&mut app);
+    assert_eq!(app.focused().unwrap().path, r.join("Rap/Kiz/01.mp3"));
+    // a folder line under the cursor stays, too
+    app.cursor = group_rows(&app).iter().position(|g| g == "[Rap/Solo]").unwrap();
+    app.swap_panel();
+    settle(&mut app);
+    app.swap_panel();
+    settle(&mut app);
+    assert_eq!(app.group_at(app.cursor).unwrap().name, "Rap/Solo");
+}

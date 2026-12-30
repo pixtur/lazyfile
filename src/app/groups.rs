@@ -20,7 +20,85 @@ pub struct Group {
     pub gone: bool,
 }
 
+impl Group {
+    /// Its folder line's id among the rows ([`App::focus_id`]).
+    pub fn id(&self) -> String {
+        format!("{}\0", self.dir.to_string_lossy())
+    }
+}
+
+/// The entries `rows` by the folder they are in, in the order of their first ones; `root`:
+/// the folder they all share.
+pub fn group(entries: &[Entry], rows: impl Iterator<Item = usize>, root: Option<&Path>) -> Vec<Group> {
+    let mut groups: Vec<Group> = Vec::new();
+    let mut at: HashMap<PathBuf, usize> = HashMap::new();
+    for i in rows {
+        let e = &entries[i];
+        let dir = e.path.parent().unwrap_or(Path::new(""));
+        let k = at.get(dir).copied().unwrap_or_else(|| {
+            let name = match root.and_then(|r| dir.strip_prefix(r).ok()) {
+                Some(rel) if rel.as_os_str().is_empty() => ".".into(),
+                Some(rel) => rel.to_string_lossy().into_owned(),
+                None => crate::ui::tilde(dir),
+            };
+            at.insert(dir.to_path_buf(), groups.len());
+            groups.push(Group { dir: dir.to_path_buf(), name, rows: Vec::new(), bytes: 0, gone: true });
+            groups.len() - 1
+        });
+        let g = &mut groups[k];
+        g.rows.push(i);
+        g.bytes += e.size;
+        g.gone &= e.broken;
+    }
+    if let [only] = &mut groups[..] && let Some(n) = only.dir.file_name() {
+        only.name = n.to_string_lossy().into_owned();
+    }
+    groups
+}
+
+/// A collection's file, by its name (asked for every frame: not from the disk).
+pub fn named_collection(p: &Path) -> bool {
+    p.extension().is_some_and(|x| x == crate::collection::EXT)
+}
+
+/// A row of the other list.
+pub enum PanelRow<'a> {
+    Folder(Group),
+    /// An item; true: below a folder line.
+    Item(&'a Entry, bool),
+}
+
 impl App {
+    /// The rows of the other list: its filter's matches, a collection by folder as in the
+    /// active list.
+    pub fn other_rows<'a>(&'a self, p: &'a Panel) -> Vec<PanelRow<'a>> {
+        let shown = p.entries.iter().enumerate().filter(|(_, e)| (self.show_hidden || !e.hidden) && !self.leaving.contains(&e.path));
+        let hit = |e: &Entry| filter::matches(&e.name, &p.filter).is_some();
+        if !named_collection(&p.dir) || self.sort.key != listing::SortKey::Name {
+            return shown.filter(|(_, e)| hit(e)).map(|(_, e)| PanelRow::Item(e, false)).collect();
+        }
+        let root = crate::collection::common_folder(&p.entries);
+        let mut rows = Vec::new();
+        for mut g in group(&p.entries, shown.map(|(i, _)| i), root.as_deref()) {
+            if filter::matches(&g.name, &p.filter).is_none() {
+                g.rows.retain(|&i| hit(&p.entries[i]));
+            }
+            if g.rows.is_empty() {
+                continue;
+            }
+            let files = if self.collapsed.contains(&g.dir) { Vec::new() } else { g.rows.clone() };
+            rows.push(PanelRow::Folder(g));
+            rows.extend(files.into_iter().map(|i| PanelRow::Item(&p.entries[i], true)));
+        }
+        rows
+    }
+
+    /// What finds the cursor's row again: its name; in a collection its path, or that it is
+    /// a folder line.
+    pub(super) fn focus_id(&self) -> Option<String> {
+        self.view.get(self.cursor).map(|&i| self.row_id(i))
+    }
+
     /// Grouped now: a collection by path (another order would contradict the groups).
     pub fn grouped(&self) -> bool {
         self.collection.is_some() && self.sort.key == listing::SortKey::Name
@@ -33,28 +111,8 @@ impl App {
         if !self.grouped() {
             return;
         }
-        let mut at: HashMap<PathBuf, usize> = HashMap::new();
-        for i in std::mem::take(&mut self.view) {
-            let e = &self.entries[i];
-            let dir = e.path.parent().unwrap_or(Path::new("")).to_path_buf();
-            let k = *at.entry(dir.clone()).or_insert_with(|| {
-                let rel = self.collection_root.as_ref().and_then(|r| dir.strip_prefix(r).ok()).filter(|r| !r.as_os_str().is_empty());
-                let name = match rel {
-                    Some(r) => r.to_string_lossy().into_owned(),
-                    None if self.collection_root.as_ref() == Some(&dir) => ".".into(),
-                    None => crate::ui::tilde(&dir),
-                };
-                self.groups.push(Group { dir, name, rows: Vec::new(), bytes: 0, gone: true });
-                self.groups.len() - 1
-            });
-            let g = &mut self.groups[k];
-            g.rows.push(i);
-            g.bytes += e.size;
-            g.gone &= e.broken;
-        }
-        if let [only] = &mut self.groups[..] && let Some(n) = only.dir.file_name() {
-            only.name = n.to_string_lossy().into_owned();
-        }
+        let rows = std::mem::take(&mut self.view);
+        self.groups = group(&self.entries, rows.into_iter(), self.collection_root.as_deref());
         for (k, g) in self.groups.iter().enumerate() {
             self.view.push(GROUP | k);
             if !self.collapsed.contains(&g.dir) {
@@ -75,7 +133,7 @@ impl App {
     /// What tells a row of the view from the others (names may repeat in a collection).
     pub(super) fn row_id(&self, i: usize) -> String {
         if i & GROUP != 0 {
-            return self.groups.get(i & !GROUP).map(|g| format!("{}\0", g.dir.to_string_lossy())).unwrap_or_default();
+            return self.groups.get(i & !GROUP).map(|g| g.id()).unwrap_or_default();
         }
         let e = &self.entries[i];
         if self.collection.is_some() { e.path.to_string_lossy().into_owned() } else { e.name.clone() }
