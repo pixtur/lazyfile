@@ -239,6 +239,14 @@ impl Editor {
         self.top = self.row;
     }
 
+    /// The cursor back at `row`, `col`, with `top` the first line shown (the file may be
+    /// shorter by now).
+    pub fn go_back_to(&mut self, row: usize, col: usize, top: usize) {
+        self.row = row.min(self.lines.len() - 1);
+        self.col = col.min(self.lines[self.row].chars().count());
+        self.top = top.min(self.row);
+    }
+
     // ----- keys -----
 
     pub fn on_key(&mut self, k: KeyEvent, page: usize) -> Action {

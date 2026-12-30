@@ -774,7 +774,13 @@ impl App {
         ed.find = self.search().filter(|s| s.grepping()).map(|s| s.grep.text());
         match self.grep_line(&e.path).map(|l| l.saturating_sub(1) as usize) {
             Some(m) if m >= top && m <= bottom => ed.go_to_match(m, top),
-            _ => ed.go_to_line(top),
+            Some(_) => ed.go_to_line(top),
+            // edited before: the cursor where it was. Scrolled elsewhere since: there
+            None => match self.edited_at.get(&ed.path).copied() {
+                Some(at) if self.preview_scroll.as_ref().filter(|(p, ..)| *p == e.path).is_none_or(|s| (s.1, s.2) == (at.shown, 0)) => ed.go_back_to(at.row, at.col, at.top),
+                Some(at) if at.row >= top && at.row <= bottom => ed.go_back_to(at.row, at.col, top),
+                _ => ed.go_to_line(top),
+            },
         }
         // a search waits behind the editor
         if matches!(self.mode, Mode::Search(_)) {
@@ -836,14 +842,16 @@ impl App {
     /// cursor was.
     pub(super) fn leave_edit(&mut self) {
         let Mode::Edit(ed) = &self.mode else { return };
-        let (real, top) = (ed.path.clone(), ed.top);
+        let (real, top, row, col) = (ed.path.clone(), ed.top, ed.row, ed.col);
         self.wrap = ed.wrap;
+        let at_path = real.clone();
         // the editor has the file a link leads to; the preview knows it by its name here
         let path = self.preview_entry().map(|e| e.path).filter(|p| std::fs::canonicalize(p).is_ok_and(|c| c == real)).unwrap_or(real);
         self.mode = Mode::Normal;
         self.unpark_search();
         self.reading = true;
         let shown = self.shown_line(&path, top);
+        self.edited_at.insert(at_path, EditedAt { row, col, top, shown });
         self.preview_scroll = Some((path, shown, 0));
     }
 

@@ -9291,3 +9291,64 @@ fn selected_text_in_a_prompt_has_no_bar_cursor() {
     app.on_key(ch('N'));
     assert!(matches!(&app.mode, Mode::Input { input, .. } if input.text().is_empty()) && bar(&mut app));
 }
+
+#[test]
+fn quick_edit_starts_where_it_was_left() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    std::fs::write(r.join("long.txt"), (0..200).map(|i| format!("line {i}\n")).collect::<String>()).unwrap();
+    let read = |app: &mut App, name: &str| {
+        app.load_dir(&r, Some(name));
+        settle(app);
+        app.reading = true;
+        screen_text(app);
+        let t = Instant::now();
+        while app.preview.as_ref().is_none_or(|p| p.path != r.join(name)) && t.elapsed() < Duration::from_secs(5) {
+            settle(app);
+            screen_text(app);
+        }
+    };
+    let at = |app: &App| match &app.mode {
+        Mode::Edit(ed) => (ed.row, ed.col, ed.top),
+        _ => panic!("editing"),
+    };
+    read(&mut app, "long.txt");
+    app.start_edit();
+    assert_eq!(at(&app), (0, 0, 0));
+    for _ in 0..120 {
+        app.on_key(key(KeyCode::Down));
+    }
+    app.on_key(key(KeyCode::End));
+    screen_text(&mut app);
+    let left = at(&app);
+    assert!(left.0 == 120 && left.1 == 8 && left.2 > 60, "{left:?}");
+    app.on_key(key(KeyCode::Esc));
+    // right away, and after another file (whose cursor is its own)
+    app.start_edit();
+    assert_eq!(at(&app), left);
+    app.on_key(key(KeyCode::Esc));
+    read(&mut app, "alpha.txt");
+    app.start_edit();
+    assert_eq!(at(&app), (0, 0, 0));
+    app.on_key(key(KeyCode::Esc));
+    app.preview_scroll = None;
+    read(&mut app, "long.txt");
+    app.start_edit();
+    assert_eq!(at(&app), left);
+    app.on_key(key(KeyCode::Esc));
+    // scrolled elsewhere on purpose: there; the cursor still in view: on it
+    app.preview_scroll = Some((r.join("long.txt"), 10, 0));
+    app.start_edit();
+    assert_eq!(at(&app), (10, 0, 10));
+    app.on_key(key(KeyCode::Down));
+    app.on_key(key(KeyCode::Esc));
+    app.preview_scroll = Some((r.join("long.txt"), 8, 0));
+    app.start_edit();
+    assert_eq!(at(&app), (11, 0, 8));
+    app.on_key(key(KeyCode::Esc));
+    // the file is shorter now: its end
+    app.preview_scroll = None;
+    std::fs::write(r.join("long.txt"), "a\nb").unwrap();
+    app.start_edit();
+    assert_eq!(at(&app).0, 1);
+}

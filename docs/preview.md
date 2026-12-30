@@ -137,6 +137,9 @@ A bar beside the line numbers marks changed (peach), added (green) and removed (
 lines: bright until they are saved, muted for what you saved since you opened the file.
 `↓` on the last line goes to its end, to go on writing there.
 
+Opened again, a file has its cursor where you left it, until you quit lazyfile. If you
+scrolled the preview somewhere else first, editing starts there.
+
 Saving is safe: it refuses if the file changed on disk since, keeps line endings and a
 BOM as they were, writes a new file and renames it over, and keeps the old content so
 `u` undoes the save.

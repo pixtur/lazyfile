@@ -707,6 +707,16 @@ pub enum ImageMode {
     Direct,
 }
 
+/// Where quick edit was left in a file: the cursor, the first line shown, and where that put
+/// the preview.
+#[derive(Clone, Copy)]
+struct EditedAt {
+    row: usize,
+    col: usize,
+    top: usize,
+    shown: usize,
+}
+
 /// The other list of the two (the target): its folder as shown, and its own state,
 /// kept while it isn't the active one (Tab swaps it with the list).
 pub struct Panel {
@@ -1048,6 +1058,8 @@ pub struct App {
     pub sort: Sort,
     /// The focused name per folder, to come back to it.
     remembered: HashMap<PathBuf, String>,
+    /// Where quick edit was left in each file, this session.
+    edited_at: HashMap<PathBuf, EditedAt>,
     /// The list scrolls to keep the cursor in view; off after the mouse wheel scrolled.
     pub follow: bool,
     /// Folders visited before / after the shown one (Alt+← / Alt+→).
@@ -1520,6 +1532,7 @@ impl App {
             anchor: None,
             sort: Sort::default(),
             remembered: HashMap::new(),
+            edited_at: HashMap::new(),
             follow: true,
             error: None,
             message: None,
