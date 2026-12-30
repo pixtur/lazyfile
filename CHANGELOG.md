@@ -2,6 +2,40 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-30
+
+Slow drives no longer make you wait, folders are merged when you copy, and the sidebar has
+made room for two panels and a jump list.
+
+**Highlights**
+
+- **Slow drives don't hold you up.** A big folder shows while it is read, an indexed one at
+  once; deleting, trashing and copying run in the background, with their speed and the time left.
+- **Copying merges folders.** For files that differ you choose: overwrite (the old ones go to
+  the trash), keep both, or sync file by file.
+- **Two panels and a jump list.** `Tab` opens a second list; `` ` `` goes to bookmarks,
+  drives, recent folders and ones you never visited.
+- **Comparing and syncing** finds moved and renamed files, says how long it still takes,
+  and works on a selection.
+- **Going through photos and videos**: strips of thumbnails (Konsole), sorting while you
+  look, search filters by date, length and resolution, DICOM built in.
+- **The collection**: files gathered from anywhere, used like a folder; `:find_duplicates`
+  and `:collect_missing` fill it.
+- **The command panel** (`:` or `?`) lists every command with its keys, and is the help.
+
+**What to know when you update from 0.1.0**
+
+- `commander` is the default key scheme. For the vim keys, put `keys = "vim"` in the config;
+  there, trash, move, copy, rename and new are on Shift now (`vim-direct`: plain letters).
+- The sidebar and the spaces are gone. Pinned spaces become bookmarks with their numbers.
+- `Enter` in the "names taken" question overwrites; it kept both before.
+- `:zip` makes one zip of the selection. One zip per folder is `:zip_each`, unpacking is
+  `:extract`; both ask before anything goes to the trash.
+- Copy photos and videos from an iPhone again if you copied them with 0.1.0: a bug in
+  `ifuse` could damage them.
+
+**Everything in this version:**
+
 - **The picture strip** (Konsole): reading a picture, a video or a PDF wide, the files
   around it show as a column of square thumbnails left of the preview, the current one
   highlighted in the middle. `↑↓` slide it; hold the key and only the strip runs along. Thumbnails are read in the background (10 files back, 20
@@ -41,8 +75,6 @@
   where it's both. While a copy is counted: `Copying 3 folders · counting… 999 files, 2.3G`.
 - **Copying from an indexed drive starts at once** instead of counting everything first:
   the total comes from the index (`~33%`) and is corrected on the way.
-- Fixed: items of a waiting job showed the spinner while another job worked on something of
-  the same name (a copy waiting behind a deletion looked as if it was being deleted).
 - **Eject with a click**: drives in the jump list have an eject icon. The list stays open, and
   the icon is a spinner until the drive is gone. Several can be ejected during a copy (only
   the last one asked for was), and counting sizes no longer keeps a drive in use.
@@ -157,6 +189,9 @@
   missing, and undo takes back what was added.
 - Fixed: undoing an overwrite could bring back the copy instead of the old file, when the
   copy went to the trash as well (folders, items from an archive, a changed original).
+- Fixed: a long folder name anywhere in the path kept the title from sliding along when
+  going into or out of a folder, even out of sight.
+- Windows: the "keep their folders?" question shows its paths with `/`, as everywhere else.
 - `:compare`: while it looks for moved files, the frame says how far it got and the time
   left (`comparing… moved files 40 %  ~12min left`), as during the walk.
 - Copying or moving into a folder you can't write in (a drive mounted read-only, or a new
@@ -237,8 +272,7 @@
 - A list that scrolls shows where its selected rows (yellow) and the focused file's copies
   (teal) are, as braille dots in the column left of its frame (four to a row of the
   screen), in both lists. Nothing shows when the list fits.
-- `≡` (the content is elsewhere too) shows on the focused row only; the copy dot after
-  the icon is teal (was green: green is the left side in compare).
+- `≡` (the content is elsewhere too) shows on the focused row only.
 - `:invert_selection`: the rows shown (the filter's matches) swap, selected ones unselected and
   the others selected; what's selected in other folders stays. No key by default: bind one
   in the config (`[bindings] invert_selection = "alt-i"`).
@@ -302,7 +336,7 @@
   below the other one become the collection; renamed or moved ones count as there (size
   first, then size and date, then content). Copied out of the collection, its rows become
   the copies (to rename and sort them there); `U` brings the originals back.
-- The copies of the focused file (and the folders holding them) get a green dot after the
+- The copies of the focused file (and the folders holding them) get a teal dot after the
   icon, in both lists; with two panels both folders' files are known to the duplicate index.
 - Search: the folders it doesn't read (`search_skip`) are noted as "ignoring some ▴", in the
   color of the other notes beside it (was "skipped ▴" in mauve).
@@ -344,21 +378,16 @@
   turns them like a PDF's pages. A DICOM previewer in the config still comes first:
   remove it for the quicker built-in one. Adds about 1.5 MB to the program.
 - A folder picked in the jump list starts on its top row, not on the row you were on there
-  long ago; `Shift+1…9`, `←` and `Esc` still come back to that row.
+  long ago; `←` and `Esc` still come back to that row.
 - The tab at the start of the path line (a bookmark or drive) ends in a shaded `/`, like
   every folder after it.
 - `:zip`: the selection, files and folders together, into one new zip (checked like
   `:zip_each`), named as you say, where `C` would copy; `Enter` keeps the originals,
   `Ctrl+T` moves them to the trash once the zip is checked. `U` undoes it.
-- The jump list no longer opens with a row for the folder you are in: no row is focused
-  until you move or type (`↑` back to the top, `Esc` or `` ` `` return to that state).
 - The path line names a Windows drive by its letter alone (`C:`, not `C: Windows`); the
   jump list still shows the volume name.
 - The git status (branch, changes) sits at the right end of the list's top line, apart from
   the path.
-- A bookmark picked in the jump list (`Enter` or its digit) goes to its own folder;
-  `Shift+1…9` in the list still go back to where you were inside it. Looking through the
-  jump list no longer changes that place.
 - `:journal`: what lazyfile did to files, read from its journal: each operation with its time,
   every path (from → to; undos say what came back from the trash), and how it ended, a
   failed step and why included.
@@ -464,49 +493,39 @@
 - `Tab`: the list that becomes the other one changes gradually: its sizes and dates (with their
   shading) stay in place and fade into the row's own background before they no longer fit,
   notes like `(empty)` and the cursor mark fade out, and it keeps its scroll position.
-
 - **`commander` is the default key scheme** (typing filters, commands on Shift+letter).
   If you used the old default, put `keys = "vim"` in the config to keep the vim keys.
 - Dates are shaded more for recent changes: the folder's newest date is brighter, and
   minutes, hours and days apart differ more clearly than months and years apart (the
   newest is still the brightest and the oldest the dimmest, per folder).
-
 - `Tab` opens two panels on the sides they had when they were last closed (also after a
   restart), not always with the other list on the right.
-
 - **Selection box** below the active list, while something selected is out of sight (in a
   folder no list on screen shows): `Selection`, the count and the total size in its
   frame, then each item with its folder, or each folder with its count when they don't
   all fit (8 rows at most). Click a row to go there. Where you selected, the list is the
   selection and the box stays away.
-
 - **No sidebar, no spaces.** The list, two panels and the preview take the whole width.
-  The drives are in the jump list (with their free space, colored as it runs low); `Del`
-  on a drive there ejects it, and a message says when one is plugged in. The free space
+  The drives are in the jump list (with their free space, colored as it runs low), and a message says when one is plugged in. The free space
   of the drive you're on stays on the bottom of the list's frame. The spaces picker
   (`Shift+Tab`) is gone, and so are the drives' borrowed numbers and the folders that
   became spaces by themselves. `W` bookmarks the focused folder (at the end, without a
   number). While searching, the sidebar still shows the search's filters and the
   selection. In key bindings `pin` is now `bookmark` and `history` is now `jump` (the old
   names still work); `spaces` is gone. `spaces_recent` in the config is ignored.
-
 - `LAZYFILE_KEYLOG=<file>` writes every key event as the terminal sends it to that file,
   for finding out what a keyboard layout or terminal really sends (dead keys, AltGr,
   Shift+digit). Off unless set.
-
-- **`Shift+1`…`9` go to a bookmark** in both key schemes (back to where you were inside it;
-  again: to its own folder). Nothing moves or copies on a digit any more: sending the
+- **`Shift+1`…`9` go to a bookmark** in both key schemes. Nothing moves or copies on a digit any more: sending the
   selection into a space or a drive (`Shift+digit` in the vim scheme, `Ctrl+Shift` /
   `Alt+Shift+digit`, the spaces picker's `m`/`c`) is gone, with its question and the
-  flying label; use two panels. Digits alone do nothing in the vim scheme. In key
+  flying label; use `M` / `C` or two panels. Digits alone do nothing in the vim scheme. In key
   bindings, `space_1`…`space_9` are now `bookmark_1`…`bookmark_9` (the old names still work).
-
 - `-` (vim scheme) goes back to the folder you were in before, and again back (as `cd -`).
-
 - **Jump list** (`` ` ``, the key above Tab): where you are, your **bookmarks**, the drives
-  and the recent folders, in a column on the right (where the preview was), beside one list or both of
+  and the recent folders, in a column on the left, beside one list or both of
   two panels. Typing filters, `1`…`9` go to a
-  bookmark (back to where you were in it), `→` opens a folder as the other list. Bookmarks
+  bookmark. Bookmarks
   are yours only: `Insert` adds the folder under the cursor, `Shift+1`…`9` gives it a
   number, `Shift+↑↓` reorders, `F2` names it, `Del` removes it (`Ctrl+Z` brings it back).
   The first start reads your spaces once: pinned ones become bookmarks with their
@@ -516,38 +535,27 @@
   `` ` `` then Space works too.
   The key follows `keyboard_layout`: the key above Tab, `^` on a German layout, `§` on a
   Swiss one, `²` on a French one.
-
-- `M` and `C` with nothing to bring here no longer open a list to pick where the items
-  go: use two panels (`Tab`).
-
 - Copying out of archives: items selected inside a zip, tar or tar.gz (folders too)
-  copy like any files (`C`, into the other panel, `Shift+1…9` into a space) and are
+  copy like any files (`C`, also into the other panel) and are
   unpacked there; the archive stays as it is. Names that would land outside (`..`,
   absolute paths, drive letters) are refused before anything is written, the unpacked
   size must fit, and a file that holds more than the archive says stops it. Dates are
   kept; links inside aren't made (the message counts them). `U` undoes it. Moving out
   and changing anything inside still say they come later.
-
 - `:extract` (also `:unpack`) unpacks the archive (or each selected one) beside itself:
   one folder at its top comes out as it is (`photos.zip` → `photos/`), several items go
   into a folder named after the archive (`pack.tar.gz` → `pack/`). It asks first:
   `Enter` keeps the archive, `t` moves it to the trash (the way back from `:zip_each`).
   `U` undoes it.
-
 - Windows: the drive letters (`C:`, `D:`, USB sticks, card readers with a card in) are
-  listed under **Drives**, with their label and free space, and borrow a space number
-  like a stick (going up with the letters: `C:` 8, `D:` 9); built-in disks without the
-  stick's icon. Moving between two drives is known to be a copy, and copying onto a
+  listed under **Drives**, with their label and free space; built-in disks without the stick's icon. Moving between two drives is known to be a copy, and copying onto a
   FAT32 or exFAT stick gets the same checks as on Linux. Built-in disks are never
   ejected; ejecting a stick from lazyfile isn't possible on Windows yet. Network drives
   aren't listed.
-
 - The preview of a binary file shows 16 bytes a row when the pane is wide enough (8
   before), and the first 1 KB instead of 512 bytes.
-
 - Comparing folders: the list fills in as the pairs are found, instead of a counter
   until the end.
-
 - Comparing folders finds moved files. A file only on one side that is on the other
   side under another path (same size, then the same contents) is linked to it: a teal
   arrow points up or down to the other half (`↗` `↘` `↖` `↙`), the facts say where it is,
@@ -567,45 +575,29 @@
   being read (as in vim's completion, fzf and the shell). A binding of them in the config
   still wins in the list.
 - `Tab` opens two panels: the focused folder (on a file: this folder) as a second list
-  on the right; this one stays on the left, active. With two it switches lists, as before. The
-  spaces picker moved to `Shift+Tab` (also with one list); in a config, `shift-tab` is
+  on the right; this one stays on the left, active. With two it switches lists, as before. In a config, `shift-tab` is
   a key, and `two_panels` the action for `Tab`.
-
 - Reading a file, `/` finds in it: the first match as you type, `↓↑` the next and the
   one before, then `n` `N` (`F3`). Matches are marked, the one shown on a tinted line,
   and each is a tick in the scrollbar. A content search's preview gets the same ticks.
-
-- Reading an image, `↑` `↓` go to the previous / next file (as `Shift+↑↓` do): there is
-  nothing to scroll. PDFs still turn pages, videos still step.
-
-- `W` on a folder makes that folder a space (on a file: the folder you're in, as before),
-  and the message names it.
-
 - Two panels: files selected on one side and copied (`C`) or moved (`M`) from the
   other now come into the list you're in, as the footer says (`copy here`). They used to
   go to the other list, which is where they came from.
-
 - Fixed (Windows): folder sizes were sometimes counted again although nothing in the
   folder had changed. A folder's date in its parent's listing can lag behind the real
   one; lazyfile now reads the folder's own date.
-
 - Fixed: the rename dialog said "exists" when a new name only changed the letter case
   (Windows, macOS). Where case counts (Linux), a file of that name is another file, and
   renaming over it is now refused there too, not just warned about.
-
 - Fixed (Windows): pasting into quick edit gave each line the indentation of the one
   before, so the text stepped to the right. The terminal types a paste in as keys there;
   lazyfile now takes such a run as one paste, which also keeps a paste in the list from
   running commands letter by letter.
-
-- `Shift+1…9` (commander: `Ctrl+Shift+1…9`) asks before sending files into a space:
-  `y`/`Enter` sends, `a` sends and stops asking until lazyfile quits.
 - **The vim keys put what changes files on Shift**: `D` trash, `M` move, `C` copy,
   `R` rename, `N` new folder, `T` new file (as in the commander keys). A plain `d` slipped
   in too easily; alone it now only says that it needs Shift. Moving, selecting, sorting,
   `u` undo and the rest stay plain letters. `keys = "vim-direct"` keeps the plain letters
   for those six too.
-
 - Windows: `Ctrl+G` drags files into other apps (a browser upload, Explorer, a mail)
   from a small window, made with the PowerShell every Windows has: nothing to install.
   It opens under the mouse, in lazyfile's colors, and lists the files with their icons.
