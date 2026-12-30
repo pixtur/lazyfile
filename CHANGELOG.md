@@ -58,6 +58,8 @@ made room for two panels and a jump list.
   until closed.
 - Fixed: `:collect_missing` counted files in the other folder's trash as there, looked at
   200,000 files at most without saying so, and called everything missing beside a snapshot.
+- `ctrl-c stop` works wherever the footer shows it (the jump list, a search, `:compare`, …), not
+  only in the list, and stops at once also among many files of the same size.
 - In the jump list a drive no longer says how many folders it holds: its free space stays put.
 - **The picture strip** (Konsole): reading a picture, a video or a PDF wide, the files
   around it show as a column of square thumbnails left of the preview, the current one

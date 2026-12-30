@@ -193,12 +193,8 @@ impl App {
                 let paths = if self.selection.is_empty() { s.focused().into_iter().collect() } else { self.ordered_selection() };
                 self.drag_paths(paths);
             }
-            // Ctrl+C: cancels a running copy, as in the list; else the files on the
-            // clipboard (the selected hits, else the focused one)
-            KeyCode::Char('c') if k.modifiers.contains(KeyModifiers::CONTROL) && self.pending > 0 => {
-                self.worker.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
-                self.info("Cancelling…");
-            }
+            // Ctrl+C (nothing to stop, as in the list): the files on the clipboard (the
+            // selected hits, else the focused one)
             KeyCode::Char('c') if k.modifiers.contains(KeyModifiers::CONTROL) => {
                 let paths = if self.selection.is_empty() { s.focused().into_iter().collect() } else { self.ordered_selection() };
                 self.copy_files_of(paths);
@@ -917,11 +913,11 @@ impl App {
         if !e.is_dir
             && self.archive.is_none()
             && self.copies.as_ref().is_none_or(|(p, _)| *p != e.path)
-            && let Some(d) = &self.dupes
+            && self.dupes.is_some()
             && !crate::sizes::is_remote(&e.path)
         {
             self.copies = None;
-            let _ = d.send(crate::dupes::Job::Look(e.path.clone()));
+            self.look_for_copies(e.path.clone());
         }
         let slow = self.slow_drive(&e.path);
         let prefetch = self.preview_ahead(&e, &main, slow);
@@ -962,12 +958,39 @@ impl App {
     /// first, as Ctrl+C stops the one shown.
     pub fn work_shown(&self) -> Option<&Arc<crate::work::Work>> {
         let mut on = self.works.iter().filter(|w| !w.over());
-        on.clone().find(|w| w.can_stop).or(on.next())
+        on.clone().find(|w| w.can_stop && !w.stopped()).or(on.next())
+    }
+
+    /// The copies of a file, from the hashing worker; the one asked for before is given up
+    /// (reading a large one takes long).
+    pub(super) fn look_for_copies(&mut self, p: PathBuf) {
+        let Some(d) = &self.dupes else { return };
+        if let Some((_, w)) = self.look.take() {
+            w.stop();
+        }
+        let w: Arc<crate::work::Work> = Arc::default();
+        let _ = d.send(crate::dupes::Job::Look(p.clone(), w.clone()));
+        self.look = Some((p, w));
+    }
+
+    /// A long job for the hashing worker: it doesn't wait behind the copies being looked for
+    /// (those come after it).
+    pub(super) fn hash_job(&mut self, job: crate::dupes::Job) {
+        let look = self.look.take();
+        if let Some((_, w)) = &look {
+            w.stop();
+        }
+        if let Some(d) = &self.dupes {
+            let _ = d.send(job);
+        }
+        if let Some((p, _)) = look.filter(|(p, _)| self.copies.as_ref().is_none_or(|(q, _)| q != p)) {
+            self.look_for_copies(p);
+        }
     }
 
     /// Whether Ctrl+C stops something now, as the footer says.
     pub fn can_stop(&self) -> bool {
-        self.pending > 0 || self.work_shown().is_some_and(|w| w.can_stop)
+        self.pending > 0 || self.work_shown().is_some_and(|w| w.can_stop && !w.stopped())
     }
 
     /// Ctrl+C: the running operation, or the work shown.
@@ -989,7 +1012,7 @@ impl App {
 
     /// Quitting: work stops, and gets a moment to clear up (a snapshot half written).
     pub fn stop_works(&mut self) {
-        self.works.iter().for_each(|w| w.stop());
+        self.works.iter().chain(self.look.iter().map(|(_, w)| w)).for_each(|w| w.stop());
         let t = Instant::now();
         while self.works.iter().any(|w| w.can_stop && !w.over()) && t.elapsed() < Duration::from_secs(1) {
             std::thread::sleep(Duration::from_millis(5));
@@ -1108,7 +1131,7 @@ impl App {
         let _ = d.send(crate::dupes::Job::Seen(files));
         // (the focused file looked at again: its copies now with what was just recorded)
         if let Some(e) = self.focused().filter(|e| !e.is_dir) {
-            let _ = d.send(crate::dupes::Job::Look(e.path.clone()));
+            self.look_for_copies(e.path.clone());
         }
     }
 

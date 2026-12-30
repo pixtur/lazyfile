@@ -8714,3 +8714,39 @@ fn collect_missing_takes_a_snapshot_and_the_selection() {
     run(&mut app);
     assert_eq!(crate::collection::read(&c).unwrap(), [r.join("new/fresh.jpg"), r.join("new/kept.jpg")]);
 }
+
+#[test]
+fn ctrl_c_stops_work_wherever_the_footer_says_so() {
+    let ctrl_c = KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL);
+    for (what, open) in [("the list", None), ("the jump list", Some('`')), ("the command panel", Some(':')), ("a search", Some('/')), ("a prompt", Some('N'))] {
+        let (_d, mut app) = fixture();
+        let doing = app.begin(crate::work::Work { label: "Looking for missing files".into(), ..Default::default() });
+        if let Some(c) = open {
+            app.on_key(ch(c));
+        }
+        let text = footer(&mut app);
+        assert!(text.contains("ctrl-c stop"), "{what}: {text}");
+        let mode = std::mem::discriminant(&app.mode);
+        app.on_key(ctrl_c);
+        assert!(doing.0.stopped(), "{what}");
+        assert_eq!(std::mem::discriminant(&app.mode), mode, "{what} stays");
+        // said until it is over, and no longer offered
+        let text = footer(&mut app);
+        assert!(text.contains("Stopping: Looking for missing files") && !text.contains("ctrl-c stop"), "{what}: {text}");
+    }
+    // where it copies text it isn't offered; a click stops
+    let (d, mut app) = fixture();
+    app.go_to_item(&root(&d).join("alpha.txt"));
+    let doing = app.begin(crate::work::Work::default());
+    app.reading = true;
+    app.on_key(key(KeyCode::Right));
+    settle(&mut app);
+    assert!(matches!(app.mode, Mode::Edit(_)));
+    assert!(!footer(&mut app).contains("ctrl-c stop"));
+    app.on_key(ctrl_c);
+    assert!(!doing.0.stopped());
+    footer(&mut app);
+    let stop = app.hits.stop;
+    mouse_at(&mut app, stop, PRESS);
+    assert!(doing.0.stopped());
+}

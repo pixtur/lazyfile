@@ -62,14 +62,14 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
         }
         stop_at = Some(spans.iter().map(|s| s.width() as u16).sum::<u16>() + 2);
         spans.push(Span::raw("  "));
-        spans.push(Span::styled("ctrl-c", fg(LAVENDER).bold()));
+        spans.push(Span::styled(if app.ctrl_c_stops() { "ctrl-c" } else { "" }, fg(LAVENDER).bold()));
         spans.push(Span::styled(" stop ", fg(OVERLAY0)));
         Line::from(spans)
     } else if let Some((spans, stop)) = work_spans(app, area.width) {
         stop_at = stop.then(|| spans.iter().map(|s| s.width() as u16).sum::<u16>() + 2);
         let mut spans = spans;
         if stop {
-            spans.extend([Span::raw("  "), Span::styled("ctrl-c", fg(LAVENDER).bold()), Span::styled(" stop ", fg(OVERLAY0))]);
+            spans.extend([Span::raw("  "), Span::styled(if app.ctrl_c_stops() { "ctrl-c" } else { "" }, fg(LAVENDER).bold()), Span::styled(" stop ", fg(OVERLAY0))]);
         } else {
             spans.push(Span::raw(" "));
         }
@@ -185,7 +185,8 @@ fn work_now(app: &App) -> Option<Now> {
     }
     if let Some(w) = app.work_shown() {
         let more = app.works.iter().filter(|w| !w.over()).count() - 1;
-        return Some(Now { label: w.label.clone(), done: w.done.load(Relaxed), total: w.total.load(Relaxed), about: w.about, files: w.files.load(Relaxed), since: w.steady.then(|| w.started.elapsed()), can_stop: w.can_stop, more });
+        let label = if w.stopped() { format!("Stopping: {}", w.label) } else { w.label.clone() };
+        return Some(Now { label, done: w.done.load(Relaxed), total: w.total.load(Relaxed), about: w.about, files: w.files.load(Relaxed), since: w.steady.then(|| w.started.elapsed()), can_stop: w.can_stop && !w.stopped(), more });
     }
     let (label, done, total) = app.indexing()?;
     Some(Now { label: format!("Indexing {label}"), done, total, about: true, files: 0, since: None, can_stop: false, more: 0 })

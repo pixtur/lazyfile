@@ -198,7 +198,7 @@ impl HashIndex {
     /// The other files with the same content as `path` (recorded first): same size, same
     /// quick hash, then the same full hash. Files gone or changed since are dropped or
     /// hashed again; hard links and the file itself never count.
-    pub fn copies_of(&mut self, path: &Path) -> Vec<PathBuf> {
+    pub fn copies_of(&mut self, path: &Path, work: &Work) -> Vec<PathBuf> {
         if !self.record(path) {
             return Vec::new();
         }
@@ -206,6 +206,9 @@ impl HashIndex {
         let candidates: Vec<PathBuf> = self.by_size.get(&me.size).map(|v| v.iter().filter(|p| *p != path).cloned().collect()).unwrap_or_default();
         let mut out = Vec::new();
         for c in candidates {
+            if work.stopped() {
+                break;
+            }
             // still there and unchanged? (else recorded again, or dropped)
             if !self.record(&c) {
                 continue;
@@ -217,7 +220,7 @@ impl HashIndex {
             if same_file(path, &c) {
                 continue;
             }
-            let (Some(a), Some(b)) = (self.full(path, &Work::default()), self.full(&c, &Work::default())) else { continue };
+            let (Some(a), Some(b)) = (self.full(path, work), self.full(&c, work)) else { continue };
             if a == b {
                 out.push(c);
             }
@@ -247,7 +250,7 @@ impl HashIndex {
             if work.stopped() {
                 break;
             }
-            let same_size: Vec<PathBuf> = same_size.into_iter().filter(|p| self.record(p)).collect();
+            let same_size: Vec<PathBuf> = same_size.into_iter().filter(|p| !work.stopped() && self.record(p)).collect();
             let mut by_quick: HashMap<u64, Vec<PathBuf>> = HashMap::new();
             for p in same_size {
                 if let Some(q) = self.files.get(&p).and_then(|e| e.quick) {
@@ -350,7 +353,7 @@ pub fn files_below(folder: &Path, skip: &[String], max: usize, work: &Work) -> V
             break;
         }
         let Ok(rd) = std::fs::read_dir(&dir) else { continue };
-        for e in rd.flatten() {
+        for e in rd.flatten().take_while(|_| !work.stopped()) {
             let Ok(t) = e.file_type() else { continue };
             if t.is_dir() {
                 if !skip.iter().any(|s| s.eq_ignore_ascii_case(&e.file_name().to_string_lossy())) {
@@ -376,8 +379,8 @@ pub enum Job {
     Moved(PathBuf, PathBuf),
     /// Trashed or deleted (a folder: all below it).
     Gone(PathBuf),
-    /// Previewed: recorded, and its copies said back.
-    Look(PathBuf),
+    /// Previewed: recorded, and its copies said back (stopped: not).
+    Look(PathBuf, Arc<Work>),
     /// Quitting: saved (when changed), then said done.
     Save(std::sync::mpsc::Sender<()>),
     /// `:find_duplicates`: every file below `folder` (not into `skip`, nor through links),
@@ -423,7 +426,7 @@ pub fn spawn(file: Option<PathBuf>, out: impl Fn(PathBuf, Vec<PathBuf>) + Send +
                 // what waits too; a preview only the last (the cursor moved on)
                 let mut jobs = vec![first];
                 jobs.extend(rx.try_iter());
-                let last_look = jobs.iter().rposition(|j| matches!(j, Job::Look(_)));
+                let last_look = jobs.iter().rposition(|j| matches!(j, Job::Look(..)));
                 for (i, job) in jobs.into_iter().enumerate() {
                     match job {
                         Job::Seen(paths) => {
@@ -433,11 +436,13 @@ pub fn spawn(file: Option<PathBuf>, out: impl Fn(PathBuf, Vec<PathBuf>) + Send +
                         }
                         Job::Moved(from, to) => ix.moved(&from, &to),
                         Job::Gone(p) => ix.gone(&p),
-                        Job::Look(p) if Some(i) == last_look => {
-                            let copies = ix.copies_of(&p);
-                            out(p, copies);
+                        Job::Look(p, work) if Some(i) == last_look && !work.stopped() => {
+                            let copies = ix.copies_of(&p, &work);
+                            if !work.stopped() {
+                                out(p, copies);
+                            }
                         }
-                        Job::Look(_) => {}
+                        Job::Look(..) => {}
                         Job::Find { folder, skip, work, reply } => {
                             let files = files_below(&folder, &skip, FIND_MAX, &work);
                             let groups = ix.groups(&files, &work);
@@ -476,6 +481,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn copies_looked_for_can_be_given_up() {
+        let d = tempfile::tempdir().unwrap();
+        for n in ["a", "b"] {
+            write(&d.path().join(n), b"same");
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let jobs = spawn(None, move |p, c| tx.send((p, c)).unwrap());
+        let gone = Arc::new(Work::default());
+        gone.stop();
+        jobs.send(Job::Look(d.path().join("a"), gone)).unwrap();
+        jobs.send(Job::Look(d.path().join("b"), Arc::default())).unwrap();
+        let (p, _) = rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+        assert_eq!(p, d.path().join("b"), "only the one still wanted");
+        let mut ix = HashIndex::default();
+        ix.record(&d.path().join("b"));
+        let stopped = Work::default();
+        stopped.stop();
+        assert!(ix.copies_of(&d.path().join("a"), &stopped).is_empty());
+    }
+
+    #[test]
     fn looking_for_duplicates_says_how_much_there_is_and_stops() {
         let d = tempfile::tempdir().unwrap();
         for (n, b) in [("a", "same"), ("b", "same"), ("c", "alone here")] {
@@ -510,9 +536,9 @@ mod tests {
             ix.record(p);
         }
         assert!(!ix.files.contains_key(&e), "empty files aren't indexed");
-        assert_eq!(ix.copies_of(&a), std::slice::from_ref(&b));
-        assert_eq!(ix.copies_of(&b), std::slice::from_ref(&a));
-        assert!(ix.copies_of(&c).is_empty());
+        assert_eq!(ix.copies_of(&a, &Work::default()), std::slice::from_ref(&b));
+        assert_eq!(ix.copies_of(&b, &Work::default()), std::slice::from_ref(&a));
+        assert!(ix.copies_of(&c, &Work::default()).is_empty());
     }
 
     #[test]
@@ -527,7 +553,7 @@ mod tests {
         let mut ix = HashIndex::default();
         ix.record(&b);
         assert_eq!(quick_hash(&a, x.len() as u64), quick_hash(&b, y.len() as u64));
-        assert!(ix.copies_of(&a).is_empty());
+        assert!(ix.copies_of(&a, &Work::default()).is_empty());
     }
 
     #[test]
@@ -538,15 +564,15 @@ mod tests {
         write(&b, b"one");
         let mut ix = HashIndex::default();
         ix.record(&b);
-        assert_eq!(ix.copies_of(&a), std::slice::from_ref(&b));
+        assert_eq!(ix.copies_of(&a, &Work::default()), std::slice::from_ref(&b));
         // b changes (another size): no copy any more
         write(&b, b"other");
-        assert!(ix.copies_of(&a).is_empty());
+        assert!(ix.copies_of(&a, &Work::default()).is_empty());
         assert_eq!(ix.files[&b].size, 5);
         // b changes back but a is gone
         write(&b, b"one");
         std::fs::remove_file(&a).unwrap();
-        assert!(ix.copies_of(&b).is_empty());
+        assert!(ix.copies_of(&b, &Work::default()).is_empty());
         assert!(!ix.files.contains_key(&a));
     }
 
@@ -561,7 +587,7 @@ mod tests {
         let mut ix = HashIndex::default();
         ix.record(&d.path().join("hard.txt"));
         assert!(!ix.record(&d.path().join("soft.txt")), "symlinks aren't indexed");
-        assert!(ix.copies_of(&a).is_empty());
+        assert!(ix.copies_of(&a, &Work::default()).is_empty());
     }
 
     #[test]
@@ -575,17 +601,17 @@ mod tests {
         let tx = spawn(Some(file.clone()), move |p, c| otx.send((p, c)).unwrap());
         let wait = || orx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
         tx.send(Job::Seen(vec![b.clone()])).unwrap();
-        tx.send(Job::Look(a.clone())).unwrap();
+        tx.send(Job::Look(a.clone(), Arc::default())).unwrap();
         assert_eq!(wait(), (a.clone(), vec![b.clone()]));
         // b moved (its folder renamed): found where it is now
         let y = d.path().join("y");
         std::fs::rename(d.path().join("x"), &y).unwrap();
         tx.send(Job::Moved(d.path().join("x"), y.clone())).unwrap();
-        tx.send(Job::Look(a.clone())).unwrap();
+        tx.send(Job::Look(a.clone(), Arc::default())).unwrap();
         assert_eq!(wait().1, vec![y.join("b.txt")]);
         // trashed: no copy
         tx.send(Job::Gone(y.clone())).unwrap();
-        tx.send(Job::Look(a.clone())).unwrap();
+        tx.send(Job::Look(a.clone(), Arc::default())).unwrap();
         assert!(wait().1.is_empty());
         // saved when asked
         let (dtx, drx) = std::sync::mpsc::channel();

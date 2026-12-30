@@ -40,6 +40,9 @@ impl App {
         if at(&h.undo) {
             return None;
         }
+        if self.can_stop() && at(&h.stop) {
+            return Some((h.stop, true));
+        }
         // a row of a list showing `rows` rows from `offset` on
         let row = |list: Rect, offset: usize, rows: usize| (at(&list) && offset + ((y - list.y) as usize) < rows).then_some(Rect { y, height: 1, ..list });
         let calm = |r: Option<Rect>| r.map(|r| (r, false));
@@ -55,9 +58,6 @@ impl App {
             ),
             Mode::MultiRename(d) => calm(h.rename_fields.iter().filter(|(_, n)| *n >= 10).map(|(r, _)| *r).find(|r| at(r)).or_else(|| row(h.rename_preview, d.scroll, d.items.len()))),
             Mode::Normal => {
-                if self.can_stop() && at(&h.stop) {
-                    return Some((h.stop, true));
-                }
                 calm((h.preview_facets.iter().map(|(r, _)| *r).chain(h.folders.iter().map(|(r, _)| *r)).find(|r| at(r))).or_else(|| row(h.list, h.list_offset, self.view.len())))
             }
             _ => None,
@@ -106,6 +106,9 @@ impl App {
             MouseEventKind::Drag(MouseButton::Left) if let Some(b) = self.dragging => return self.drag_bar(b, y),
             MouseEventKind::Up(_) if self.dragging.take().is_some() => return,
             _ => {}
+        }
+        if m.kind == MouseEventKind::Down(MouseButton::Left) && self.can_stop() && self.hits.stop.contains((x, y).into()) {
+            return self.stop_running();
         }
         if m.kind == MouseEventKind::Down(MouseButton::Left) && self.click_area(x, y) {
             // (still there: a key was pressed only so to say)
@@ -342,10 +345,6 @@ impl App {
         }
         let inside = |r: Rect| x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
         let click = matches!(m.kind, MouseEventKind::Down(MouseButton::Left));
-        if click && self.can_stop() && inside(self.hits.stop) {
-            self.stop_running();
-            return;
-        }
         if click && self.panel.is_some() && inside(self.hits.panel_close) {
             self.close_panel();
             return;

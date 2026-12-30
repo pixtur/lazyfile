@@ -77,11 +77,21 @@ impl App {
         self.go_on_reading();
     }
 
+    /// Whether Ctrl+C has no other meaning here.
+    pub(crate) fn ctrl_c_stops(&self) -> bool {
+        !matches!(self.mode, Mode::Edit(_) | Mode::Confirm { .. } | Mode::QuitBusy) && !(matches!(self.mode, Mode::Command) && self.cmd.running()) && !matches!(&self.mode, Mode::Compare(c) if c.asking.is_some())
+    }
+
     fn handle_key(&mut self, k: KeyEvent) {
         // a key brings the cursor back into view
         self.follow = true;
         if let Mode::Search(s) = &mut self.mode {
             s.follow = true;
+        }
+        // Ctrl+C stops what the footer says it does, wherever you are (not where it copies
+        // text, stops a command, or answers a question)
+        if k.code == KeyCode::Char('c') && k.modifiers == KeyModifiers::CONTROL && self.can_stop() && self.ctrl_c_stops() {
+            return self.stop_running();
         }
         let k = self.next_previous(k);
         // `/` while reading: finding in the text (before the bindings and the vim keys:
@@ -396,7 +406,9 @@ impl App {
         if (from.starts_with(&to) || to.starts_with(&from)) && crate::archive::split(&from).is_some() == crate::archive::split(&to).is_some() {
             return self.fail("One folder is inside the other: nothing to compare");
         }
-        let Some(d) = self.dupes.clone() else { return self.fail("The duplicate index is off (duplicates = false)") };
+        if self.dupes.is_none() {
+            return self.fail("The duplicate index is off (duplicates = false)");
+        }
         let tx = self.tx.clone();
         let doing = self.begin(crate::work::Work { label: "Looking for missing files".into(), ..Default::default() });
         let work = doing.0.clone();
@@ -408,7 +420,7 @@ impl App {
         self.info(format!("Looking for what {} has that {} doesn't… (in the background)", crate::ui::tilde(&from), crate::ui::tilde(&to)));
         let side = |root, only| crate::missing::Side { root, only };
         let skip = self.cfg.search_skip.iter().chain(&self.cfg.compare_skip).cloned().collect();
-        let _ = d.send(crate::dupes::Job::Missing { from: side(from, only_from), to: side(to, only_to), skip, work, reply });
+        self.hash_job(crate::dupes::Job::Missing { from: side(from, only_from), to: side(to, only_to), skip, work, reply });
     }
 
     /// What `collect_missing` found: listed as command output, and (unless they are in a
@@ -593,7 +605,9 @@ impl App {
         if self.archive.is_some() {
             return self.fail("Inside an archive: nothing to look through");
         }
-        let Some(d) = self.dupes.clone() else { return self.fail("duplicates = false in the config") };
+        if self.dupes.is_none() {
+            return self.fail("duplicates = false in the config");
+        }
         let folder = self.focused().filter(|e| e.is_dir && !e.is_symlink).map_or_else(|| self.cwd.clone(), |e| e.path.clone());
         let tx = self.tx.clone();
         let at = folder.clone();
@@ -603,7 +617,7 @@ impl App {
         let reply = Box::new(move |checked, groups| {
             let _ = tx.send(if doing.0.stopped() { Msg::Note("Stopped looking for duplicates".into()) } else { Msg::Duplicates(at, checked, groups) });
         });
-        let _ = d.send(crate::dupes::Job::Find { folder: folder.clone(), skip: self.cfg.search_skip.clone(), work, reply });
+        self.hash_job(crate::dupes::Job::Find { folder: folder.clone(), skip: self.cfg.search_skip.clone(), work, reply });
         self.info(format!("Looking for duplicates in {}… (in the background)", crate::ui::tilde(&folder)));
     }
 
@@ -1170,7 +1184,6 @@ impl App {
             KeyCode::Char('z') if ctrl => self.undo_last(),
             KeyCode::Char('l') if ctrl => self.start_input(InputKind::GoTo),
             KeyCode::Char('f') if ctrl => self.start_search(),
-            KeyCode::Char('c') if ctrl && self.can_stop() => self.stop_running(),
             KeyCode::Char('c') if ctrl => self.copy_files(),
             KeyCode::Char('v') if ctrl => self.paste_files(),
             KeyCode::Char('g') if ctrl => self.drag(),

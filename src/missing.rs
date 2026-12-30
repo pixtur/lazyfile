@@ -94,7 +94,7 @@ fn files(side: &Side, skip: &[String], leave_out: Option<&Path>, work: &Work, fo
             Err(e) if top => return Err(format!("Can't read {}: {e}", crate::ui::tilde(&dir))),
             Err(_) => continue,
         };
-        for e in rd.flatten() {
+        for e in rd.flatten().take_while(|_| !work.stopped()) {
             let name = e.file_name().to_string_lossy().into_owned();
             let Ok(t) = e.file_type() else { continue };
             if top && !wanted(&name) {
@@ -162,6 +162,10 @@ pub fn find(ix: &mut HashIndex, from: &Side, to: &Side, skip: &[String], work: &
             true
         } else {
             candidates.iter().any(|c| {
+                // (thousands may have the same size)
+                if work.stopped() {
+                    return false;
+                }
                 if f.snapshot.is_none() && c.snapshot.is_none() {
                     // (both real: the quick hash first, and kept for the next time)
                     return ix.same(&f.path, &c.path, &quiet).unwrap_or_else(|| {
@@ -309,5 +313,31 @@ mod tests {
         std::fs::write(&s, r#"[1,2,{"progname":"ncdu","progver":"1","timestamp":1},[{"name":"/x"},{"name":"a.jpg","asize":16},{"name":"b.jpg","asize":999}]]"#).unwrap();
         let f = find(&mut HashIndex::default(), &side(&s), &side(&b), &[], &Work::default()).unwrap();
         assert_eq!((names(&f.missing), names(&f.unsure)), (vec!["b.jpg".to_string()], vec!["a.jpg".to_string()]));
+    }
+
+    #[test]
+    fn stops_soon_among_many_files_of_the_same_size() {
+        let d = tempfile::tempdir().unwrap();
+        for i in 0..1500u64 {
+            put(&d.path().join(format!("a/{i}")), &format!("a{i:09}"), T);
+            put(&d.path().join(format!("b/{i}")), &format!("b{i:09}"), T + 1000);
+        }
+        let work = Work::default();
+        let ended = std::thread::scope(|s| {
+            let t = s.spawn(|| {
+                find(&mut HashIndex::default(), &side(&d.path().join("a")), &side(&d.path().join("b")), &[], &work).unwrap();
+                std::time::Instant::now()
+            });
+            // (once it compares contents: millions of pairs)
+            while work.total.load(Relaxed) == 0 {
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            let stopped = std::time::Instant::now();
+            work.stop();
+            t.join().unwrap().saturating_duration_since(stopped)
+        });
+        println!("stopped after {} ms, {} of {} bytes", ended.as_millis(), work.done.load(Relaxed), work.total.load(Relaxed));
+        assert!(ended < std::time::Duration::from_secs(1), "{ended:?}");
     }
 }

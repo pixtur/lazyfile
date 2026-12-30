@@ -1268,6 +1268,8 @@ pub struct App {
     pub parked_search: Option<Box<crate::search::Search>>,
     /// The duplicate index's worker (None: `duplicates = false`).
     pub(crate) dupes: Option<Sender<crate::dupes::Job>>,
+    /// The file whose copies are looked for, to give up.
+    look: Option<(PathBuf, Arc<crate::work::Work>)>,
     /// The previewed file's copies elsewhere, once the worker found them (same content).
     pub copies: Option<(PathBuf, Vec<PathBuf>)>,
     /// Files the duplicate index found a copy of (marked in the list).
@@ -1390,6 +1392,7 @@ impl App {
             uncollecting: Vec::new(),
             recollecting: Vec::new(),
             journal_path: env.journal.clone(),
+            look: None,
             dupes: cfg.duplicates.then(|| {
                 let dtx = tx.clone();
                 crate::dupes::spawn(env.hashes.clone(), move |p, c| {
