@@ -212,16 +212,23 @@ fn draw_diff(f: &mut Frame, area: Rect, d: &crate::compare::Diff, look: DiffLook
         let b = b.clamp(a + 1, width.max(a + 1));
         // the old above the new, side by side as well
         let turned = colors[0] == GREEN;
-        let dots = if turned { spots_lines(&[spots[1].clone(), spots[0].clone()], width, [colors[1], colors[0]]) } else { spots_lines(spots, width, colors) };
-        f.render_widget(Paragraph::new(dots.to_vec()), strip_at);
+        let shown = if turned { spots_lines(&[spots[1].clone(), spots[0].clone()], width, [colors[1], colors[0]]) } else { spots_lines(spots, width, colors) };
+        f.render_widget(Paragraph::new(shown.to_vec()), strip_at);
+        // which spots have a dot (the rest is the faint line)
+        let mut is_dot = |row: u16, c: Color| -> Vec<bool> {
+            let y = strip_at.y + row;
+            (strip_at.x..strip_at.right()).map(|x| y < strip_at.bottom() && f.buffer_mut()[(x, y)].fg == strip_color(c)).collect()
+        };
+        let top = if turned { [colors[1], colors[0]] } else { colors };
+        let dots = [is_dot(0, top[0]), is_dot(1, top[1])];
         // (all of it in view: nothing to say)
         if n > fits {
             let lit = Rect { x: strip_at.x + a as u16, width: (b - a) as u16, height: 2, ..strip_at }.intersection(strip_at);
             for p in lit.positions() {
-                f.buffer_mut()[p].bg = SURFACE0;
+                strip_ground(&mut f.buffer_mut()[p], SURFACE0, dots[(p.y - strip_at.y) as usize][(p.x - strip_at.x) as usize]);
             }
         }
-        *strip = Some(crate::app::DiffStrip { area: strip_at, at: body.at, total: body.total, text: area, rows: Vec::new(), split, turned });
+        *strip = Some(crate::app::DiffStrip { area: strip_at, at: body.at, total: body.total, text: area, rows: Vec::new(), split, turned, dots });
     }
     // the rows shown, each with its line
     let mut shown: Vec<Line> = Vec::new();
@@ -487,29 +494,52 @@ pub(super) fn changed_pair(label: &str, l: &str, r: &str) -> Vec<Line<'static>> 
     vec![line(label, &lc), line(&" ".repeat(label.chars().count()), &rc)]
 }
 
+/// How strong the line between the dots of the strip is, of the dots' own strength.
+const TRACK: f32 = 0.2;
+
 /// Where in a file the changes are: a dot for each spot that changed, the left side's
-/// above, the right side's right below, in their colors, two columns a character.
-pub(super) fn spots_lines(spots: &crate::compare::Spots, width: usize, [lc, rc]: [Color; 2]) -> [Line<'static>; 2] {
+/// above, the right side's right below, in their colors, two columns a character. Between
+/// them the same dots go on, faint: two lines the changes stand on.
+pub(super) fn spots_lines(spots: &crate::compare::Spots, width: usize, colors: [Color; 2]) -> [Line<'static>; 2] {
     let cols = width.max(1) * 2;
     // `dots`: the braille dots of the left and the right column
-    let marks = |spots: &[bool], dots: [u32; 2]| -> String {
+    let line = |spots: &[bool], dots: [u32; 2], color: Color| -> Line<'static> {
         let n = spots.len().max(1);
         let changed = |c: usize| {
             let (a, b) = (c * n / cols, ((c + 1) * n / cols).max(c * n / cols + 1).min(n));
             spots[a..b].iter().any(|&s| s)
         };
-        let row: String = (0..width)
-            .map(|i| {
-                let bits = (if changed(2 * i) { dots[0] } else { 0 }) | (if changed(2 * i + 1) { dots[1] } else { 0 });
-                if bits == 0 { ' ' } else { char::from_u32(0x2800 + bits).unwrap_or(' ') }
-            })
-            .collect();
-        row.trim_end().to_string()
+        let glyph = |bits: u32| char::from_u32(0x2800 + bits).unwrap_or(' ');
+        let color = strip_color(color);
+        let track = blend(color, BASE, TRACK);
+        let mut spans: Vec<Span<'static>> = Vec::new();
+        for i in 0..width {
+            let bits = (if changed(2 * i) { dots[0] } else { 0 }) | (if changed(2 * i + 1) { dots[1] } else { 0 });
+            let (c, st) = if bits == 0 { (glyph(dots[0] | dots[1]), fg(track)) } else { (glyph(bits), fg(color)) };
+            match spans.last_mut() {
+                Some(s) if s.style == st => s.content.to_mut().push(c),
+                _ => spans.push(Span::styled(c.to_string(), st)),
+            }
+        }
+        Line::from(spans)
     };
     // (the bottom dots, then the top ones: they touch)
-    // (quieter than the lines themselves)
-    let quiet = |c: Color| fg(blend(c, BASE, if c == old_color() { 0.6 } else { 0.8 }));
-    [Line::styled(marks(&spots[0], [0x40, 0x80]), quiet(lc)), Line::styled(marks(&spots[1], [0x01, 0x08]), quiet(rc))]
+    [line(&spots[0], [0x40, 0x80], colors[0]), line(&spots[1], [0x01, 0x08], colors[1])]
+}
+
+/// A side's color as the strip has it: quieter than the lines themselves.
+fn strip_color(c: Color) -> Color {
+    blend(c, BASE, if c == old_color() { 0.6 } else { 0.8 })
+}
+
+/// A cell of the strip on another ground: the faint line stays as faint on it.
+pub(super) fn strip_ground(cell: &mut ratatui::buffer::Cell, bg: Color, dot: bool) {
+    let old = if let Color::Rgb(..) = cell.bg { cell.bg } else { BASE };
+    if !dot && let (Color::Rgb(r, g, b), Color::Rgb(r1, g1, b1), Color::Rgb(r2, g2, b2)) = (cell.fg, old, bg) {
+        let on = |c: u8, from: u8, to: u8| (c as f32 + (to as f32 - from as f32) * (1.0 - TRACK)).round().clamp(0.0, 255.0) as u8;
+        cell.fg = Color::Rgb(on(r, r1, r2), on(g, g1, g2), on(b, b1, b2));
+    }
+    cell.bg = bg;
 }
 
 /// The color of a compare state.

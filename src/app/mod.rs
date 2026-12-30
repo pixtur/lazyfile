@@ -272,6 +272,8 @@ pub struct DiffStrip {
     /// The right side's dots are the upper ones (side by side, the left one newer: the old
     /// is above here, too).
     pub turned: bool,
+    /// Which columns have a dot, in the upper and in the lower row.
+    pub dots: [Vec<bool>; 2],
 }
 
 /// A row of the differences as drawn: where it is (of the strip's `total`), whether it is a

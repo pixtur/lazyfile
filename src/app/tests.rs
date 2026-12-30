@@ -9527,15 +9527,11 @@ fn the_strip_of_changes_stays_shows_where_you_are_and_takes_clicks() {
     assert_eq!(from, 0, "at the top");
     let y = app.hits.diff_strip.as_ref().unwrap().area.y as usize;
     let strip_x = app.hits.diff_strip.as_ref().unwrap().area.x as usize;
-    let braille = |l: &str, dots: u32| l.chars().any(|c| c as u32 > 0x2800 && c as u32 <= 0x28ff && (c as u32 - 0x2800) & !dots == 0);
-    assert!(braille(&screen[y], 0xc0) && braille(&screen[y + 1], 0x09), "left above right, touching");
+    let whole = |l: &str, dot: char| l.chars().skip(strip_x).take(app.hits.diff_strip.as_ref().unwrap().area.width as usize).filter(|&c| c == dot).count();
+    assert!(whole(&screen[y], '⣀') > 50 && whole(&screen[y + 1], '⠉') > 50, "two lines, touching: {screen:#?}");
     // lined up: a changed line has both dots in the same column
-    let columns = |l: &str, (one, two): (u32, u32)| -> Vec<usize> {
-        let dots = l.chars().skip(strip_x).map(|c| (c as u32).saturating_sub(0x2800)).map(|b| if b > 0xff { 0 } else { b });
-        dots.enumerate().flat_map(|(i, b)| [(b & one > 0).then_some(2 * i), (b & two > 0).then_some(2 * i + 1)]).flatten().collect()
-    };
-    let (green, blue) = (columns(&screen[y], (0x40, 0x80)), columns(&screen[y + 1], (0x01, 0x08)));
-    assert!(green.len() >= 10 && green == blue, "{green:?} {blue:?}");
+    let [old, new] = &app.hits.diff_strip.as_ref().unwrap().dots;
+    assert!(old.iter().filter(|d| **d).count() >= 10 && old == new, "{old:?} {new:?}");
     // a click in the middle: the change near there, and the strip says so
     let strip = app.hits.diff_strip.as_ref().unwrap().area;
     let x = strip.x + (strip.width as u32 * 555 / 1000) as u16;
@@ -10015,9 +10011,17 @@ fn the_strip_shows_the_old_above_the_new_in_both_layouts() {
         let buf = term.backend().buffer().clone();
         // the dots of a row: the columns, and whether they are green
         let dots = |row: u16| -> Vec<(u16, bool)> {
-            strip.area.columns().map(|c| (c.x, strip.area.y + row)).filter(|&p| buf[p].symbol() != " ").map(|p| { let ratatui::style::Color::Rgb(_, g, b) = buf[p].fg else { panic!() }; (p.0, g > b) }).collect()
+            strip.area.columns().map(|c| (c.x, strip.area.y + row)).filter(|&p| strip.dots[row as usize][(p.0 - strip.area.x) as usize]).map(|p| { let ratatui::style::Color::Rgb(_, g, b) = buf[p].fg else { panic!() }; (p.0, g > b) }).collect()
         };
         let (old, new) = (dots(0), dots(1));
+        // between them the line goes on, much fainter
+        let far = |p: (u16, u16)| { let ratatui::style::Color::Rgb(r, g, b) = buf[p].fg else { panic!() }; r.abs_diff(0x18) as u32 + g.abs_diff(0x18) as u32 + b.abs_diff(0x25) as u32 };
+        for (row, dots) in [(0, &old), (1, &new)] {
+            let y = strip.area.y + row;
+            let gap = strip.area.x + 1;
+            assert!(!dots.iter().any(|d| d.0 == gap) && buf[(gap, y)].symbol() != " ");
+            assert!(far((gap, y)) > 10 && far((gap, y)) * 3 < far((dots[0].0, y)), "row {row}: {} {}", far((gap, y)), far((dots[0].0, y)));
+        }
         assert!(!old.is_empty() && old.iter().all(|d| !d.1) && !new.is_empty() && new.iter().all(|d| d.1), "beside {beside}: {old:?} {new:?}");
         // lines left out: the whole gap between the dots before and after them, in both rows
         let cut = (strip.text.y..strip.text.bottom()).filter(|&y| (0..110).map(|x| buf[(x, y)].symbol()).collect::<String>().contains("unchanged lines")).collect::<Vec<u16>>();
