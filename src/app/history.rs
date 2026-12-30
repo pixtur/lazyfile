@@ -749,15 +749,7 @@ impl App {
                 return self.send_to(r.path);
             }
             // stay here: that is a visit, and where the list was opened is before it
-            KeyCode::Enter => {
-                let Mode::History(h) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
-                if self.cwd != h.origin {
-                    self.back.retain(|p| *p != h.origin);
-                    self.back.push(h.origin);
-                    self.forward.clear();
-                }
-                return;
-            }
+            KeyCode::Enter => return self.jump_stay(),
             KeyCode::Backspace => {
                 h.filter.pop();
                 h.cursor = 0;
@@ -785,6 +777,20 @@ impl App {
         let changed = matches!(&self.mode, Mode::History(h) if h.cursor != before) || matches!(k.code, KeyCode::Char(_) | KeyCode::Backspace | KeyCode::Esc);
         if changed {
             self.history_follow();
+        }
+    }
+
+    /// Close the jump list where it has led: a visit, after the place it was opened. (Not
+    /// while it asks where to move or copy to.)
+    pub(super) fn jump_stay(&mut self) {
+        if !matches!(&self.mode, Mode::History(h) if h.send.is_none()) {
+            return;
+        }
+        let Mode::History(h) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
+        if self.cwd != h.origin {
+            self.back.retain(|p| *p != h.origin);
+            self.back.push(h.origin);
+            self.forward.clear();
         }
     }
 

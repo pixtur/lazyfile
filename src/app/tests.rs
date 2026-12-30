@@ -4270,6 +4270,47 @@ fn jump_list_bookmarks_numbers_and_digits() {
 }
 
 #[test]
+fn a_click_beside_the_jump_list_closes_it_and_goes_there() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let dir = r.join("photos");
+    std::fs::create_dir_all(dir.join("2024")).unwrap();
+    for i in 0..40 {
+        std::fs::write(dir.join(format!("photo-{i:03}.jpg")), "x").unwrap();
+    }
+    app.go_to(&dir);
+    app.go_to(&r);
+    backtick(&mut app);
+    app.on_key(key(KeyCode::Down));
+    settle(&mut app);
+    assert_eq!(app.cwd, dir);
+    screen(&mut app);
+    let list = app.hits.list;
+    let at = |row: u16| Rect { y: list.y + row, height: 1, ..list };
+    // the wheel scrolls the list, the jump list stays
+    mouse_at(&mut app, at(2), MouseEventKind::ScrollDown);
+    assert!(app.offset == 3 && matches!(app.mode, Mode::History(_)));
+    mouse_at(&mut app, at(2), MouseEventKind::ScrollUp);
+    screen(&mut app);
+    // a file: closed, on it; back goes to where the jump list was opened
+    mouse_at(&mut app, at(2), PRESS);
+    assert!(matches!(app.mode, Mode::Normal));
+    assert_eq!((app.cwd.clone(), app.focused().unwrap().name.clone()), (dir.clone(), "photo-001.jpg".into()));
+    assert_eq!(app.back.last(), Some(&r));
+    // a folder, clicked twice: into it
+    app.go_to(&r);
+    backtick(&mut app);
+    app.on_key(key(KeyCode::Down));
+    settle(&mut app);
+    screen(&mut app);
+    mouse_at(&mut app, at(0), PRESS);
+    assert!(matches!(app.mode, Mode::Normal) && app.cwd == dir);
+    screen(&mut app);
+    mouse_at(&mut app, at(0), PRESS);
+    assert_eq!(app.cwd, dir.join("2024"));
+}
+
+#[test]
 fn a_bookmark_is_removed_by_its_cross() {
     let (d, mut app) = fixture();
     let r = root(&d);

@@ -61,7 +61,7 @@ impl App {
             })),
             Mode::History(_) => match h.jump_eject.iter().find(|(r, _)| at(r)) {
                 Some((r, _)) => Some((*r, true)),
-                None => calm(h.jump_rows.iter().map(|(r, _)| *r).find(|r| at(r))),
+                None => calm(h.jump_rows.iter().map(|(r, _)| *r).find(|r| at(r)).or_else(|| if self.list_beside_jump() { row(h.list, h.list_offset, self.view.len()) } else { None })),
             },
             Mode::Command if self.cmd_list_shown() => calm(h.topics.iter().chain(&h.commands).map(|(r, _)| *r).find(|r| at(r))),
             Mode::Search(s) => calm(
@@ -75,17 +75,27 @@ impl App {
         }
     }
 
+    /// The jump list is open to go somewhere (not to move or copy there): what is beside it
+    /// takes clicks.
+    fn list_beside_jump(&self) -> bool {
+        matches!(&self.mode, Mode::History(h) if h.send.is_none())
+    }
+
     /// A click on one of [`Hits::areas`]; false: there is none.
     fn click_area(&mut self, x: u16, y: u16) -> bool {
         let Some((_, click)) = self.hits.areas.iter().rev().find(|(r, _)| r.contains((x, y).into())).cloned() else { return false };
         let into = matches!(click, OnClick::Into(_));
         match click {
             OnClick::Key(k, _) => self.on_key(k),
-            OnClick::Up(p) => self.go_to_item(&p),
+            OnClick::Up(p) => {
+                self.jump_stay();
+                self.go_to_item(&p);
+            }
             OnClick::Go(p) | OnClick::Into(p) => {
                 if let Mode::Search(s) = &mut self.mode {
                     s.cancel();
                 }
+                self.jump_stay();
                 self.mode = Mode::Normal;
                 self.reading = false;
                 if into { self.go_to(&p) } else { self.go_to_item(&p) }
@@ -373,10 +383,22 @@ impl App {
                 _ => self.mode = Mode::Normal,
             }
         }
-        if !matches!(self.mode, Mode::Normal) {
+        let inside = |r: Rect| x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
+        // the lists and the preview beside the jump list: the wheel scrolls them, a click
+        // on something there closes it and is handled as always
+        let mut beside = false;
+        if self.list_beside_jump() {
+            let row = inside(self.hits.list) && self.hits.list_offset + ((y - self.hits.list.y) as usize) < self.view.len();
+            let other = self.panel.is_some() && inside(self.hits.panel);
+            match m.kind {
+                MouseEventKind::ScrollDown | MouseEventKind::ScrollUp => beside = other || inside(self.hits.list) || inside(self.hits.preview),
+                MouseEventKind::Down(MouseButton::Left) if row || other || self.hits.preview_facets.iter().any(|(r, _)| inside(*r)) => self.jump_stay(),
+                _ => {}
+            }
+        }
+        if !matches!(self.mode, Mode::Normal) && !beside {
             return;
         }
-        let inside = |r: Rect| x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
         let click = matches!(m.kind, MouseEventKind::Down(MouseButton::Left));
         if click && self.panel.is_some() && inside(self.hits.panel_close) {
             self.close_panel();

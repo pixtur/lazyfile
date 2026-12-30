@@ -378,6 +378,8 @@ the active list. No row is focused when it opens: the list still shows where you
   - `F2` gives it a name of its own (empty: the folder's name again);
   - a click on the `×` at the right of its row, or `Del`, removes it (only the bookmark; the
     folder stays), `Ctrl+Z` brings it back.
+- **A click beside it**, on a row of the list, a folder of its path or in the preview, closes
+  the jump list and goes there; the wheel scrolls the list and leaves it open.
 - **`Ctrl+E` on a drive** ejects it (see [Drives](#drives)). `Del` never does. `Ctrl+X` gives it an
   index.
 - Capital letters don't filter (the filter ignores case); `Shift+Q` quits lazyfile.
