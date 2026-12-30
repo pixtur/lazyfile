@@ -66,7 +66,8 @@ rate so far, and choosing and syncing wait until it's done.
   and date count, as a probable move. A teal line joins the two halves through the
   middle, ending in an arrow at the right half: `→` it became that row (renamed, or moved
   whole), `⇥` it went inside it (into a folder there); the facts say where the other is ("moved: on the right as docs/report.txt"),
-  and `Tab` jumps there and back. A folder that moved is one link to where most of its
+  and `Tab` jumps there and back. With the mouse over something moved, the line shows where that
+  one went. A folder that moved is one link to where most of its
   files went ("all 412 files on the right in archive/photos/", or "partly moved: 312 of
   412"). The bottom rule counts them (`↘ 3 moved`).
 - The side shows what differs inside the focused pair: text line by line with the

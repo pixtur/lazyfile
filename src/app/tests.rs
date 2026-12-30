@@ -9905,3 +9905,80 @@ fn the_wheel_scrolls_the_compare_list_and_leaves_its_cursor() {
     let (cursor, offset) = draw(&mut app);
     assert!(cursor == most + 3 && (offset..offset + list.height as usize).contains(&cursor));
 }
+
+#[test]
+fn hovering_something_moved_shows_where_it_went() {
+    use crate::theme::{SURFACE0, TEAL};
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let (a, b) = (r.join("a"), r.join("b"));
+    std::fs::create_dir_all(&a).unwrap();
+    std::fs::create_dir_all(&b).unwrap();
+    // two moved into folders both sides have, with others between
+    for dir in [a.join("x"), a.join("y"), b.join("x"), b.join("y")] {
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("same.txt"), "both").unwrap();
+    }
+    for (from, to, text) in [("b-one.txt", "x/b-one.txt", "the first of them\n"), ("c-two.txt", "y/c-two.txt", "another, not the same\n")] {
+        std::fs::write(a.join(from), text.repeat(20)).unwrap();
+        std::fs::write(b.join(to), text.repeat(20)).unwrap();
+    }
+    for i in 0..4 {
+        std::fs::write(a.join(format!("m-{i}.txt")), format!("{i}")).unwrap();
+    }
+    app.go_to(&a);
+    settle(&mut app);
+    app.open_panel(&b);
+    app.active_left = true;
+    app.compare_show = Show::All;
+    app.start_compare();
+    let t = Instant::now();
+    while !matches!(&app.mode, Mode::Compare(c) if c.outcome.is_some()) {
+        assert!(t.elapsed() < Duration::from_secs(5));
+        if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+            app.on_msg(m);
+        }
+    }
+    let Mode::Compare(c) = &mut app.mode else { panic!() };
+    let rels: Vec<String> = c.view.iter().map(|&i| c.outcome.as_ref().unwrap().rows[i].rel.clone()).collect();
+    let row = |n: &str| rels.iter().position(|r| r == n).unwrap_or_else(|| panic!("{n}: {rels:?}"));
+    c.cursor = row("b-one.txt");
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
+    // the halves' ground and the joining line at a row
+    let mut look = |app: &mut App, mouse: Option<(bool, usize)>| {
+        app.mouse = None;
+        term.draw(|f| crate::ui::draw(f, app)).unwrap();
+        let list = app.hits.list;
+        let [l, r] = CompareView::halves(list);
+        app.mouse = mouse.map(|(left, row)| (if left { l.x + 5 } else { r.x + 5 }, list.y + row as u16));
+        term.draw(|f| crate::ui::draw(f, app)).unwrap();
+        let buf = term.backend().buffer().clone();
+        move |row: usize| {
+            let y = list.y + row as u16;
+            let middle: String = (l.right()..r.x).filter(|&x| buf[(x, y)].fg == TEAL).map(|x| buf[(x, y)].symbol().to_string()).collect();
+            (buf[(l.x + 3, y)].bg, buf[(r.x + 3, y)].bg, middle)
+        }
+    };
+    let (one, two, to_one, to_two) = (row("b-one.txt"), row("c-two.txt"), row("x/b-one.txt"), row("y/c-two.txt"));
+    // the cursor's: its line, only its own half lit
+    let at = look(&mut app, None);
+    let plain = at(row("m-1.txt")).1;
+    assert_eq!((at(one).0, at(one).1), (SURFACE0, plain));
+    assert!(at(one).2.contains('╯') && at(to_one).2.contains('→') && at(to_one).1 != plain, "{:?} {:?}", at(one), at(to_one));
+    let tint = at(to_one).1;
+    assert_eq!(at(to_two).1, plain);
+    // hovering the other: its line and its other half instead; the empty half stays as it is
+    let at = look(&mut app, Some((true, two)));
+    assert!(at(two).2.contains('╯') && at(to_two).2.contains('→') && !at(one).2.contains('╯'), "{:?} {:?}", at(two), at(to_two));
+    assert_eq!((at(to_two).1, at(to_one).1), (tint, plain));
+    assert!(at(two).0 != plain && at(two).1 == plain, "only the half that is there: {:?}", at(two));
+    assert_eq!(at(one).0, SURFACE0, "the cursor stays");
+    // from the other end as well
+    let at = look(&mut app, Some((false, to_two)));
+    assert_eq!(at(two).0, tint);
+    assert!(at(to_two).0 == plain && at(two).2.contains('╯'));
+    // a row that didn't move: the cursor's line again, the whole row lit
+    let at = look(&mut app, Some((true, row("m-1.txt"))));
+    assert!(at(one).2.contains('╯') && at(row("m-1.txt")).0 != plain && at(row("m-1.txt")).1 != plain);
+    assert!(matches!(&app.mode, Mode::Compare(c) if c.cursor == one), "hovering changes nothing");
+}

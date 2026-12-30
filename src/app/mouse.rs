@@ -55,7 +55,10 @@ impl App {
         let calm = |r: Option<Rect>| r.map(|r| (r, false));
         match &self.mode {
             // (the strip: the spot a click goes to)
-            Mode::Compare(c) => calm(h.diff_strip.as_ref().filter(|s| at(&s.area)).map(|s| Rect { x, width: 1, ..s.area }).or_else(|| row(h.list, c.offset, c.view.len()))),
+            Mode::Compare(c) => calm(h.diff_strip.as_ref().filter(|s| at(&s.area)).map(|s| Rect { x, width: 1, ..s.area }).or_else(|| {
+                // (half of something moved: only that half, the other is empty)
+                row(h.list, c.offset, c.view.len()).map(|r| c.moved_side(c.offset + (y - h.list.y) as usize).map_or(r, |side| crate::app::CompareView::halves(r)[side]))
+            })),
             Mode::History(_) => match h.jump_eject.iter().find(|(r, _)| at(r)) {
                 Some((r, _)) => Some((*r, true)),
                 None => calm(h.jump_rows.iter().map(|(r, _)| *r).find(|r| at(r))),

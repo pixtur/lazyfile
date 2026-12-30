@@ -789,7 +789,7 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
     scrollbar(f, &mut app.hits.scrollbars, Rect { y: list.y, height: list.height, ..list_area }, crate::app::Scrolls::Compare, [c.view.len(), h, c.offset], border);
     // two equal halves (name, size, date) and the state between them; the dates go
     // when a half gets narrow
-    const MID: usize = 4;
+    const MID: usize = CompareView::MIDDLE as usize;
     let w = list.width as usize;
     let half = w.saturating_sub(MID + 1) / 2;
     let dated = half >= 48;
@@ -845,6 +845,12 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
     // the focused row moved: its other half (view position) and whether the focused one
     // is on the left. A line joins the two in the middle; the other half is tinted
     let link: Option<(usize, bool)> = c.other_half().map(|v| (v, c.focused().is_some_and(|r| r.left.is_some())));
+    // the same for a moved row under the mouse, in its place meanwhile: from which row, to
+    // which, and whether it starts on the left
+    let under = app.mouse.filter(|&(x, y)| app.focused && list.contains((x, y).into())).map(|(_, y)| c.offset + (y - list.y) as usize);
+    let joined: Option<(usize, usize, bool)> = under
+        .and_then(|row| Some((row, c.other_half_of(row)?, c.moved_side(row) != Some(1))))
+        .or_else(|| link.map(|(v, left)| (c.cursor, v, left)));
     let tint = blend(TEAL, BASE, 0.18);
     let mut lines = Vec::new();
     for (row, &i) in c.view.iter().enumerate().skip(c.offset).take(h) {
@@ -913,16 +919,16 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
         let mut rspans = side(r.rels().1, dir, r.right.as_ref(), go == Dir::ToRight && r.right.is_none(), tone, rc, rrole);
         // the middle: three cells and the space before the right half
         let mut cells: Vec<char> = mid.chars().chain([' ']).collect();
-        if let Some((vj, cur_left)) = link
-            && (c.cursor.min(vj)..=c.cursor.max(vj)).contains(&row)
+        if let Some((from, vj, cur_left)) = joined
+            && (from.min(vj)..=from.max(vj)).contains(&row)
         {
-            if row == c.cursor || row == vj {
+            if row == from || row == vj {
                 // an end: the line leaves its half (left: towards the middle; right: from
                 // it, into the right half's name with an arrow: → it became that row
                 // (renamed, or moved whole), ⇥ it went inside it (into a folder there)
-                let on_left = if row == c.cursor { cur_left } else { !cur_left };
-                let top = row == c.cursor.min(vj);
-                let left_row = c.view.get(if cur_left { c.cursor } else { vj }).map(|&k| &o.rows[k]);
+                let on_left = if row == from { cur_left } else { !cur_left };
+                let top = row == from.min(vj);
+                let left_row = c.view.get(if cur_left { from } else { vj }).map(|&k| &o.rows[k]);
                 let inside = left_row.and_then(|r| r.moved.as_ref()).is_some_and(|m| !m.path.is_empty() && m.path != m.row);
                 let head = if inside { '⇥' } else { '→' };
                 cells = match (on_left, top) {
@@ -934,12 +940,18 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
             } else {
                 // between: down the middle; at the list's edge, where it goes on
                 let last = c.offset + h - 1;
-                cells[1] = if row == last && vj.max(c.cursor) > last { '↓' } else if row == c.offset && vj.min(c.cursor) < c.offset { '↑' } else { '│' };
+                cells[1] = if row == last && vj.max(from) > last { '↓' } else if row == c.offset && vj.min(from) < c.offset { '↑' } else { '│' };
             }
             if row == vj {
                 for s in if cur_left { &mut rspans } else { &mut lspans } {
                     s.style = s.style.bg(tint);
                 }
+            }
+        }
+        // the cursor on half of something moved: only that half is lit, the other is empty
+        if cursor && let Some(side) = c.moved_side(row) {
+            for s in if side == 0 { spans.iter_mut().chain(lspans.iter_mut()) } else { [].iter_mut().chain(rspans.iter_mut()) } {
+                s.style = s.style.bg(s.style.bg.unwrap_or(SURFACE0));
             }
         }
         spans.extend(lspans);
@@ -957,7 +969,7 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
         }
         spans.extend(rspans);
         let mut line = Line::from(spans);
-        if cursor {
+        if cursor && c.moved_side(row).is_none() {
             line = line.style(Style::default().bg(SURFACE0));
         }
         lines.push(line);

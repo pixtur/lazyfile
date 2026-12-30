@@ -442,10 +442,36 @@ impl CompareView {
     /// The view position of the focused row's other half (moved; a rename is its own
     /// other half), if it's listed.
     pub fn other_half(&self) -> Option<usize> {
+        self.other_half_of(self.cursor)
+    }
+
+    /// The same for the row at view position `row`.
+    pub fn other_half_of(&self, row: usize) -> Option<usize> {
         let o = self.outcome.as_ref()?;
-        let r = self.focused()?;
+        let r = o.rows.get(*self.view.get(row)?)?;
         let m = r.moved.as_ref().filter(|m| m.row != r.rel)?;
         self.view.iter().position(|&k| o.rows[k].rel == m.row)
+    }
+
+    /// The row at view position `row` is one half of something moved, alone on its side
+    /// (0 left, 1 right): beside it there is nothing.
+    pub fn moved_side(&self, row: usize) -> Option<usize> {
+        let r = self.rows()?.rows.get(*self.view.get(row)?)?;
+        r.moved.as_ref().filter(|m| m.row != r.rel)?;
+        match (&r.left, &r.right) {
+            (Some(_), None) => Some(0),
+            (None, Some(_)) => Some(1),
+            _ => None,
+        }
+    }
+
+    /// The columns between the two halves of the list.
+    pub const MIDDLE: u16 = 4;
+
+    /// The two halves of the list's rows (the first column is the cursor's mark).
+    pub fn halves(list: Rect) -> [Rect; 2] {
+        let half = list.width.saturating_sub(Self::MIDDLE + 1) / 2;
+        [Rect { width: (half + 1).min(list.width), ..list }, Rect { x: list.x + (half + 1 + Self::MIDDLE).min(list.width), width: half, ..list }]
     }
 
     /// The two sides swapped: folders, rows mirrored, the differences worked out again.
