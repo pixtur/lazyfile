@@ -890,6 +890,16 @@ impl App {
         if sources.is_empty() {
             return;
         }
+        // a copy of one item: most often a new version beside it (Tab there: elsewhere). Not
+        // from the collection or an archive, whose items are copied out
+        if !moving && self.selection.is_empty() && self.collection.is_none() && self.archive.is_none() && self.focused().is_some() {
+            return self.start_input(InputKind::Duplicate);
+        }
+        self.pick_place(moving, sources);
+    }
+
+    /// The jump list, to pick where `sources` go.
+    pub(super) fn pick_place(&mut self, moving: bool, sources: Vec<PathBuf>) {
         self.open_jump();
         if let Mode::History(h) = &mut self.mode {
             h.send = Some(Send { moving, sources });

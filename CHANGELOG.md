@@ -37,6 +37,10 @@ made room for two panels and a jump list.
 
 **Everything in this version:**
 
+- **`C` on one item makes a new version of it**: it asks for a name beside the original and
+  suggests the next one (`script-v02.md`: `script-v03.md`; `notes.md`: `notes (2).md`). `Tab` there
+  picks another folder, as `C` did before. A selection and two panels: as before. `Alt+D`
+  (`:duplicate`) copies beside the original with two panels, too.
 - **What can be clicked lights up under the mouse**: a slightly lighter ground, reddish for
   what removes or stops something (trash, eject, stopping a copy). Hovering does nothing
   else, and a key puts it out until the mouse moves again.

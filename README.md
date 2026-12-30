@@ -303,8 +303,13 @@ file name, `A` selects all hits, then `C`.
 
 You don't need a second panel:
 
-- **Pick where:** `M` (move) or `C` (copy) on the selection, or else on the focused item,
-  opens the [jump list](#jump-list) titled "Move photo-001.jpg to" (or "Copy 3 items
+- **A new version:** `C` on the focused item copies it under a new name beside it. A version
+  number at the end of the name is counted up (`script-v02.md`: `script-v03.md`, the next free
+  one), any other name gets a number (`notes (2).md`); the new part is selected, so typing
+  replaces it. `Tab` there copies elsewhere instead, as below. `Alt+D` (`:duplicate`) does the
+  same with two panels open, where `C` copies to the other list.
+- **Pick where:** `C` (copy) on the selection or `M` (move) on it, or else on the focused item,
+  opens the [jump list](#jump-list) titled "Copy 3 items to" (or "Move photo-001.jpg
   to"). Type a few letters of the folder's name: the bookmarks, the folders you visited
   and folders found in the folder index match. `Enter` moves or copies there, a bookmark's
   digit sends it to that bookmark at once, `Esc` cancels. The list stays where it is.
@@ -314,9 +319,7 @@ You don't need a second panel:
 
 Or, with two lists side by side: open [two panels](#two-panels) (`Tab`), go to the target in the
 other list, and `M` or `C` there. Copying into the folder the files are in makes
-duplicates (`name (2).ext`); `:duplicate` makes one under a name you type (it starts
-from the item's own name, as rename does; bind it to a key in `[bindings]` if you use it
-often).
+duplicates (`name (2).ext`).
 
 When names exist already, a dialog asks. Folders are always **merged**: what's missing is
 added, files of the same size and date stay, and so does what is only in the target. The
@@ -774,7 +777,7 @@ as long.
 | *type* | `/` | quick filter |
 | `/` `Ctrl+F` | `Ctrl+F` | search below this folder |
 | `Space` | `Space` | select |
-| `M` `C` `F6` `F5` | `M` `C` | move, copy: pick where in the jump list (two panels: to the other list) |
+| `M` `C` `F6` `F5` | `M` `C` | move, copy: pick where in the jump list (two panels: to the other list); `C` on one item: a copy beside it under a new name, `Tab`: elsewhere |
 | `R` `F2` | `R` | rename (several: the rename dialog) |
 | `D` `F8` | `D` | to the trash |
 | `U` `Y` | `u` `y` | undo, redo |

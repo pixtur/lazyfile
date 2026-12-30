@@ -493,6 +493,7 @@ fn draw_rename_in_row(f: &mut Frame, row: Rect, input: &crate::input::TextInput,
 fn prompt_keys(kind: InputKind) -> &'static [(&'static str, &'static str, &'static str, u8)] {
     match kind {
         InputKind::Zip => &[("enter", "keep originals", "keep", 3), ("ctrl-t", "trash originals", "trash", 3), ("→", "edit path", "edit", 1), ("tab", "complete", "complete", 0), ("esc", "cancel", "cancel", 3)],
+        InputKind::Duplicate => &[("enter", "copy here", "here", 3), ("tab", "copy elsewhere", "elsewhere", 3), ("esc", "cancel", "cancel", 3), ("ctrl-u", "clear", "clear", 0)],
         InputKind::Rename => &[("enter", "rename", "rename", 3), ("esc", "cancel", "cancel", 3), ("ctrl-u", "clear", "clear", 0)],
         _ => &[("enter", "ok", "ok", 3), ("esc", "cancel", "cancel", 3), ("tab", "complete", "complete", 1), ("ctrl-u", "clear", "clear", 0)],
     }
@@ -555,7 +556,7 @@ pub(super) fn draw_input(f: &mut Frame, area: Rect, app: &App) {
         InputKind::NewFile => "New file".to_string(),
         InputKind::Rename => format!("Rename {}", target.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
         InputKind::GoTo => "Go to (tab completes)".to_string(),
-        InputKind::Duplicate => format!("Duplicate {} as", target.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
+        InputKind::Duplicate => format!("Copy {} as", target.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()),
         InputKind::Zip => format!("Zip {} into one new zip", match app.targets().as_slice() { [p] => p.file_name().unwrap_or_default().to_string_lossy().into_owned(), v => app.count_of(v) }),
         InputKind::BookmarkName => format!("Name the bookmark {} (empty: the folder's name)", target.as_ref().map(|p| crate::ui::tilde(p)).unwrap_or_default()),
     };
@@ -593,6 +594,9 @@ pub(super) fn draw_input(f: &mut Frame, area: Rect, app: &App) {
         if !note.is_empty() {
             head.push(Span::styled(format!("{note} "), fg(c)));
         }
+    }
+    if *kind == InputKind::Duplicate && target.as_ref().is_some_and(|t| crate::ops::exists(&t.with_file_name(input.text().trim()))) {
+        head.push(Span::styled("exists already ", fg(PEACH)));
     }
     let mut block = panel_block(LAVENDER).style(Style::default().bg(MANTLE)).title(Line::from(head));
     // its keys in the lower frame, as many as fit (the rest are in the footer)
@@ -734,6 +738,8 @@ pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
         }
     } else if let Mode::Input { kind: InputKind::Rename, .. } = app.mode {
         &[("enter", "rename"), ("esc", "cancel"), ("ctrl-u", "clear")]
+    } else if let Mode::Input { kind: InputKind::Duplicate, .. } = app.mode {
+        &[("enter", "copy here"), ("tab", "copy elsewhere"), ("esc", "cancel"), ("ctrl-u", "clear")]
     } else if let Mode::Input { kind: InputKind::Zip, .. } = app.mode {
         &[("enter", "keep originals"), ("ctrl-t", "trash originals"), ("→", "edit path"), ("tab", "complete"), ("esc", "cancel")]
     } else if let Mode::Input { .. } = app.mode {
@@ -769,7 +775,7 @@ pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
             None => &[("type", "filter"), ("X", "uncollect"), ("esc", "leave"), ("`", "go to"), ("tab", "two panels"), (":", "commands")],
         }
     } else {
-        &[("type", "filter"), ("→", "enter/read"), ("`", "go to"), ("tab", "two panels"), (":", "commands")]
+        &[("type", "filter"), ("→", "enter/read"), ("`", "go to"), ("C", "copy as…"), ("tab", "two panels"), (":", "commands")]
     }
 }
 

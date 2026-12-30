@@ -1071,9 +1071,16 @@ impl App {
                 None => return,
             },
             InputKind::GoTo => (TextInput::new(&crate::ui::tilde(&self.cwd)), None),
-            // its own name to change, as in rename (the cursor before the extension)
+            // the next version's name; what is new in it is selected: typing replaces it
             InputKind::Duplicate => match self.focused() {
-                Some(e) if e.name != ".." => (TextInput::for_rename(&e.name), Some(e.path.clone())),
+                Some(e) if e.name != ".." => {
+                    // (in capitals or not is one name on many drives)
+                    let dir = e.path.parent();
+                    let here: std::collections::HashSet<String> = self.entries.iter().filter(|x| x.path.parent() == dir).map(|x| x.name.to_lowercase()).collect();
+                    let elsewhere = dir != Some(self.cwd.as_path());
+                    let (name, from, to) = listing::next_version(&e.name, e.is_dir, &|n| here.contains(&n.to_lowercase()) || (elsewhere && ops::exists(&e.path.with_file_name(n))));
+                    (TextInput::with_selected(&name, from, to), Some(e.path.clone()))
+                }
                 _ => return,
             },
             // a selection: the folder to group it in, named as the names begin
@@ -1248,6 +1255,12 @@ impl App {
                 KeyCode::Esc => self.mode = self.jump_parked.take().map_or(Mode::Normal, Mode::History),
                 KeyCode::Enter => self.finish_input(false),
                 KeyCode::Char('t') if k.modifiers.contains(KeyModifiers::CONTROL) && *kind == InputKind::Zip => self.finish_input(true),
+                // a copy: not here, a place from the jump list
+                KeyCode::Tab if *kind == InputKind::Duplicate => {
+                    if let Mode::Input { target: Some(source), .. } = std::mem::replace(&mut self.mode, Mode::Normal) {
+                        self.pick_place(false, vec![source]);
+                    }
+                }
                 KeyCode::Tab => {
                     // complete a path (go to)
                     let t = input.text();

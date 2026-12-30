@@ -581,9 +581,80 @@ pub fn numbered_name(dir: &Path, name: &str, n: usize) -> PathBuf {
     }
 }
 
+/// A name for a new version of `name`, and which characters of it are new (from, to): a
+/// version number at its end counted up (`script-v02.md`: `script-v03.md`, also `v1.2` and
+/// `name (2)`), else `name (2).ext`; further on while `taken`. Other numbers (a date, a
+/// photo's) aren't versions.
+pub fn next_version(name: &str, is_dir: bool, taken: &dyn Fn(&str) -> bool) -> (String, usize, usize) {
+    // (`v1.2` has no extension "2"; a folder has none)
+    let (stem, ext) = match name.rfind('.') {
+        Some(d) if d > 0 && !is_dir && !name[d + 1..].bytes().all(|b| b.is_ascii_digit()) => name.split_at(d),
+        _ => (name, ""),
+    };
+    let (body, close) = stem.strip_suffix(')').map_or((stem, ""), |b| (b, ")"));
+    let head = body.trim_end_matches(|c: char| c.is_ascii_digit());
+    let digits = &body[head.len()..];
+    let number = digits.parse::<u32>().ok().filter(|_| if close.is_empty() { versioned(head) } else { head.ends_with(" (") });
+    let made = |n: u64| match number {
+        Some(_) => (head.to_string(), format!("{n:0w$}", w = digits.len()), format!("{close}{ext}")),
+        None => (stem.to_string(), format!(" ({n})"), ext.to_string()),
+    };
+    let first = number.map_or(2, |n| u64::from(n) + 1);
+    let (head, new, tail) = (first..).map(made).find(|(h, n, t)| !taken(&format!("{h}{n}{t}"))).expect("endless");
+    let from = head.chars().count();
+    let to = from + new.chars().count();
+    (head + &new + &tail, from, to)
+}
+
+/// Whether a number after `head` is a version: after a `v` that isn't the end of a word
+/// (`-v`, `scriptV`), or after `v1.`.
+fn versioned(head: &str) -> bool {
+    let v = head.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.');
+    if v.len() < head.len() && !(head.ends_with('.') && head[v.len()..].starts_with(|c: char| c.is_ascii_digit())) {
+        return false;
+    }
+    let mut back = v.chars().rev();
+    match (back.next(), back.next()) {
+        (Some('v' | 'V'), None) => true,
+        (Some('v'), Some(c)) => !c.is_alphabetic(),
+        (Some('V'), Some(c)) => !c.is_uppercase(),
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_version_counts_up_what_is_a_version() {
+        let next = |n: &str| next_version(n, false, &|_| false).0;
+        for (name, want) in [
+            ("script-v02.md", "script-v03.md"),
+            ("script-v09.md", "script-v10.md"),
+            ("scriptV2.md", "scriptV3.md"),
+            ("v1.md", "v2.md"),
+            ("plan v1.2.md", "plan v1.3.md"),
+            ("plan-v1.2", "plan-v1.3"),
+            ("notes (2).md", "notes (3).md"),
+            ("notes.md", "notes (2).md"),
+            // not versions
+            ("2026-12-30.md", "2026-12-30 (2).md"),
+            ("photo-001.jpg", "photo-001 (2).jpg"),
+            ("lev2.txt", "lev2 (2).txt"),
+            ("(2).txt", "(2) (2).txt"),
+            (".profile", ".profile (2)"),
+            ("Größe-v7.txt", "Größe-v8.txt"),
+            ("v99999999999.md", "v99999999999 (2).md"),
+        ] {
+            assert_eq!(next(name), want);
+        }
+        assert_eq!(next_version("site.v2", true, &|_| false).0, "site.v3");
+        assert_eq!(next_version("my.photos", true, &|_| false).0, "my.photos (2)");
+        // the next free one; what is new in it
+        assert_eq!(next_version("a-v02.md", false, &|n| n == "a-v03.md"), ("a-v04.md".into(), 3, 5));
+        assert_eq!(next_version("ö.md", false, &|_| false), ("ö (2).md".into(), 1, 5));
+    }
 
     #[test]
     fn modes_read_as_ls_writes_them() {

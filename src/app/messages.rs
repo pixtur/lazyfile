@@ -710,6 +710,7 @@ impl App {
         let typing = matches!(&self.mode, Mode::Search(s) if s.in_grep);
         match k.code {
             KeyCode::Char('z' | 'y') if k.modifiers == KeyModifiers::CONTROL => normal,
+            KeyCode::Char('d') if k.modifiers == KeyModifiers::ALT => normal,
             KeyCode::Char('N') => normal && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT),
             KeyCode::Char('D' | 'M' | 'C' | 'R' | 'U' | 'Y') => !typing && !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT),
             KeyCode::Delete | KeyCode::F(2 | 5..=8) => normal,
@@ -731,7 +732,7 @@ impl App {
             // a yes or no is asked in the footer: the picture it is about stays
             Mode::Confirm { .. } => return,
             // a name is typed over the list or in its row: the picture stays, too
-            Mode::Input { kind: InputKind::NewFolder | InputKind::GroupFolder | InputKind::Rename, .. } => return,
+            Mode::Input { kind: InputKind::NewFolder | InputKind::GroupFolder | InputKind::Rename | InputKind::Duplicate, .. } => return,
             // the others take the list's place, which needs its width
             _ => return self.reading = false,
         };

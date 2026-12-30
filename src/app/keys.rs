@@ -175,7 +175,6 @@ impl App {
             }
             crate::keymap::Target::Named("half_page_up") => self.half_page(false),
             crate::keymap::Target::Named("half_page_down") => self.half_page(true),
-            crate::keymap::Target::Named("duplicate") => self.start_input(InputKind::Duplicate),
             crate::keymap::Target::Named("compare") => self.start_compare(),
             crate::keymap::Target::Named("snapshot") => self.write_snapshot(),
             crate::keymap::Target::Named("find_duplicates") => self.find_duplicates(),
@@ -1254,6 +1253,7 @@ impl App {
             }
             KeyCode::Char('u') if ctrl => self.set_filter(String::new()),
             KeyCode::Char('c' | 'C') if alt && !ctrl => self.collect_key(&k),
+            KeyCode::Char('d') if alt && !ctrl => self.start_input(InputKind::Duplicate),
             KeyCode::Char('z') if alt => {
                 self.wrap = !self.wrap;
                 self.info(if self.wrap { "Long lines wrap" } else { "Long lines run on" });

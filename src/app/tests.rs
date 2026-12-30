@@ -1440,8 +1440,8 @@ fn duplicate_makes_a_copy_under_a_new_name() {
     app.on_key(ch(':'));
     app.cmd.input.set("duplicate");
     app.on_key(key(KeyCode::Enter));
-    // starts from its own name, the cursor before the extension
-    assert!(matches!(&app.mode, Mode::Input { kind: InputKind::Duplicate, input, .. } if input.text() == "alpha.txt"));
+    // the next name; its new part is selected: typed over
+    assert!(matches!(&app.mode, Mode::Input { kind: InputKind::Duplicate, input, .. } if input.text() == "alpha (2).txt"));
     type_text(&mut app, "-draft");
     app.on_key(key(KeyCode::Enter));
     settle(&mut app);
@@ -9170,4 +9170,85 @@ fn alt_c_collects_and_with_shift_adds() {
     app.on_key(alt('c'));
     settle(&mut app);
     assert_eq!(held(), [r.join("src/main.rs")]);
+}
+
+#[test]
+fn c_on_one_item_copies_it_as_its_next_version() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let asked = |app: &App| match &app.mode {
+        Mode::Input { kind: InputKind::Duplicate, input, .. } => input.text(),
+        _ => String::new(),
+    };
+    std::fs::write(r.join("script-v02.md"), "two").unwrap();
+    std::fs::create_dir_all(r.join("take-v1/a")).unwrap();
+    std::fs::write(r.join("take-v1/a/b.txt"), "b").unwrap();
+    let on = |app: &mut App, name: &str| {
+        app.load_dir(&r, Some(name));
+        settle(app);
+        assert_eq!(app.focused().unwrap().name, name);
+    };
+    on(&mut app, "script-v02.md");
+    assert!(footer(&mut app).contains("C copy as"), "{}", footer(&mut app));
+    app.on_key(ch('C'));
+    assert_eq!(asked(&app), "script-v03.md");
+    let s = screen_text(&mut app);
+    assert!(s.contains("Copy script-v02.md as") && s.contains("copy elsewhere"), "{s}");
+    app.on_key(key(KeyCode::Enter));
+    settle(&mut app);
+    assert_eq!(std::fs::read_to_string(r.join("script-v03.md")).unwrap(), "two");
+    assert!(r.join("script-v02.md").exists());
+    assert_eq!(app.focused().unwrap().name, "script-v03.md", "the cursor is on the new one");
+    // v03 is there: the next free one
+    on(&mut app, "script-v02.md");
+    app.on_key(ch('C'));
+    assert_eq!(asked(&app), "script-v04.md");
+    // Tab: elsewhere, the places as before
+    app.on_key(key(KeyCode::Tab));
+    assert!(matches!(&app.mode, Mode::History(h) if h.send.as_ref().is_some_and(|s| !s.moving && s.sources == [r.join("script-v02.md")])));
+    app.on_key(key(KeyCode::Esc));
+    // a folder, with what is in it
+    on(&mut app, "take-v1");
+    app.on_key(ch('C'));
+    assert_eq!(asked(&app), "take-v2");
+    app.on_key(key(KeyCode::Enter));
+    settle(&mut app);
+    assert_eq!(std::fs::read_to_string(r.join("take-v2/a/b.txt")).unwrap(), "b");
+    // a selection: where, as before
+    on(&mut app, "script-v02.md");
+    app.on_key(ch(' '));
+    app.on_key(ch('C'));
+    assert!(matches!(&app.mode, Mode::History(_)));
+    app.on_key(key(KeyCode::Esc));
+    app.selection.clear();
+    // reading: the file stays shown, and reading goes on
+    on(&mut app, "script-v02.md");
+    app.reading = true;
+    app.on_key(ch('C'));
+    assert_eq!(asked(&app), "script-v04.md");
+    app.on_key(key(KeyCode::Esc));
+    assert!(app.reading && matches!(app.mode, Mode::Normal));
+    app.reading = false;
+    // from the search: the hit, and back in the search
+    app.start_search();
+    type_text(&mut app, "v02");
+    wait_search(&mut app);
+    app.on_key(ch('C'));
+    settle(&mut app);
+    assert_eq!(asked(&app), "script-v04.md");
+    app.on_key(key(KeyCode::Enter));
+    settle(&mut app);
+    assert!(r.join("script-v04.md").exists());
+    assert!(matches!(app.mode, Mode::Search(_)));
+    app.on_key(key(KeyCode::Esc));
+    settle(&mut app);
+    // two panels: C copies there, Alt+D beside it
+    app.open_panel(&r.join("src"));
+    on(&mut app, "script-v02.md");
+    app.on_key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::ALT));
+    assert_eq!(asked(&app), "script-v05.md");
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(ch('C'));
+    settle(&mut app);
+    assert!(r.join("src/script-v02.md").exists());
 }

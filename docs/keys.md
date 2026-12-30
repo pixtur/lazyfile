@@ -36,7 +36,8 @@ The table writes the commands as in the `commander` scheme (`S`, `M`, `R`, …);
 | `:invert_selection` | Invert the selection among the rows shown, in a search among its hits (a key of your own: [below](#your-own-keys)) |
 | `Esc` | Clear the filter, then the selection, then back to one panel |
 | `M` `F6` | Move: the selection (else the focused item) to a folder you pick in the [jump list](../README.md#jump-list); a selection made in another folder comes here; with [two panels](panels.md#two-panels): to the other list |
-| `C` `F5` | Copy, the same way |
+| `C` `F5` | Copy: the focused item under a new name beside it, the next version suggested (`script-v02.md`: `script-v03.md`); `Tab` there picks another folder. A selection, and with two panels: the same way as `M` |
+| `Alt+D` | A copy under a new name beside it, with two panels too |
 | `Ctrl+←` `Ctrl+→` | One list: two panels, the focused folder (on a file: where they were last) the other list on that side. Two panels: the folder goes the way the arrow points: toward the other list, the focused folder (on a file: this folder) opens there; toward this list, the other list's folder opens here. The active list stays active |
 | `Tab` | [Two panels](panels.md#two-panels): the focused folder (on a file: this one) as a second list on the right, this one active on the left; with two: switch lists |
 | `Ctrl+X` (two panels) | Swap the sides of the two lists; the active one stays active |
@@ -124,7 +125,7 @@ Each action is also a command: `:trash`, `:hidden`, `:new_folder`.
 | `collect_copies` | | | The collection becomes the focused file and its copies elsewhere, to sort out which to keep |
 | `drop_collection` | | | Empty the collection, after a question (its file to the trash: `U` brings it back); the files stay |
 | `move` | `M` | `M` | Move: pick where in the jump list (to the other of two panels; here what is selected elsewhere) |
-| `copy` | `C` | `C` | Copy: pick where in the jump list (to the other of two panels; here what is selected elsewhere) |
+| `copy` | `C` | `C` | Copy: under a new name beside it (`Tab`: elsewhere); a selection: pick where in the jump list (to the other of two panels; here what is selected elsewhere) |
 | `rename` | `R` | `R` | Rename |
 | `new_folder` | `N` | `N` | New folder |
 | `new_file` | `T` | `T` | New file |
@@ -149,7 +150,7 @@ Each action is also a command: `:trash`, `:hidden`, `:new_folder`.
 | `swap_sides` | `ctrl-x` | `ctrl-x` | Two panels: swap their sides (the active list keeps its folder) |
 | `quit` | `Q` | `q` | Quit |
 | `index_drive` | | | Count this drive in full and keep an index of it ([Folder sizes](../README.md#folder-sizes)) |
-| `duplicate` | | | A copy of the focused item beside it, under a name you type |
+| `duplicate` | `alt-d` | `alt-d` | A copy of the focused item beside it, under a name you type (the next version suggested) |
 | `compare` | | | Two panels: compare their folders, or what is selected in them ([Comparing folders](panels.md#comparing-folders)) |
 | `config` | | | Open the config file in quick edit; made with every default, commented, when there's none |
 | `config_reset` | | | The config file back to the defaults (`u` brings the old one back) |
