@@ -76,7 +76,8 @@ rate so far, and choosing and syncing wait until it's done.
   the left side above, the right one below it, lined up as if the files were side by side.
   When the differences need scrolling, the part in view is lit. The strip stays while you
   scroll; click or drag on it to go there.
-- **Colors** in the differences: green is new, blue is old. When neither side is newer: yellow
+- **Colors** in the differences: green is new, blue is old, and
+  the words that were replaced are struck through. When neither side is newer: yellow
   left, purple right. (In the list, the colors are the direction: green to the right, blue to
   the left.)
 

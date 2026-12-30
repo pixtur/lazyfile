@@ -16,10 +16,15 @@ pub(super) fn apart(d: std::time::Duration) -> String {
     }
 }
 
+/// What only the older file has.
+fn old_color() -> Color {
+    blend(BLUE, BASE, 0.75)
+}
+
 /// The colors of the left and the right side's lines: the newer green, the older a darker
 /// blue. Neither newer: two others, green would claim something.
 fn side_colors(newer: Option<bool>) -> [Color; 2] {
-    let old = blend(BLUE, BASE, 0.75);
+    let old = old_color();
     match newer {
         Some(true) => [GREEN, old],
         Some(false) => [old, GREEN],
@@ -220,6 +225,9 @@ fn diff_body(d: &crate::compare::Diff, width: usize, wrap: bool, [lc, rc]: [Colo
             // the first change of a pair of lines (both start there, so they line up)
             let first_change = |p: &crate::compare::Marked| p.iter().take_while(|(_, k)| !k).map(|(p, _)| p.width()).sum::<usize>();
             let changed_line = |pieces: crate::compare::Marked, first: usize, col: Color| -> Line<'static> {
+                // the words that were replaced: struck through
+                let mark = fg(TEXT).bold().bg(blend(col, BASE, 0.28));
+                let mark = if col == old_color() { mark.crossed_out() } else { mark };
                 let mut skip = if !wrap && first + 8 > room { first.saturating_sub(room / 3) } else { 0 };
                 let mut spans = vec![change_bar(col)];
                 let mut used = 0;
@@ -243,7 +251,7 @@ fn diff_body(d: &crate::compare::Diff, width: usize, wrap: bool, [lc, rc]: [Colo
                     }
                     let p = if wrap { p } else { trunc(&p, room - used) };
                     used += p.width();
-                    spans.push(Span::styled(p, if k { fg(TEXT).bold().bg(blend(col, BASE, 0.28)) } else { fg(TEXT) }));
+                    spans.push(Span::styled(p, if k { mark } else { fg(TEXT) }));
                 }
                 Line::from(spans).style(changed_ground(col))
             };

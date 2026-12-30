@@ -9399,7 +9399,14 @@ fn compare_two_selected_files_shows_their_differences() {
         let ratatui::style::Color::Rgb(_, g, b) = buf[(2, y)].fg else { panic!("{text}") };
         if g > b { "green" } else { "blue" }
     };
+    // the word replaced, and only that one, is struck through
+    let struck = |app: &mut App| -> String {
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(110, 40)).unwrap();
+        term.draw(|f| crate::ui::draw(f, app)).unwrap();
+        term.backend().buffer().content().iter().filter(|c| c.modifier.contains(ratatui::style::Modifier::CROSSED_OUT)).map(|c| c.symbol()).collect()
+    };
     for _ in 0..2 {
+        assert_eq!(struck(&mut app), "old");
         for (text, color) in [("the new end", "green"), ("the old end", "blue"), ("script-v03.md", "green"), ("script-v02.md", "blue")] {
             assert_eq!(bar_of(&mut app, text), color, "{text}");
         }
