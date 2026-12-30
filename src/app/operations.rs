@@ -13,10 +13,17 @@ impl App {
             return self.fail(format!("{} is read-only ({}): nothing can be changed there{hint}", d.label, d.fs));
         }
         // to the trash: a search's rows go at once (also one waiting behind a question)
-        if let Request::Trash { paths } | Request::Delete { paths } = &req
+        if let Request::Trash { paths } | Request::Delete { paths, .. } = &req
             && let Some(s) = self.search_mut()
         {
             s.removed(paths);
+        }
+        // the lists' rows too (see `leaving`), and they aren't selected any more
+        let leaves = matches!(req, Request::Trash { .. } | Request::Delete { .. });
+        if let (true, Request::Trash { paths } | Request::Delete { paths, .. }) = (leaves, &req) {
+            for p in paths {
+                self.selection.remove(p);
+            }
         }
         // moved out of the collection shown: the rows go with the files (see op_done)
         if let (Request::Move { sources, .. }, Some(c)) = (&req, &self.collection)
@@ -36,22 +43,25 @@ impl App {
         // which lane: what is quick doesn't wait behind a long copy, unless it touches
         // what is queued there; whatever touches what the quick lane has follows it
         let touches = req.touches();
-        let with_main = self.lane_main.iter().any(|t| ops::overlap(t, &touches));
-        let with_quick = self.lane_quick.iter().any(|t| ops::overlap(t, &touches));
+        let with_main = self.lane_main.iter().any(|t| ops::overlap(&t.touches, &touches));
+        let with_quick = self.lane_quick.iter().any(|t| ops::overlap(&t.touches, &touches));
         let quick = !with_main && (with_quick || req.quick());
         if quick {
             if self.pending == 0 {
                 self.progress = Some(ops::Progress { label: req.label(), ..Default::default() });
             }
             self.pending += 1;
-            self.lane_quick.push_back(touches);
+            self.lane_quick.push_back(Queued { label: req.label(), touches, leaves });
             self.busy_changed();
             let _ = self.quick.tx.send(req);
             return;
         }
         self.pending += 1;
-        self.progress = Some(ops::Progress { label: req.label(), ..Default::default() });
-        self.lane_main.push_back(touches);
+        // (the one running keeps the status bar)
+        if self.lane_main.is_empty() {
+            self.progress = Some(ops::Progress { label: req.label(), ..Default::default() });
+        }
+        self.lane_main.push_back(Queued { label: req.label(), touches, leaves });
         self.busy_changed();
         let _ = self.worker.tx.send(req);
     }
@@ -75,7 +85,7 @@ impl App {
         let paths: Vec<&Path> = match req {
             Request::Copy { dest, .. } => vec![dest],
             Request::Move { sources, dest, .. } => sources.iter().map(PathBuf::as_path).chain([dest.as_path()]).collect(),
-            Request::Trash { paths } | Request::Delete { paths } | Request::Chmod { paths, .. } => paths.iter().map(PathBuf::as_path).collect(),
+            Request::Trash { paths } | Request::Delete { paths, .. } | Request::Chmod { paths, .. } => paths.iter().map(PathBuf::as_path).collect(),
             Request::Rename { pairs } => pairs.iter().map(|(a, _)| a.as_path()).collect(),
             Request::Create { path, .. } | Request::Write { path, .. } => vec![path],
             Request::Duplicate { target, .. } => vec![target],
@@ -364,12 +374,12 @@ impl App {
         };
         let what = if paths.len() > 1 && self.partly_listed() { format!("{what} (this folder is still being read: there may be more)") } else { what };
         if permanent {
-            self.mode = Mode::Confirm { question: format!("Delete {what} for good? This can't be undone."), request: Request::Delete { paths }, dont_ask: false };
+            self.mode = Mode::Confirm { question: format!("Delete {what} for good? This can't be undone."), request: Request::Delete { files: self.files_in(&paths), paths }, dont_ask: false };
             return;
         }
         // a folder (not a link to one) takes all inside it: asks first, unless told not to
         // (one without a single file below, hidden ones counted, takes nothing: no question)
-        let folders = paths.iter().filter(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()) && has_files_below(p)).count();
+        let folders = self.folders_with_files(&paths);
         // one inside another: asked always, saying the whole folder goes
         if let Some((inner, outer)) = App::nested(&paths) {
             let name = |q: &Path| q.file_name().unwrap_or_default().to_string_lossy().into_owned();
@@ -433,6 +443,12 @@ impl App {
     }
 
     pub fn undo_last(&mut self) {
+        // their rows are gone, so they look done: undo would take back what came before
+        if !self.leaving.is_empty() {
+            let n = self.leaving.len();
+            let s = if n == 1 { "" } else { "s" };
+            return self.info(format!("Still removing {n} item{s}: undo when that's done (ctrl-c stops it)"));
+        }
         match self.undo.pop() {
             Some(b) => {
                 let label = b.label.clone();
@@ -450,13 +466,24 @@ impl App {
         }
     }
 
-    pub(super) fn op_done(&mut self, mut batch: Batch, error: Option<String>, kind: DoneKind) {
+    pub(super) fn op_done(&mut self, mut batch: Batch, error: Option<String>, kind: DoneKind, job: Option<Queued>) {
         self.pending = self.pending.saturating_sub(1);
         // two panels: what changed made known to the duplicate index again
         self.across_asked = None;
-        // a search: rows trashed and brought back (undone) show again
+        // what was to go and didn't (stopped, failed)
+        let mut left: Vec<PathBuf> = job.filter(|j| j.leaves).and_then(|j| j.touches).unwrap_or_default();
+        if !left.is_empty() {
+            let went: HashSet<&Path> = batch.missing.iter().map(PathBuf::as_path).chain(batch.steps.iter().flat_map(|s| s.paths())).collect();
+            left.retain(|p| !p.ancestors().any(|a| went.contains(a)));
+        }
+        // a search: rows trashed and brought back (undone) or left show again
+        let back: HashSet<&Path> = batch.steps.iter().filter_map(|s| s.result()).chain(left.iter().map(PathBuf::as_path)).collect();
         if let Some(s) = self.search_mut() {
-            s.unremoved();
+            s.unremoved(&back);
+        }
+        // (a folder deleted in part: counted again)
+        for p in &left {
+            self.sizes.invalidate(p);
         }
         // a sync (or an undo) done or stopped: compared again, so the list shows what's left
         if let Mode::Compare(c) = &mut self.mode
@@ -660,6 +687,7 @@ impl App {
             (_, true) => " · U to undo",
         };
         match error {
+            Some(e) if e.starts_with("Stopped: ") => self.fail(format!("{verb}{}: {e}{hint}", batch.label)),
             Some(e) if n > 0 => self.fail(format!("{verb}{}: stopped after {n} steps: {e}{hint}", batch.label)),
             Some(e) => self.fail(format!("{verb}{}: {e}", batch.label)),
             None => {
@@ -667,6 +695,37 @@ impl App {
                 self.info(format!("{verb}{}{note}{hint}", batch.label))
             }
         }
+    }
+
+    /// Whether these are folders, as far as the lists shown know.
+    fn known_folders(&self, paths: &[PathBuf]) -> Vec<Option<bool>> {
+        let shown = self.entries.iter().chain(self.panel.iter().flat_map(|p| p.entries.iter()));
+        let known: HashMap<&Path, bool> = shown.map(|e| (e.path.as_path(), e.is_dir && !e.is_symlink)).collect();
+        paths.iter().map(|p| known.get(p.as_path()).copied()).collect()
+    }
+
+    /// How many files these are, with those in the folders (counted already, or from the
+    /// drive's index); 0 if that isn't known: nothing is counted for it.
+    pub(super) fn files_in(&self, paths: &[PathBuf]) -> u64 {
+        let each = self.known_folders(paths).into_iter().zip(paths).map(|(folder, p)| if folder? { self.sizes.files(p) } else { Some(1) });
+        each.sum::<Option<u64>>().unwrap_or(0)
+    }
+
+    /// How many of these are folders with a file somewhere below. Looked up on the disk, but
+    /// not waited for long: a slow drive counts as "has files", so it's asked about.
+    pub(super) fn folders_with_files(&self, paths: &[PathBuf]) -> usize {
+        let known = self.known_folders(paths);
+        let maybe: Vec<PathBuf> = paths.iter().zip(&known).filter(|(_, k)| **k != Some(false)).map(|(p, _)| p.clone()).collect();
+        if maybe.is_empty() {
+            return 0;
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let n = maybe.iter().filter(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()) && has_files_below(p)).count();
+            let _ = tx.send(n);
+        });
+        let sure = known.iter().filter(|k| **k == Some(true)).count();
+        rx.recv_timeout(self.list_wait).unwrap_or(sure.max(1))
     }
 
     /// A command for the focused item while the cursor hasn't been put anywhere yet and
@@ -1196,9 +1255,33 @@ impl App {
 }
 
 impl App {
+    /// The main lane's job is done: the next one's turn.
+    pub(super) fn next_job(&mut self) -> Option<Queued> {
+        let done = self.lane_main.pop_front();
+        self.jobs_done = if self.lane_main.is_empty() { 0 } else { self.jobs_done + 1 };
+        if let Some(next) = self.lane_main.front() {
+            self.progress = Some(ops::Progress { label: next.label.clone(), ..Default::default() });
+            self.progress_clock = None;
+        }
+        done
+    }
+
+    /// Which job runs, of how many (None: only one).
+    pub fn job_of(&self) -> Option<(usize, usize)> {
+        let all = self.jobs_done + self.lane_main.len();
+        (all > 1 && !self.lane_main.is_empty()).then_some((self.jobs_done + 1, all))
+    }
+
     /// The queues changed: what they touch, again.
     pub(super) fn busy_changed(&mut self) {
-        self.busy_paths = self.lane_main.iter().chain(self.lane_quick.iter()).flatten().flatten().cloned().collect();
+        let queued = || self.lane_main.iter().chain(self.lane_quick.iter());
+        let paths = |q: &Queued| q.touches.clone().unwrap_or_default();
+        self.busy_paths = queued().flat_map(paths).collect();
+        let leaving: HashSet<PathBuf> = queued().filter(|q| q.leaves).flat_map(paths).collect();
+        if leaving != self.leaving {
+            self.leaving = leaving;
+            self.rebuild(None);
+        }
     }
 
     /// Whether an item is in a queued operation, itself or inside a folder that is:

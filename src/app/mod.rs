@@ -76,6 +76,16 @@ pub enum Msg {
     Git(PathBuf, Option<crate::git::Status>),
 }
 
+/// A request in a lane.
+#[derive(Default)]
+struct Queued {
+    label: String,
+    /// The paths it touches (None: not known).
+    touches: Option<Vec<PathBuf>>,
+    /// They go (trash, delete): their rows are gone already.
+    leaves: bool,
+}
+
 /// A folder listing taking longer than [`LIST_WAIT`]: it arrives as [`Msg::Listed`].
 pub struct Loading {
     pub dir: PathBuf,
@@ -974,8 +984,13 @@ pub struct App {
     /// long copy (unless they touch what it touches).
     quick: ops::Worker,
     /// What the requests in each lane touch, oldest first (popped as each is done).
-    lane_main: std::collections::VecDeque<Option<Vec<PathBuf>>>,
-    lane_quick: std::collections::VecDeque<Option<Vec<PathBuf>>>,
+    lane_main: std::collections::VecDeque<Queued>,
+    lane_quick: std::collections::VecDeque<Queued>,
+    /// Jobs of the main lane done since it was last empty ("Job 2/4").
+    jobs_done: usize,
+    /// What queued operations trash or delete: not listed any more (what they fail to
+    /// remove shows again when they end).
+    pub(crate) leaving: HashSet<PathBuf>,
     /// What the queued operations touch (both lanes), for the marks in the lists.
     busy_paths: HashSet<PathBuf>,
     /// Names the running batch is done with: no longer marked.
@@ -1213,6 +1228,8 @@ impl App {
             quick,
             lane_main: Default::default(),
             lane_quick: Default::default(),
+            jobs_done: 0,
+            leaving: HashSet::new(),
             busy_paths: HashSet::new(),
             busy_done: HashSet::new(),
             undo: ops::load_undo(env.undo.as_deref()),

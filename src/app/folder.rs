@@ -391,7 +391,7 @@ impl App {
                 _ => None,
             }
         });
-        self.view = (0..self.entries.len()).filter(|&i| self.show_hidden || !self.entries[i].hidden).collect();
+        self.view = (0..self.entries.len()).filter(|&i| (self.show_hidden || !self.entries[i].hidden) && !self.leaving.contains(&self.entries[i].path)).collect();
         let dirs: Vec<(PathBuf, Option<i64>)> =
             self.view.iter().map(|&i| &self.entries[i]).filter(|e| e.is_dir && !e.is_symlink).map(|e| (e.path.clone(), Some(crate::sizes::millis(e.modified)))).collect();
         // (not while it's being read: that would hold up the reading)

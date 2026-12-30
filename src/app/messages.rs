@@ -1260,11 +1260,11 @@ impl App {
                 }
             }
             Msg::Ops(ops::Event::Done { batch, error, kind, names }) => {
-                self.lane_main.pop_front();
+                let job = self.next_job();
                 self.busy_done.clear();
                 self.busy_changed();
                 let partial = ops::partial_copy(&batch, error.as_deref());
-                self.op_done(batch, error.clone(), kind);
+                self.op_done(batch, error.clone(), kind, job);
                 self.ask_names(names);
                 // a copy stopped part way: what it copied stays until you say otherwise
                 if let (Some(to), Some(e), Mode::Normal) = (partial, error, &self.mode) {
@@ -1279,9 +1279,9 @@ impl App {
             // the quick lane's progress isn't shown: it's over at once
             Msg::QuickOps(ops::Event::Progress(_)) => {}
             Msg::QuickOps(ops::Event::Done { batch, error, kind, names }) => {
-                self.lane_quick.pop_front();
+                let job = self.lane_quick.pop_front();
                 self.busy_changed();
-                self.op_done(batch, error, kind);
+                self.op_done(batch, error, kind, job);
                 self.ask_names(names);
             }
         }

@@ -30,6 +30,10 @@
   they did the same as `Shift+↑↓`: seek). On a picture `Home` `End` go to the first and last
   file (they did nothing). In a PDF or video, `Home` `End` go to its start and
   end, not just one step.
+- **Deleting and trashing don't keep you waiting**: the rows leave the lists as soon as it
+  starts, the status bar shows how far it is, and Ctrl+C stops it also inside a folder that
+  is deleted for good (it says how many files are gone). What stays shows again.
+- **The status bar numbers the jobs** when several are queued: `Job 2/4: Deleting 23 items`.
 - **Big folders on slow drives show while they are read**: the items appear as they come,
   the frame counts them (`reading… 812`), and you can move and open right away. Leaving a
   folder stops reading it, and folder sizes wait meanwhile. What you delete or move leaves

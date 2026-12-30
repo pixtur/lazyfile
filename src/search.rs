@@ -884,12 +884,20 @@ impl Search {
         self.refresh();
     }
 
-    /// An operation finished: rows gone to the trash whose item is back (undone) show
-    /// again.
-    pub fn unremoved(&mut self) {
+    /// An operation finished: rows gone to the trash whose item is back (undone), or never
+    /// went, show again. `back`: what may be there (only that is looked up on the disk).
+    pub fn unremoved(&mut self, back: &HashSet<&Path>) {
+        if back.is_empty() || self.gone.is_empty() {
+            return;
+        }
         let before = self.gone.len();
         let (root, paths) = (&self.root, &self.paths);
-        self.gone.retain(|&i| paths.get(i).is_some_and(|p| !root.join(&p.0).exists()));
+        self.gone.retain(|&i| {
+            paths.get(i).is_some_and(|p| {
+                let full = root.join(&p.0);
+                !(full.ancestors().any(|a| back.contains(a)) && crate::ops::exists(&full))
+            })
+        });
         if self.gone.len() != before {
             self.filter_in_place();
         }

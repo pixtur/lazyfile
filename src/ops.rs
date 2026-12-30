@@ -171,7 +171,8 @@ pub enum Request {
     Copy { sources: Vec<PathBuf>, dest: PathBuf, conflict: Conflict, names: Names, under: Option<PathBuf> },
     Move { sources: Vec<PathBuf>, dest: PathBuf, conflict: Conflict, names: Names, under: Option<PathBuf> },
     Trash { paths: Vec<PathBuf> },
-    Delete { paths: Vec<PathBuf> },
+    /// `files`: how many are in them, as far as known (0: not), for the progress.
+    Delete { paths: Vec<PathBuf>, files: u64 },
     Rename { pairs: Vec<(PathBuf, PathBuf)> },
     Create { path: PathBuf, dir: bool },
     /// A new folder (an existing one: as it is), the items moved into it: one batch, one
@@ -214,7 +215,7 @@ impl Request {
         };
         Some(match self {
             Request::Copy { sources, dest, under, .. } | Request::Move { sources, dest, under, .. } => into(sources, dest, under.as_deref()),
-            Request::Trash { paths } | Request::Delete { paths } | Request::Chmod { paths, .. } => paths.clone(),
+            Request::Trash { paths } | Request::Delete { paths, .. } | Request::Chmod { paths, .. } => paths.clone(),
             Request::Rename { pairs } => pairs.iter().flat_map(|(a, b)| [a.clone(), b.clone()]).collect(),
             Request::Create { path, .. } | Request::Write { path, .. } => vec![path.clone()],
             Request::Group { dir, sources } => [dir.clone()].into_iter().chain(into(sources, dir, None)).collect(),
@@ -260,7 +261,7 @@ impl Request {
             Request::Duplicate { .. } => "Duplicate 1 item".to_string(),
             Request::Move { sources, .. } => format!("Move {}", n(sources.len())),
             Request::Trash { paths } => format!("Trash {}", n(paths.len())),
-            Request::Delete { paths } => format!("Delete {}", n(paths.len())),
+            Request::Delete { paths, .. } => format!("Delete {}", n(paths.len())),
             Request::Rename { pairs } => format!("Rename {}", n(pairs.len())),
             Request::Create { path, dir } => {
                 format!("New {} {}", if *dir { "folder" } else { "file" }, path.file_name().unwrap_or_default().to_string_lossy())
@@ -483,7 +484,7 @@ pub fn run(req: Request, ctx: &mut Ctx) -> (Batch, Option<String>) {
         Request::Move { sources, dest, conflict, under, .. } => transfer(&sources, &dest, conflict, true, under.as_deref(), &mut batch, ctx),
         // (an item inside another of them went with it)
         Request::Trash { paths } => trash_all(&paths, &mut batch, ctx),
-        Request::Delete { paths } => outermost(&paths).try_for_each(|p| do_step(Planned::Delete(p.clone()), &mut batch, ctx)),
+        Request::Delete { paths, files } => delete_all(&paths, files, &mut batch, ctx),
         Request::Rename { pairs } => rename_all(&pairs, &mut batch, ctx),
         // a folder: the missing folders on the way made too, the outermost first (one batch:
         // undone together, the innermost first)
@@ -615,8 +616,14 @@ fn do_step(p: Planned, batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
             Step::Trashed { path }
         }
         Planned::Delete(path) => {
-            let m = std::fs::symlink_metadata(&path)?;
-            if m.is_dir() { std::fs::remove_dir_all(&path)? } else { std::fs::remove_file(&path)? }
+            let before = PROGRESS.with(|p| p.borrow().done);
+            if let Err(e) = crate::remove::remove(&path, &mut |_| gone_one(ctx)) {
+                let files = PROGRESS.with(|p| p.borrow().done) - before;
+                if files > 0 {
+                    ctx.journal.write("partly", &batch.label, &serde_json::json!({ "path": path, "files_gone": files }));
+                }
+                return Err(e.context(path.display().to_string()));
+            }
             Step::Deleted { path }
         }
         Planned::Restore(path) => {
@@ -787,13 +794,19 @@ pub fn partial_copy(batch: &Batch, error: Option<&str>) -> Option<PathBuf> {
 /// Each item to the trash. One that's no longer there is skipped and counted (a search can
 /// still show what has gone since); all of them gone is an error, as is anything else.
 fn trash_all(paths: &[PathBuf], batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
+    // (a folder goes as one item, however much is in it)
+    PROGRESS.with(|p| *p.borrow_mut() = Progress { label: batch.label.clone(), total: outermost(paths).count() as u64, ..Default::default() });
     let res = outermost(paths).try_for_each(|p| {
+        PROGRESS.with(|q| q.borrow_mut().current = p.file_name().unwrap_or_default().to_string_lossy().into_owned());
+        report(ctx, 0, false);
         if !ctx.cancel.load(Ordering::Relaxed) && is_gone(p) {
             ctx.journal.write("skipped", &batch.label, &serde_json::json!({ "gone": p }));
             batch.missing.push(p.clone());
             return Ok(());
         }
-        do_step(Planned::Trash(p.clone()), batch, ctx)
+        do_step(Planned::Trash(p.clone()), batch, ctx)?;
+        report(ctx, 1, false);
+        Ok(())
     });
     match batch.missing.as_slice() {
         [] => {}
@@ -802,6 +815,32 @@ fn trash_all(paths: &[PathBuf], batch: &mut Batch, ctx: &mut Ctx) -> Result<()> 
         some => batch.note = Some(format!("{} no longer there, skipped", some.len())),
     }
     res
+}
+
+/// Delete these for good, file by file: it can be stopped anywhere, and says how far it got.
+fn delete_all(paths: &[PathBuf], files: u64, batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
+    PROGRESS.with(|p| *p.borrow_mut() = Progress { label: batch.label.clone(), total: files, ..Default::default() });
+    let res = outermost(paths).try_for_each(|p| {
+        PROGRESS.with(|q| q.borrow_mut().current = p.file_name().unwrap_or_default().to_string_lossy().into_owned());
+        report(ctx, 0, false);
+        do_step(Planned::Delete(p.clone()), batch, ctx)
+    });
+    let gone = PROGRESS.with(|p| p.borrow().done);
+    let stopped = ctx.cancel.load(Ordering::Relaxed);
+    res.map_err(|e| match (gone, stopped) {
+        (0, _) => e,
+        (n, true) => anyhow!("Stopped: {n} file{} already gone for good, the rest is still there", if n == 1 { " is" } else { "s are" }),
+        (n, false) => anyhow!("{e:#} ({n} file{} already gone for good, the rest is still there)", if n == 1 { " is" } else { "s are" }),
+    })
+}
+
+/// One more file is deleted; an error once it should stop.
+fn gone_one(ctx: &mut Ctx) -> Result<()> {
+    report(ctx, 1, false);
+    if ctx.cancel.load(Ordering::Relaxed) {
+        bail!("cancelled");
+    }
+    Ok(())
 }
 
 /// Not there, for certain (one that can't be read isn't gone).
@@ -2290,10 +2329,50 @@ mod tests {
     }
 
     #[test]
+    fn deleting_a_folder_reports_each_file_and_stops_inside_it() {
+        let t = setup();
+        std::fs::create_dir_all(t.p("big/in")).unwrap();
+        for i in 0..10 {
+            std::fs::write(t.p(&format!("big/in/{i}")), "x").unwrap();
+        }
+        // stopped after the fourth file
+        let cancel = AtomicBool::new(false);
+        let mut seen = Vec::new();
+        let mut p = |x: &Progress| {
+            seen.push((x.done, x.total));
+            if x.done == 4 {
+                cancel.store(true, Ordering::Relaxed);
+            }
+        };
+        let mut ctx = Ctx { trash: &t.trash, journal: &t.journal, cancel: &cancel, progress: &mut p };
+        let (b, e) = run(Request::Delete { paths: vec![t.p("big")], files: 10 }, &mut ctx);
+        assert!(b.steps.is_empty(), "it isn't gone");
+        assert!(e.unwrap().starts_with("Stopped: 4 files are already gone for good"));
+        assert_eq!(seen.last(), Some(&(4, 10)));
+        assert_eq!(std::fs::read_dir(t.p("big/in")).unwrap().count(), 6);
+        let log = std::fs::read_to_string(t.journal.path.as_ref().unwrap()).unwrap();
+        assert!(log.contains("\"partly\"") && log.contains("\"files_gone\":4"), "{log}");
+        // then all of it
+        let seen = t.run_reporting(Request::Delete { paths: vec![t.p("big")], files: 6 });
+        assert_eq!(seen.last().map(|p| p.done), Some(6));
+        assert!(!t.p("big").exists());
+    }
+
+    #[test]
+    fn trashing_reports_the_items() {
+        let t = setup();
+        for n in ["one", "two", "three"] {
+            std::fs::write(t.p(n), "x").unwrap();
+        }
+        let seen = t.run_reporting(Request::Trash { paths: ["one", "two", "three"].map(|n| t.p(n)).to_vec() });
+        assert_eq!(seen.last().map(|p| (p.done, p.total)), Some((3, 3)));
+    }
+
+    #[test]
     fn delete_is_not_undoable() {
         let t = setup();
         t.write("f.txt", "x");
-        let b = t.ok(Request::Delete { paths: vec![t.p("f.txt")] });
+        let b = t.ok(Request::Delete { paths: vec![t.p("f.txt")], files: 0 });
         assert!(!b.undoable());
         assert!(!t.p("f.txt").exists());
     }

@@ -2632,7 +2632,7 @@ fn the_footer_shows_progress_and_how_to_stop_and_the_panel_closes_with_a_click()
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 30)).unwrap();
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
     let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
-    assert!(screen.contains("Copy 3 items ⣿⣿⣿⣿⣿⣀⣀⣀⣀⣀ 50% · photos  ctrl-c stop"), "progress with a bar and the way to stop");
+    assert!(screen.contains("Copying 3 items ⣿⣿⣿⣿⣿⣀⣀⣀⣀⣀ 50% · photos  ctrl-c stop"), "progress with a bar and the way to stop");
     // running a while: the time left instead of the item (half done in 10 min: 10 more)
     app.progress_clock = Some((("Copy 3 items".into(), 100), Instant::now() - Duration::from_secs(600)));
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
@@ -2709,7 +2709,7 @@ fn quitting_while_copying_asks_first() {
     app.on_key(ch('Q'));
     app.on_key(ch('w'));
     assert!(!app.worker.cancel.load(std::sync::atomic::Ordering::Relaxed));
-    app.op_done(ops::Batch::new("Copy 462 items"), None, DoneKind::Do);
+    app.op_done(ops::Batch::new("Copy 462 items"), None, DoneKind::Do, None);
     assert!(app.quit, "quits once done");
     // s: stop, then quit
     app.quit = false;
@@ -3534,7 +3534,7 @@ fn items_in_a_running_copy_are_marked_until_done() {
     let name = |p: &PathBuf| p.file_name().unwrap().to_string_lossy().into_owned();
     // as if a copy of both were queued and working on the first
     app.pending = 1;
-    app.lane_main.push_back(Some(files.clone()));
+    app.lane_main.push_back(Queued { touches: Some(files.clone()), ..Default::default() });
     app.busy_changed();
     let prog = |current: &str| ops::Progress { label: "Copy 2 items".into(), done: 1, total: 10, current: current.into(), ..Default::default() };
     app.on_msg(Msg::Ops(ops::Event::Progress(prog(&name(a)))));
@@ -6063,7 +6063,7 @@ fn inside_a_folder_being_copied_rows_are_marked_too() {
     std::fs::create_dir_all(&other).unwrap();
     // a copy of videos and other queued, now at videos/b/1.mov
     app.pending = 1;
-    app.lane_main.push_back(Some(vec![v.clone(), other.clone()]));
+    app.lane_main.push_back(Queued { touches: Some(vec![v.clone(), other.clone()]), ..Default::default() });
     app.busy_changed();
     let at = |within: &str| ops::Progress { label: "Copy 2 items".into(), done: 1, total: 10, current: "videos".into(), within: within.into(), ..Default::default() };
     app.on_msg(Msg::Ops(ops::Event::Progress(at("b/1.mov"))));
@@ -7896,4 +7896,109 @@ fn a_deleted_row_leaves_at_once_and_a_late_part_does_not_bring_it_back() {
     assert!(!names(&app).contains(&"d.txt".to_string()) && at(&app) == "f.txt", "{:?}", names(&app));
     assert!(run_until(&mut app, 5000, |a| a.loading.is_none()));
     assert_eq!((names(&app), at(&app)), (vec!["b.txt".to_string(), "f.txt".into(), "h.txt".into()], "f.txt"));
+}
+
+fn screen(app: &mut App) -> String {
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(180, 20)).unwrap();
+    term.draw(|f| crate::ui::draw(f, app)).unwrap();
+    term.backend().buffer().content().iter().map(|c| c.symbol()).collect()
+}
+
+/// The worker held back: what is sent isn't taken until this is given to `let_go`.
+fn hold_worker(app: &mut App) -> std::sync::mpsc::Receiver<ops::Request> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    app.worker.tx = tx;
+    rx
+}
+
+/// Run the next request held back as the worker would; stopped before it if `cancel`.
+fn run_next(app: &mut App, d: &tempfile::TempDir, held: &std::sync::mpsc::Receiver<ops::Request>, cancel: bool) {
+    let env = test_env(d.path());
+    let journal = ops::Journal::at(env.journal.clone());
+    let cancel = std::sync::atomic::AtomicBool::new(cancel);
+    let mut ctx = ops::Ctx { trash: env.trash.as_ref(), journal: &journal, cancel: &cancel, progress: &mut |_| {} };
+    let (batch, error) = ops::run(held.try_recv().unwrap(), &mut ctx);
+    app.on_msg(Msg::Ops(ops::Event::Done { batch, error, kind: DoneKind::Do, names: None }));
+}
+
+#[test]
+fn rows_leave_when_deleting_starts_and_what_stays_comes_back() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    app.open_panel(&r);
+    let held = hold_worker(&mut app);
+    let (a, b) = (r.join("alpha.txt"), r.join("beta.rs"));
+    app.selection.extend([a.clone(), b.clone()]);
+    app.trash_targets(true);
+    app.on_key(ch('y'));
+    // gone from both lists and the selection, though nothing ran yet
+    assert!(a.exists() && app.selection.is_empty());
+    assert!(!names(&app).iter().any(|n| n == "alpha.txt" || n == "beta.rs"));
+    let text = screen(&mut app);
+    assert!(!text.contains("alpha.txt") && text.contains("Deleting 2 items"), "{text}");
+    // reading the folder again meanwhile doesn't bring them back
+    app.reload();
+    assert!(!names(&app).contains(&"alpha.txt".to_string()));
+    // undo now would take back something else
+    app.undo.push(ops::Batch::new("Earlier"));
+    app.undo_last();
+    assert!(app.undo.len() == 1 && app.message.as_ref().unwrap().0.contains("Still removing 2 items"));
+    // stopped before it did anything: they are back, and said
+    run_next(&mut app, &d, &held, true);
+    assert!(names(&app).contains(&"alpha.txt".to_string()) && names(&app).contains(&"beta.rs".to_string()));
+    assert!(app.leaving.is_empty() && app.pending == 0 && screen(&mut app).contains("alpha.txt"));
+    assert!(app.message.as_ref().unwrap().1, "an error");
+    // this time for real
+    app.send(ops::Request::Delete { files: 2, paths: vec![a.clone(), b.clone()] });
+    run_next(&mut app, &d, &held, false);
+    assert!(!a.exists() && !b.exists() && !names(&app).contains(&"alpha.txt".to_string()));
+}
+
+#[test]
+fn a_search_shows_again_what_was_not_deleted() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let held = hold_worker(&mut app);
+    app.on_key(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::CONTROL));
+    for c in "alpha".chars() {
+        app.on_key(ch(c));
+    }
+    wait_search(&mut app);
+    app.send(ops::Request::Trash { paths: vec![r.join("alpha.txt")] });
+    assert!(app.search().unwrap().hits.is_empty());
+    run_next(&mut app, &d, &held, true);
+    assert_eq!(app.search().unwrap().hits.len(), 1);
+}
+
+#[test]
+fn the_status_bar_says_which_job_of_how_many_runs() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let held = hold_worker(&mut app);
+    app.send(ops::Request::Trash { paths: vec![r.join("alpha.txt")] });
+    let text = screen(&mut app);
+    assert!(text.contains("Trashing 1 item") && !text.contains("Job "), "one job isn't numbered");
+    app.send(ops::Request::Delete { files: 0, paths: vec![r.join("beta.rs"), r.join("Cargo.toml")] });
+    assert!(screen(&mut app).contains("Job 1/2: Trashing 1 item"), "the one running, not the one just queued");
+    run_next(&mut app, &d, &held, false);
+    assert!(screen(&mut app).contains("Job 2/2: Deleting 2 items"));
+    app.send(ops::Request::Trash { paths: vec![r.join("src")] });
+    assert!(screen(&mut app).contains("Job 2/3"));
+    run_next(&mut app, &d, &held, false);
+    run_next(&mut app, &d, &held, false);
+    assert!(app.job_of().is_none() && app.pending == 0 && !screen(&mut app).contains("Job "));
+}
+
+#[test]
+fn a_question_does_not_wait_for_a_slow_drive() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    app.list_wait = Duration::ZERO;
+    // a folder: asked, whether or not it could be looked into in time
+    app.trash_paths(vec![r.join("src")], false);
+    assert!(matches!(app.mode, Mode::Confirm { .. }));
+    app.mode = Mode::Normal;
+    // files known from the list need no look at the disk
+    assert_eq!(app.folders_with_files(&[r.join("alpha.txt"), r.join("beta.rs")]), 0);
+    assert_eq!(app.files_in(&[r.join("alpha.txt"), r.join("beta.rs")]), 2);
 }

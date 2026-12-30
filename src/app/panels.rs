@@ -447,7 +447,7 @@ impl App {
             }
             // undo (the last sync, or whatever was last), then compared again
             KeyCode::Char('u' | 'U') => {
-                c.syncing = !self.undo.is_empty();
+                c.syncing = !self.undo.is_empty() && self.leaving.is_empty();
                 self.undo_last();
             }
             // sync: armed and asked once, with the totals; nothing chosen: everything

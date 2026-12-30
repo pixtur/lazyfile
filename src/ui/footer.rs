@@ -39,10 +39,14 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     let mut stop_at: Option<u16> = None;
     let right: Line = if let Some(p) = &app.progress {
         // label, a bar of braille dots, percent, the item now; how to stop it
-        let mut spans = vec![Span::styled(format!("⟳ {} ", p.label), fg(YELLOW))];
+        let mut spans = vec![Span::styled(format!("⟳ {}{} ", app.job_of().map(|(n, all)| format!("Job {n}/{all}: ")).unwrap_or_default(), doing(&p.label)), fg(YELLOW))];
         if p.total > 0 {
             spans.push(Span::styled(braille_bar(p.done as f64 / p.total as f64, 10), fg(YELLOW)));
             spans.push(Span::styled(format!(" {}%", (p.done * 100 / p.total).min(100)), fg(YELLOW)));
+        }
+        // (no total known: how many went so far)
+        if p.total == 0 && p.done > 0 {
+            spans.push(Span::styled(format!("{} deleted", super::grouped(p.done)), fg(YELLOW)));
         }
         // the time left, once there's a rate to go by; until then the item now
         let since = app.progress_clock.as_ref().filter(|((l, t), _)| *l == p.label && *t == p.total).map(|(_, at)| at.elapsed());
@@ -130,6 +134,19 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
         }
         f.render_widget(Paragraph::new(right).style(Style::default().bg(MANTLE)), r);
     }
+}
+
+/// An operation's name while it runs: "Delete 3 items" is "Deleting 3 items".
+fn doing(label: &str) -> String {
+    let (verb, rest) = label.split_once(' ').unwrap_or((label, ""));
+    let ing = match verb {
+        "Copy" => "Copying",
+        "Move" => "Moving",
+        "Trash" => "Trashing",
+        "Delete" => "Deleting",
+        _ => return label.to_string(),
+    };
+    format!("{ing} {rest}")
 }
 
 /// A progress bar of braille dots: two steps per cell, the rest as a faint track.

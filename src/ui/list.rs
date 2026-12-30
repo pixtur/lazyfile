@@ -215,6 +215,10 @@ pub(super) fn draw_list(f: &mut Frame, area: Rect, app: &mut App) {
         f.render_widget(Paragraph::new(Line::styled("  reading…", fg(OVERLAY0).italic())), list);
         return;
     }
+    if app.view.is_empty() && app.entries.iter().any(|e| app.leaving.contains(&e.path)) {
+        f.render_widget(Paragraph::new(Line::styled("  (empty once what goes is gone: see below)", fg(OVERLAY0).italic())), list);
+        return;
+    }
     if app.view.is_empty() {
         f.render_widget(Paragraph::new(Line::styled("  (empty folder)", fg(OVERLAY0).italic())), list);
         return;

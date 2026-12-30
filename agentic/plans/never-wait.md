@@ -23,12 +23,12 @@
 - [ ] Existence checks move into the reader (done for the other list; the main one still asks `is_dir`).
 
 ## Stage 2: delete and trash without waiting
-- [ ] After the yes, the rows leave both panels and the selection at once. The cursor moves to the next row.
-- [ ] A reload during the job keeps them hidden. If one fails or is stopped, whatever is still on disk shows again, with the error.
-- [ ] The status bar shows `Delete 3 items`, a bar and the current file. The total comes from known folder sizes or the drive index; without one it counts up: `1,204 deleted`. No counting pass first, as that is slow on this drive.
-- [ ] Deleting goes file by file, so Ctrl-C stops it inside a folder too. The message says how many are already gone for good.
-- [ ] The trash moves a folder as one item, so its progress counts the selected items.
-- [ ] The check for files inside folders leaves the UI thread; the question appears at once.
+- [x] After the yes, the rows leave both panels and the selection at once. The cursor moves to the next row.
+- [x] A reload during the job keeps them hidden. If one fails or is stopped, whatever is still on disk shows again, with the error.
+- [x] The status bar shows `Delete 3 items`, a bar and the current file. The total comes from known folder sizes or the drive index; without one it counts up: `1,204 deleted`. No counting pass first, as that is slow on this drive.
+- [x] Deleting goes file by file, so Ctrl-C stops it inside a folder too. The message says how many are already gone for good.
+- [x] The trash moves a folder as one item, so its progress counts the selected items.
+- [x] The check for files inside folders leaves the UI thread; the question appears at once.
 
 ## Stage 3: show the index version
 - [ ] If reading takes over 0.2 s, show the indexed rows dimmed: `from the index, checking… 812/1866`.
@@ -38,8 +38,15 @@
 ## Stage 4: enter guessed folders
 - [ ] Enter opens the indexed contents. If the folder is gone: back to the parent, row removed, `"2009" is no longer there`.
 
+## Stage 5: a trash that stays fast on exFAT (to be decided)
+- Measured: trashing one file took under 5 ms with a nearly empty trash; in one job it went from 20 ms to over 100 ms per file as the trash grew from some 1,000 to 5,000 items. Looking up a name there is still quick (0.5 ms), so it is adding entries that gets slow; not proven in isolation yet.
+- Idea: on exFAT each job goes into folders of its own inside the trash, a few hundred files in each (one folder per job would only fill up again within a big job).
+- The trash format (freedesktop) knows items, not jobs: such a folder is one item for other file managers. They show and restore it as one folder, not file by file. Undo in lazyfile puts each file back where it was.
+- [ ] Measure adding entries in small and full folders on a test drive, then decide.
+
 ## File safety
 - A dimmed row is checked on disk before any operation is journaled.
+- While rows are hidden but not gone yet, undo is refused: it would take back the operation before.
 - Hiding a row is only display: the journal is still written before each delete, and links are removed, never followed.
 - "Select all" covers the rows listed so far, and the question says the list is incomplete.
 

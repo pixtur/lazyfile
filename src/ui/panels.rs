@@ -37,9 +37,9 @@ pub(super) fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
         return;
     }
     // its own filter (kept from when it was the active list)
-    let shown: Vec<&crate::listing::Entry> = p.entries.iter().filter(|e| app.show_hidden || !e.hidden).filter(|e| crate::filter::matches(&e.name, &p.filter).is_some()).collect();
+    let shown: Vec<&crate::listing::Entry> = p.entries.iter().filter(|e| (app.show_hidden || !e.hidden) && !app.leaving.contains(&e.path)).filter(|e| crate::filter::matches(&e.name, &p.filter).is_some()).collect();
     if shown.is_empty() {
-        f.render_widget(Paragraph::new(Line::styled(if p.reading() { " reading…" } else if p.filter.is_empty() { " empty" } else { " no match" }, fg(OVERLAY0))), rows);
+        f.render_widget(Paragraph::new(Line::styled(if p.reading() { " reading…" } else if !p.entries.is_empty() && p.filter.is_empty() { going_or_hidden(app, &p.entries) } else if p.filter.is_empty() { " empty" } else { " no match" }, fg(OVERLAY0))), rows);
         return;
     }
     let h = rows.height as usize;
@@ -526,3 +526,8 @@ pub(crate) fn cut_middle(s: &str, room: usize) -> String {
     trunc_start(s, room)
 }
 
+
+/// Why a folder with items shows none.
+fn going_or_hidden(app: &App, entries: &[crate::listing::Entry]) -> &'static str {
+    if entries.iter().any(|e| app.leaving.contains(&e.path)) { " empty once what goes is gone" } else { " only hidden files" }
+}

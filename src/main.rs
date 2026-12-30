@@ -33,6 +33,7 @@ mod pack;
 mod pause;
 mod places;
 mod preview;
+mod remove;
 mod rename;
 mod search;
 mod sizes;
