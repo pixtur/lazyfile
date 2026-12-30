@@ -9410,6 +9410,10 @@ fn compare_two_selected_files_shows_their_differences() {
         for (text, color) in [("the new end", "green"), ("the old end", "blue"), ("script-v03.md", "green"), ("script-v02.md", "blue")] {
             assert_eq!(bar_of(&mut app, text), color, "{text}");
         }
+        // whichever side is newer: old above new, names and lines
+        let s = screen_text(&mut app);
+        let at = |t: &str| s.find(t).unwrap_or_else(|| panic!("{t}: {s}"));
+        assert!(at("script-v02.md") < at("script-v03.md") && at("the old end") < at("the new end"), "{s}");
         app.on_key(KeyEvent::new(KeyCode::Char('x'), KeyModifiers::CONTROL));
         done(&mut app);
     }
@@ -9517,9 +9521,9 @@ fn the_strip_of_changes_stays_shows_where_you_are_and_takes_clicks() {
         (buf.content().chunks(170).map(|l| l.iter().map(|c| c.symbol()).collect()).collect(), (lit[0] - at.x, lit[lit.len() - 1] - at.x))
     };
     let (screen, (from, _)) = draw(&mut app);
-    let head = screen.iter().find(|l| l.contains("10 new · 10 old")).unwrap_or_else(|| panic!("{screen:#?}")).clone();
+    let head = screen.iter().find(|l| l.contains("10 old · 10 new")).unwrap_or_else(|| panic!("{screen:#?}")).clone();
     let at = |t: &str| head.rfind(t).unwrap_or_else(|| panic!("{t}: {head}"));
-    assert!(at("long.txt") < at("10 new · 10 old lines") && at("10 old") < at("left is newer by 2h"), "one line: {head}");
+    assert!(at("long.txt") < at("10 old · 10 new lines") && at("10 new") < at("left is newer by 2h"), "one line: {head}");
     assert_eq!(from, 0, "at the top");
     let y = app.hits.diff_strip.as_ref().unwrap().area.y as usize;
     let strip_x = app.hits.diff_strip.as_ref().unwrap().area.x as usize;
@@ -9539,12 +9543,12 @@ fn the_strip_of_changes_stays_shows_where_you_are_and_takes_clicks() {
     app.on_mouse(click(MouseEventKind::Down(MouseButton::Left), x));
     let (screen, (from, to)) = draw(&mut app);
     assert!(screen.iter().any(|l| l.contains("line 550 new")), "{screen:#?}");
-    assert!(screen.iter().any(|l| l.contains("10 new · 10 old lines")), "stays");
+    assert!(screen.iter().any(|l| l.contains("10 old · 10 new lines")), "stays");
     assert!(from <= x - strip.x && x - strip.x <= to, "{from}..{to}: {}", x - strip.x);
     // dragged to the end; let go: over
     app.on_mouse(click(MouseEventKind::Drag(MouseButton::Left), strip.right() + 3));
     let (screen, (_, to)) = draw(&mut app);
-    assert!(screen.iter().any(|l| l.contains("line 950 old")) && to == strip.width - 1, "{to}: {screen:#?}");
+    assert!(screen.iter().any(|l| l.contains("line 950 new")) && to == strip.width - 1, "{to}: {screen:#?}");
     app.on_mouse(click(MouseEventKind::Up(MouseButton::Left), strip.x));
     app.on_mouse(click(MouseEventKind::Drag(MouseButton::Left), strip.x));
     assert!(draw(&mut app).1.1 == strip.width - 1);
@@ -9981,4 +9985,46 @@ fn hovering_something_moved_shows_where_it_went() {
     let at = look(&mut app, Some((true, row("m-1.txt"))));
     assert!(at(one).2.contains('╯') && at(row("m-1.txt")).0 != plain && at(row("m-1.txt")).1 != plain);
     assert!(matches!(&app.mode, Mode::Compare(c) if c.cursor == one), "hovering changes nothing");
+}
+
+#[test]
+fn the_strip_shows_the_old_above_the_new_in_both_layouts() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    // the left one newer; each has a line of its own in another place
+    let text = |own: usize, mark: &str| (0..100).map(|i| if i == own { format!("line {i}\n{mark}\n") } else { format!("line {i}\n") }).collect::<String>();
+    std::fs::write(r.join("a-left.md"), text(20, "only new")).unwrap();
+    std::fs::write(r.join("b-right.md"), text(70, "only old")).unwrap();
+    let past = std::time::SystemTime::now() - Duration::from_secs(5400);
+    std::fs::File::options().write(true).open(r.join("b-right.md")).unwrap().set_modified(past).unwrap();
+    app.selection.extend([r.join("a-left.md"), r.join("b-right.md")]);
+    app.start_compare();
+    let t = Instant::now();
+    while !matches!(&app.mode, Mode::Compare(c) if !c.diffs.is_empty()) {
+        assert!(t.elapsed() < Duration::from_secs(5));
+        if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+            app.on_msg(m);
+        }
+    }
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(110, 40)).unwrap();
+    for beside in [false, true] {
+        app.beside = beside;
+        app.mouse = None;
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        let strip = app.hits.diff_strip.clone().unwrap();
+        let buf = term.backend().buffer().clone();
+        // the dots of a row: the columns, and whether they are green
+        let dots = |row: u16| -> Vec<(u16, bool)> {
+            strip.area.columns().map(|c| (c.x, strip.area.y + row)).filter(|&p| buf[p].symbol() != " ").map(|p| { let ratatui::style::Color::Rgb(_, g, b) = buf[p].fg else { panic!() }; (p.0, g > b) }).collect()
+        };
+        let (old, new) = (dots(0), dots(1));
+        assert!(!old.is_empty() && old.iter().all(|d| !d.1) && !new.is_empty() && new.iter().all(|d| d.1), "beside {beside}: {old:?} {new:?}");
+        // the line under the mouse lights the row its dots are in
+        for (text, row) in [("only new", 1), ("only old", 0)] {
+            let at = strip.area.width;
+            let y = (strip.text.y..strip.text.bottom()).find(|&y| (0..110).map(|x| buf[(x, y)].symbol()).collect::<String>().contains(text)).unwrap_or_else(|| panic!("{text}, {at}"));
+            let (_, spot) = strip.line_under(strip.text.x + 5, y).unwrap();
+            assert_eq!((spot.y, spot.height), (strip.area.y + row, 1), "{text}, beside {beside}");
+        }
+    }
 }

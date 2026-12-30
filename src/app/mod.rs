@@ -269,6 +269,9 @@ pub struct DiffStrip {
     pub rows: Vec<DiffRow>,
     /// Side by side: the column between the two.
     pub split: Option<u16>,
+    /// The right side's dots are the upper ones (side by side, the left one newer: the old
+    /// is above here, too).
+    pub turned: bool,
 }
 
 /// A row of the differences as drawn: where it is (of the strip's `total`), whether it is a
@@ -297,6 +300,7 @@ impl DiffStrip {
             Some(split) if row.changed && row.sides == [true, true] => [x < split, x >= split],
             _ => row.sides,
         };
+        let sides = if self.turned { [sides[1], sides[0]] } else { sides };
         let (top, height) = match sides {
             [true, false] => (0, 1),
             [false, true] => (1, 1),

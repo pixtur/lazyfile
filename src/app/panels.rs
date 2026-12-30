@@ -419,7 +419,12 @@ impl App {
                 KeyCode::Home => c.diff_scroll = 0,
                 // (drawing stops at the end)
                 KeyCode::End => c.diff_scroll = usize::MAX / 2,
-                KeyCode::Char('x') if ctrl => c.swap(),
+                KeyCode::Char('x') if ctrl => {
+                    c.swap();
+                    if !self.beside {
+                        self.info("Swapped: it shows side by side (s). One above the other, the older comes first");
+                    }
+                }
                 KeyCode::F(5) => self.run_compare(),
                 KeyCode::Esc | KeyCode::Char('q' | 'h') | KeyCode::Left | KeyCode::Backspace => {
                     c.stop.store(true, std::sync::atomic::Ordering::Relaxed);

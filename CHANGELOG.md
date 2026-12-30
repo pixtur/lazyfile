@@ -51,7 +51,8 @@ made room for two panels and a jump list.
   Its dots show both files side by side. In the differences green is new and blue is old, whichever
   side they are on, and the old version of a changed word is struck through.
   Changed lines are marked more quietly, and long ones wrap under their text.
-- `s` while reading the differences of two texts puts them side by side.
+- `s` while reading the differences of two texts puts them side by side. Stacked, the old lines come
+  first, then the new ones, whichever side is newer.
 - **Every scrollbar can be dragged**: now also in the preview, the second panel, the list of commands,
   a command's output and the differences of two files.
 - Darker background and footer, for more contrast.

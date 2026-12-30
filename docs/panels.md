@@ -74,14 +74,15 @@ rate so far, and choosing and syncing wait until it's done.
   changed words marked, other files as a hex dump of the differing bytes. `→` widens
   it to read. The line on top says how much is new and old, and which side is newer.
 - **The strip** above the differences is the whole file, a dot where something changed:
-  the left side above, the right one below it, lined up as if the files were side by side.
+  the old lines above, the new ones below them, lined up as if the files were side by side.
   When the differences need scrolling, the part in view is lit. The strip stays while you
   scroll; click or drag on it to go there. With the mouse over a line below, its place
   on the strip lights up, in the dots of its side.
 - **`s`** while reading puts the two sides next to each other, each changed line beside its new
   version; again: one above the other. lazyfile remembers it. Hex dumps, and panes less than 40
   columns wide, stay stacked.
-- **Colors** in the differences: green is new, blue is old, and
+- **Order and colors** in the differences: one above the other, the old lines come first, then the
+  new ones, whichever side they are on. Green is new, blue is old, and
   the words that were replaced are struck through. When neither side is newer: yellow
   left, purple right. (In the list, the colors are the direction: green to the right, blue to
   the left.)
@@ -130,7 +131,7 @@ line with the changed words marked, other files as a hex dump of the differing b
 lines of the newer file are green, those of the older one blue. It says so when
 the contents are the same, or only the line breaks differ.
 
-`↑↓` `PgUp` `PgDn` `Home` `End` scroll, `s` puts the two side by side (again: one above the other), `w` wraps long lines, `Ctrl+X` swaps the two, `F5` reads
+`↑↓` `PgUp` `PgDn` `Home` `End` scroll, `s` puts the two side by side (again: one above the other), `w` wraps long lines, `Ctrl+X` swaps the two (side by side; stacked, the older comes first), `F5` reads
 them again, `Esc` goes back.
 
 With two panels, one file selected on each side works the same. Two selected on the same side

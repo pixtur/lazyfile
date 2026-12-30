@@ -32,6 +32,18 @@ fn side_colors(newer: Option<bool>) -> [Color; 2] {
     }
 }
 
+/// The narrowest the two sides fit beside each other.
+const BESIDE_W: usize = 40;
+
+/// The differences in the order they are shown, and which side is newer in that: one above
+/// the other, the old lines come first, whichever side they are on; side by side, left is
+/// left.
+fn in_order(d: &crate::compare::Diff, newer: Option<bool>, beside: bool, width: usize) -> (std::borrow::Cow<'_, crate::compare::Diff>, Option<bool>) {
+    use std::borrow::Cow;
+    let beside = beside && width >= BESIDE_W && matches!(d, crate::compare::Diff::Text { .. });
+    if newer == Some(true) && !beside { (Cow::Owned(d.mirrored()), Some(false)) } else { (Cow::Borrowed(d), newer) }
+}
+
 /// How much differs, by side: `62 new · 11 old lines` when one side is newer (`newer`: the
 /// left one), else which side they are on.
 fn diff_counts(d: &crate::compare::Diff, newer: Option<bool>) -> Vec<Span<'static>> {
@@ -47,7 +59,13 @@ fn diff_counts(d: &crate::compare::Diff, newer: Option<bool>) -> Vec<Span<'stati
                 Some(false) => ("old", "new", " lines"),
                 None => ("only left", "only right", ""),
             };
-            vec![Span::styled(format!("{left_only} {l}"), fg(lc)), Span::styled(" · ", dim), Span::styled(format!("{right_only} {r}"), fg(rc)), Span::styled(unit, dim)]
+            let mut v = [Span::styled(format!("{left_only} {l}"), fg(lc)), Span::styled(format!("{right_only} {r}"), fg(rc))];
+            // (the old first, as below)
+            if newer == Some(true) {
+                v.reverse();
+            }
+            let [a, b] = v;
+            vec![a, Span::styled(" · ", dim), b, Span::styled(unit, dim)]
         }
         Diff::Binary { differing, .. } => vec![Span::styled(format!("{differing} byte{}", if *differing == 1 { "" } else { "s" }), fg(PEACH)), Span::styled(" differ", dim)],
     }
@@ -160,7 +178,7 @@ fn draw_diff(f: &mut Frame, area: Rect, d: &crate::compare::Diff, look: DiffLook
     let width = area.width as usize;
     let DiffLook { colors, wrap, beside, keep } = look;
     let (body, wrap, split) = match d {
-        Diff::Text { lines, .. } if beside && width >= 40 => (beside_body(d, lines, width, wrap, colors), false, Some(area.x + (area.width - 1) / 2)),
+        Diff::Text { lines, .. } if beside && width >= BESIDE_W => (beside_body(d, lines, width, wrap, colors), false, Some(area.x + (area.width - 1) / 2)),
         _ => (diff_body(d, width, wrap, colors), wrap, None),
     };
     let scroll = keep.and_then(|k| body.at.iter().position(|a| a.0 >= k)).unwrap_or(scroll);
@@ -192,7 +210,10 @@ fn draw_diff(f: &mut Frame, area: Rect, d: &crate::compare::Diff, look: DiffLook
         let a = col(from).min(width.saturating_sub(1));
         let b = (to as u128 * width as u128).div_ceil(body.total.max(1) as u128) as usize;
         let b = b.clamp(a + 1, width.max(a + 1));
-        f.render_widget(Paragraph::new(spots_lines(spots, width, colors).to_vec()), strip_at);
+        // the old above the new, side by side as well
+        let turned = colors[0] == GREEN;
+        let dots = if turned { spots_lines(&[spots[1].clone(), spots[0].clone()], width, [colors[1], colors[0]]) } else { spots_lines(spots, width, colors) };
+        f.render_widget(Paragraph::new(dots.to_vec()), strip_at);
         // (all of it in view: nothing to say)
         if n > fits {
             let lit = Rect { x: strip_at.x + a as u16, width: (b - a) as u16, height: 2, ..strip_at }.intersection(strip_at);
@@ -200,7 +221,7 @@ fn draw_diff(f: &mut Frame, area: Rect, d: &crate::compare::Diff, look: DiffLook
                 f.buffer_mut()[p].bg = SURFACE0;
             }
         }
-        *strip = Some(crate::app::DiffStrip { area: strip_at, at: body.at, total: body.total, text: area, rows: Vec::new(), split });
+        *strip = Some(crate::app::DiffStrip { area: strip_at, at: body.at, total: body.total, text: area, rows: Vec::new(), split, turned });
     }
     // the rows shown, each with its line
     let mut shown: Vec<Line> = Vec::new();
@@ -543,7 +564,12 @@ fn draw_two_files(f: &mut Frame, area: Rect, app: &mut App) {
         let gap = room.saturating_sub(folder.width() + name.width());
         Line::from(vec![Span::styled("▌ ", fg(col)), Span::styled(folder, dim), Span::styled(name, fg(col).bold()), Span::styled(count, fg(col)), Span::raw(" ".repeat(gap)), Span::styled(facts, fg(SUBTEXT))])
     };
+    // (the names in the order of the lines below)
+    let ordered = diff.map(|d| in_order(d, newer, beside, width));
     let mut head = vec![side(&c.left, row.as_ref().and_then(|r| r.left.as_ref()), true), side(&c.right, row.as_ref().and_then(|r| r.right.as_ref()), false)];
+    if ordered.as_ref().is_some_and(|(_, n)| *n != newer) {
+        head.reverse();
+    }
     // (what is said instead of the differences: a little apart)
     if diff.is_none() {
         head.push(Line::raw(""));
@@ -568,10 +594,10 @@ fn draw_two_files(f: &mut Frame, area: Rect, app: &mut App) {
     f.render_widget(Paragraph::new(head), Rect { height: h, ..inner });
     app.hits.list = Rect::default();
     app.hits.preview = area;
-    if let Some(d) = diff {
+    if let Some((d, newer)) = ordered {
         let at = Rect { y: inner.y + h, height: inner.height - h, ..inner };
-        let look = DiffLook { colors, wrap, beside, keep: c.diff_keep.take() };
-        let (offset, total, fits) = draw_diff(f, at, d, look, c.diff_scroll, &mut app.hits.diff_strip);
+        let look = DiffLook { colors: side_colors(newer), wrap, beside, keep: c.diff_keep.take() };
+        let (offset, total, fits) = draw_diff(f, at, &d, look, c.diff_scroll, &mut app.hits.diff_strip);
         c.diff_scroll = offset;
         let below = 2.min(at.height);
         scrollbar(f, &mut app.hits.scrollbars, Rect { y: at.y + below, height: at.height - below, ..area }, crate::app::Scrolls::Differences, [total, fits, offset], LAVENDER);
@@ -1085,18 +1111,21 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
                     // does the strip below it
                     let (name, verdict) = (fl[0].clone(), fl[fl.len() - 1].clone());
                     let at = Rect { x: facts_area.x + 2, width: facts_area.width.saturating_sub(3), y: facts_area.y + 1, height: facts_area.height.saturating_sub(1) };
-                    let d = c.diffs.get(&r.rel);
-                    let counts = Line::from(d.map_or_else(|| vec![Span::styled("reading both…", dim)], |d| diff_counts(d, newer)));
+                    let d = c.diffs.get(&r.rel).map(|d| in_order(d, newer, beside, at.width as usize));
+                    let counts = Line::from(d.as_ref().map_or_else(|| vec![Span::styled("reading both…", dim)], |(d, newer)| diff_counts(d, *newer)));
                     let taken = draw_diff_head(f, at, name, counts, verdict);
-                    if let Some(d) = d {
+                    if let Some((d, newer)) = d {
                         let below = Rect { y: at.y + taken, height: at.height - taken, ..at };
                         let look = DiffLook { colors: side_colors(newer), wrap, beside, keep: c.diff_keep.take() };
-                        c.diff_scroll = draw_diff(f, below, d, look, c.diff_scroll, &mut app.hits.diff_strip).0;
+                        c.diff_scroll = draw_diff(f, below, &d, look, c.diff_scroll, &mut app.hits.diff_strip).0;
                     }
                     return;
                 }
                 let body = match c.diffs.get(&r.rel) {
-                    Some(d) => diff_lines(d, width, wrap, newer),
+                    Some(d) => {
+                        let (d, newer) = in_order(d, newer, false, width);
+                        diff_lines(&d, width, wrap, newer)
+                    }
                     _ => vec![Line::styled("reading both…", dim)],
                 };
                 {

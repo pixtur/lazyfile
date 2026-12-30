@@ -893,6 +893,41 @@ pub enum Diff {
     None(String),
 }
 
+impl Diff {
+    /// The same with left and right changed over (in each changed part the left lines come
+    /// first, as ever).
+    pub fn mirrored(&self) -> Diff {
+        let turned = |[l, r]: &Spots| [r.clone(), l.clone()];
+        match self {
+            Diff::Text { lines, left_only, right_only, spots } => {
+                let mut out = Vec::with_capacity(lines.len());
+                let mut after = Vec::new();
+                for l in lines {
+                    match l {
+                        DLine::Right(t) => out.push(DLine::Left(t.clone())),
+                        DLine::Left(t) => after.push(DLine::Right(t.clone())),
+                        DLine::Same(_) | DLine::Skipped(_) => {
+                            out.append(&mut after);
+                            out.push(l.clone());
+                        }
+                    }
+                }
+                out.append(&mut after);
+                Diff::Text { lines: out, left_only: *right_only, right_only: *left_only, spots: turned(spots) }
+            }
+            Diff::Binary { rows, differing, compared, left_len, right_len, spots } => Diff::Binary {
+                rows: rows.iter().map(|r| HexRow { offset: r.offset, left: r.right.clone(), right: r.left.clone() }).collect(),
+                differing: *differing,
+                compared: *compared,
+                left_len: *right_len,
+                right_len: *left_len,
+                spots: turned(spots),
+            },
+            Diff::None(why) => Diff::None(why.clone()),
+        }
+    }
+}
+
 /// Where in a file the changes are: this many equal parts, each changed or not, on the left
 /// and on the right side.
 pub const SPOTS: usize = 512;
@@ -1148,6 +1183,14 @@ mod diff_tests {
         // each on its side: the end is only on the right
         let [l, r] = spots;
         assert!(l[spot(6, 11)] && r[spot(6, 11)] && !l[spot(7, 11) + 1] && !r[spot(7, 11) + 1] && r[SPOTS - 1] && !l[SPOTS - 1] && !l[0] && !r[0]);
+    }
+
+    #[test]
+    fn mirrored_is_the_other_way_round() {
+        // as if the files had been given the other way, and twice: as before
+        let (a, b) = ("a\nold 1\nold 2\nz\nq\n", "a\nnew\nz\nmore\nq\n");
+        assert_eq!(text_diff(a, b).mirrored(), text_diff(b, a));
+        assert_eq!(text_diff(a, b).mirrored().mirrored(), text_diff(a, b));
     }
 
     #[test]
