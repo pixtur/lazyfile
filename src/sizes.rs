@@ -384,6 +384,16 @@ impl Sizes {
         ix.listing(ix.rel(dir)?, dir)
     }
 
+    /// Asks the drives' indexes for a folder with all below it (for another thread).
+    pub fn below(&self) -> impl Fn(&Path) -> Option<crate::index::Below> + Send + 'static {
+        let state = self.state.clone();
+        move |dir| {
+            let st = state.0.lock().ok()?;
+            let ix = st.indexes.iter().find(|i| dir.starts_with(&i.root))?;
+            ix.below(ix.rel(dir)?, dir)
+        }
+    }
+
     /// What the drive's index knows below `root`, as search items (empty: no index).
     pub fn index_items(&self, root: &Path, hidden: bool, max: usize) -> Vec<crate::search::Item> {
         let (m, _) = &*self.state;

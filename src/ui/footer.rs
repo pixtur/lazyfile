@@ -43,8 +43,7 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
         let mut spans = if p.total == 0 { vec![super::list::busy_mark(true, MANTLE), Span::raw(" ")] } else { vec![] };
         spans.extend([Span::styled(format!("{}{} ", app.job_of().map(|(n, all)| format!("Job {n}/{all}: ")).unwrap_or_default(), doing(&p.label)), fg(YELLOW))]);
         if p.total > 0 {
-            spans.extend(progress_bar(p.done as f64 / p.total as f64, 10, blink(), MANTLE));
-            spans.push(Span::styled(format!(" {}%", (p.done * 100 / p.total).min(100)), fg(YELLOW)));
+            spans.extend(progress_spans(p, MANTLE));
         }
         // (no total known: how many went so far)
         if p.total == 0 && p.done > 0 {
@@ -166,23 +165,52 @@ pub fn time_left(done: u64, total: u64, elapsed: std::time::Duration) -> Option<
     })
 }
 
+/// The bar and percent of an operation: [`progress_bar`] with the large file it is at.
+pub(super) fn progress_spans(p: &crate::ops::Progress, bg: Color) -> Vec<Span<'static>> {
+    let (done, size) = p.file;
+    // (the only file: the bar says it already)
+    let file = (size > 0 && size < p.total / 20 * 19).then(|| done as f64 / size as f64);
+    let mut v = progress_bar(p.done as f64 / p.total as f64, file, 10, blink(), bg);
+    v.push(Span::styled(format!(" {}{}%", if p.about { "~" } else { "" }, (p.done * 100 / p.total).min(100)), fg(YELLOW)));
+    v
+}
+
 /// A progress bar of braille dots, filling dot by dot: each column from the bottom up, the
-/// left one first. The dot being worked on blinks (`on`: lit now); the rest is a faint track.
-pub(super) fn progress_bar(share: f64, cells: usize, on: bool, bg: Color) -> Vec<Span<'static>> {
-    const ORDER: [u32; 8] = [0x40, 0x04, 0x02, 0x01, 0x80, 0x20, 0x10, 0x08];
-    let dots = (share.clamp(0.0, 1.0) * (cells * 8) as f64) as usize;
-    let (full, more) = (dots / 8, dots % 8);
-    let mut done = "⣿".repeat(full);
-    if full < cells {
-        let lit: u32 = ORDER[..more + usize::from(on)].iter().sum();
-        done.push(char::from_u32(0x2800 + lit).unwrap_or(' '));
-    }
-    let track = "⣀".repeat(cells.saturating_sub(full + 1));
-    vec![Span::styled(done, fg(YELLOW)), Span::styled(track, fg(blend(YELLOW, bg, 0.35)))]
+/// left one first. With a large file on the way (`file`: its share), the bottom row of dots
+/// is that file's, over the whole width, and the rows above are the operation's. The dot
+/// being worked on blinks (`on`: lit now); cells not reached are a faint track.
+fn progress_bar(share: f64, file: Option<f64>, cells: usize, on: bool, bg: Color) -> Vec<Span<'static>> {
+    const ALL: [u32; 8] = [0x40, 0x04, 0x02, 0x01, 0x80, 0x20, 0x10, 0x08];
+    const ABOVE: [u32; 6] = [0x04, 0x02, 0x01, 0x20, 0x10, 0x08];
+    const BOTTOM: [u32; 2] = [0x40, 0x80];
+    // the dots a row (or all) lights in each cell, and where its next one is
+    let fill = |order: &[u32], share: f64, blinks: bool| -> Vec<(u32, bool)> {
+        let dots = (share.clamp(0.0, 1.0) * (cells * order.len()) as f64) as usize;
+        (0..cells)
+            .map(|i| {
+                let n = dots.saturating_sub(i * order.len()).min(order.len());
+                let next = blinks && i == dots / order.len();
+                (order[..n + usize::from(next && on)].iter().sum(), next)
+            })
+            .collect()
+    };
+    let rows = match file {
+        None => vec![fill(&ALL, share, true)],
+        Some(f) => vec![fill(&ABOVE, share, false), fill(&BOTTOM, f, true)],
+    };
+    (0..cells)
+        .map(|i| {
+            let (dots, next) = rows.iter().fold((0, false), |(d, n), r| (d | r[i].0, n | r[i].1));
+            match dots {
+                0 if !next => Span::styled("⣀", fg(blend(YELLOW, bg, 0.35))),
+                d => Span::styled(char::from_u32(0x2800 + d).unwrap_or(' ').to_string(), fg(YELLOW)),
+            }
+        })
+        .collect()
 }
 
 /// Whether what blinks (twice a second) is lit now.
-pub(super) fn blink() -> bool {
+fn blink() -> bool {
     cfg!(test) || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).is_ok_and(|d| d.as_millis() / 250 % 2 == 0)
 }
 
@@ -578,12 +606,17 @@ mod tests {
 
     #[test]
     fn the_progress_bar_fills_dot_by_dot_and_the_next_one_blinks() {
-        let bar = |share: f64, on: bool| progress_bar(share, 2, on, BASE).iter().map(|s| s.content.to_string()).collect::<String>();
+        let bar = |share: f64, on: bool| progress_bar(share, None, 2, on, BASE).iter().map(|s| s.content.to_string()).collect::<String>();
         assert_eq!((bar(0.0, true), bar(0.0, false)), ("⡀⣀".into(), "\u{2800}⣀".into()));
         // 16 dots: up the left column, then up the right one
         assert_eq!([1, 3, 4, 7, 8, 15].map(|n| bar(n as f64 / 16.0, false)), ["⡀⣀", "⡆⣀", "⡇⣀", "⣷⣀", "⣿\u{2800}", "⣿⣷"]);
         assert_eq!(bar(3.0 / 16.0, true), "⡇⣀");
         assert_eq!((bar(1.0, true), bar(1.0, false)), ("⣿⣿".into(), "⣿⣿".into()), "done: nothing blinks");
         assert_eq!(bar(2.0, true), "⣿⣿");
+        // a large file: the bottom row is its own, the three above are the whole
+        let two = |share: f64, file: f64, on: bool| progress_bar(share, Some(file), 4, on, BASE).iter().map(|s| s.content.to_string()).collect::<String>();
+        assert_eq!(two(0.75, 0.25, false), "⣿⠿⠿⣀");
+        assert_eq!(two(0.75, 0.25, true), "⣿⡿⠿⣀", "the file's next dot blinks");
+        assert_eq!(two(0.25, 1.0, true), "⣿⣀⣀⣀", "(lit, further than the whole)");
     }
 }

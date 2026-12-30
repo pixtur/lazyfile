@@ -1220,12 +1220,16 @@ impl App {
     pub fn new(cfg: Config, start: PathBuf, env: Env) -> App {
         let (tx, rx) = std::sync::mpsc::channel();
         let pause: Arc<crate::pause::Pause> = Default::default();
+        let stx = tx.clone();
+        let sizes = crate::sizes::Sizes::start(cfg.folder_sizes, cfg.scan_network, env.sizes.clone(), pause.clone(), move || {
+            let _ = stx.send(Msg::Sizes);
+        });
         let wtx = tx.clone();
-        let worker = ops::Worker::spawn(env.trash.clone(), ops::Journal::at(env.journal.clone()), pause.clone(), move |e| {
+        let worker = ops::Worker::spawn(env.trash.clone(), ops::Journal::at(env.journal.clone()), pause.clone(), sizes.below(), move |e| {
             let _ = wtx.send(Msg::Ops(e));
         });
         let qtx = tx.clone();
-        let quick = ops::Worker::spawn(env.trash.clone(), ops::Journal::at(env.journal.clone()), pause.clone(), move |e| {
+        let quick = ops::Worker::spawn(env.trash.clone(), ops::Journal::at(env.journal.clone()), pause.clone(), sizes.below(), move |e| {
             let _ = qtx.send(Msg::QuickOps(e));
         });
         let mut app = App {
@@ -1343,12 +1347,7 @@ impl App {
                     let _ = ptx.send(Msg::Preview(p));
                 })
             },
-            sizes: {
-                let stx = tx.clone();
-                crate::sizes::Sizes::start(cfg.folder_sizes, cfg.scan_network, env.sizes.clone(), pause.clone(), move || {
-                    let _ = stx.send(Msg::Sizes);
-                })
-            },
+            sizes,
             pause,
             resort_due: None,
             clipboard: None,

@@ -8138,3 +8138,21 @@ fn files_and_folders_are_named_and_only_a_mix_is_items() {
     assert!(run_until(&mut app, 5000, |a| a.pending == 0));
     assert_eq!(app.undo.last().unwrap().label, "Move 2 files");
 }
+
+#[test]
+fn an_estimated_total_says_so_and_keeps_its_clock() {
+    let (_d, mut app) = fixture();
+    app.pending = 1;
+    let p = |done: u64, total: u64, about: bool| ops::Progress { label: "Copy 1 folder".into(), done, total, about, ..Default::default() };
+    app.on_msg(Msg::Ops(ops::Event::Progress(p(0, 1000, true))));
+    let began = Instant::now() - Duration::from_secs(600);
+    app.progress_clock.as_mut().unwrap().1 = began;
+    app.on_msg(Msg::Ops(ops::Event::Progress(p(400, 800, true))));
+    assert_eq!(app.progress_clock, Some((("Copy 1 folder".into(), 800), began)));
+    assert!(screen(&mut app).contains("~50% · ~10 min left"));
+    // the last folder read: exact
+    app.on_msg(Msg::Ops(ops::Event::Progress(p(500, 1000, false))));
+    assert_eq!(app.progress_clock.as_ref().unwrap().1, began);
+    let s = screen(&mut app);
+    assert!(s.contains(" 50% · ") && !s.contains("~50%"));
+}

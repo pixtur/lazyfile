@@ -39,7 +39,10 @@
 - **The status bar numbers the jobs** when several are queued: `Job 2/4: Deleting 23 items`.
 - **Files and folders are called so**: "Copying 3 folders", "Trash 12 files"; "items" only
   where it's both. While a copy is counted: `Copying 3 folders · counting… 999 files, 2.3G`.
-- The progress bar fills dot by dot, and the dot worked on blinks. The arrow before it,
+- **Copying from an indexed drive starts at once** instead of counting everything first:
+  the total comes from the index (`~33%`) and is corrected on the way.
+- The progress bar fills dot by dot, and the dot worked on blinks. While a large file is
+  copied, the bottom row of dots shows how far that file is. The arrow before it,
   which looked like "refresh", is gone.
 - **A slow folder on an indexed drive shows at once**, as the index remembers it: dimmed
   until each item is found on the drive (`from the index, checking… 812/1866`), and you can

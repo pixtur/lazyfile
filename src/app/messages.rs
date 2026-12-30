@@ -1228,6 +1228,12 @@ impl App {
                 }
                 // a new batch (or one counting again): its clock starts now
                 let key = (p.label.clone(), p.total);
+                // (an estimated total being corrected: the same batch still)
+                if (p.about || self.progress.as_ref().is_some_and(|o| o.about))
+                    && let Some((k, _)) = self.progress_clock.as_mut().filter(|(k, _)| k.0 == key.0 && k.1 > 0)
+                {
+                    *k = key.clone();
+                }
                 // the item before is done: its mark goes
                 if let Some(o) = self.progress.as_ref().filter(|o| o.label == p.label && !o.current.is_empty() && o.current != p.current) {
                     self.busy_done.insert(o.current.clone());

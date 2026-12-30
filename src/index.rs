@@ -33,6 +33,17 @@ pub struct Dir {
     pub subdirs: Vec<String>,
 }
 
+/// A folder with all below it, as an index remembers it.
+#[derive(Clone, Debug, Default)]
+pub struct Below {
+    /// Each folder: the bytes of the files in it, and its folders' names.
+    pub dirs: HashMap<PathBuf, (u64, Vec<String>)>,
+    /// Every item: name, size, folder?
+    pub items: Vec<(String, u64, bool)>,
+    /// Those whose names FAT and exFAT can't hold.
+    pub bad_names: Vec<PathBuf>,
+}
+
 pub struct Index {
     /// Where the drive is mounted now.
     pub root: PathBuf,
@@ -185,6 +196,24 @@ impl Index {
         let d = self.dirs.get(rel)?;
         let folders = d.subdirs.iter().map(|s| Entry::remembered(dir, s, true, 0, self.dirs.get(&rel.join(s)).map_or(0, |d| d.mtime)));
         Some(folders.chain(d.files.iter().map(|f| Entry::remembered(dir, &f.name, false, f.size, f.mtime))).collect())
+    }
+
+    /// Everything at and below the folder at `rel` (its path now: `dir`); None unless all of
+    /// it is in the index.
+    pub fn below(&self, rel: &Path, dir: &Path) -> Option<Below> {
+        let mut out = Below::default();
+        let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        out.items.push((name(dir), 0, true));
+        let mut stack = vec![(rel.to_path_buf(), dir.to_path_buf())];
+        while let Some((rel, dir)) = stack.pop() {
+            let d = self.dirs.get(&rel)?;
+            out.items.extend(d.files.iter().map(|f| (f.name.clone(), f.size, false)).chain(d.subdirs.iter().map(|s| (s.clone(), 0, true))));
+            let names = d.files.iter().map(|f| &f.name).chain(&d.subdirs);
+            out.bad_names.extend(names.filter(|n| !crate::drives::fat_name_ok(n)).map(|n| dir.join(n)));
+            stack.extend(d.subdirs.iter().map(|s| (rel.join(s), dir.join(s))));
+            out.dirs.insert(dir, (d.files.iter().map(|f| f.size).sum(), d.subdirs.clone()));
+        }
+        Some(out)
     }
 
     /// The folder at `rel` is in it, as it was at `mtime`.

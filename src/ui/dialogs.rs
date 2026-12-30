@@ -387,8 +387,7 @@ pub(super) fn draw_quit_busy(f: &mut Frame, list: Rect, main: Rect, app: &App) {
         let mut spans = vec![Span::styled(format!(" {}", p.label), fg(YELLOW).bold())];
         if p.total > 0 {
             spans.push(Span::raw("  "));
-            spans.extend(super::footer::progress_bar(p.done as f64 / p.total as f64, 10, super::footer::blink(), BASE));
-            spans.push(Span::styled(format!(" {}%", (p.done * 100 / p.total).min(100)), fg(YELLOW)));
+            spans.extend(super::footer::progress_spans(p, BASE));
         }
         lines.push(Line::from(spans));
         if !p.current.is_empty() {
