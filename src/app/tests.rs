@@ -9630,8 +9630,12 @@ fn differences_side_by_side() {
     let rows = draw(&mut app, 100);
     assert!(rows.iter().any(|l| l.contains("line 150 before") && !l.contains("after")), "{rows:#?}");
     // s: beside each other, the same place still in view
+    // what's left out: a dotted line to the right edge
+    let cut = |rows: &[String]| rows.iter().find(|l| l.contains(" same lines ⋯")).unwrap_or_else(|| panic!("{rows:#?}")).clone();
+    assert!(cut(&rows).trim_end_matches(['│', '┃', ' ']).ends_with("⋯⋯⋯") && cut(&rows).matches('⋯').count() > 70, "{rows:#?}");
     app.on_key(ch('s'));
     let rows = draw(&mut app, 100);
+    assert_eq!(cut(&rows).matches(" same lines ⋯⋯").count(), 2, "one a side");
     let y = rows.iter().position(|l| l.contains("line 150 before")).unwrap_or_else(|| panic!("{rows:#?}"));
     let half = |l: &str| l.chars().position(|c| c == '│').map(|_| { let v: Vec<char> = l.chars().collect(); let m = v.iter().enumerate().skip(10).find(|(_, c)| **c == '│').unwrap().0; (v[..m].iter().collect::<String>(), v[m..].iter().collect::<String>()) }).unwrap();
     let (l, rt) = half(&rows[y]);
