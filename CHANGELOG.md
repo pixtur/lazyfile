@@ -88,7 +88,7 @@ made room for two panels and a jump list.
   wheel scrolls that list.
 - Jump list: a `×` at the top right closes it.
 - Jump list: no frame around it any more; what's typed stands behind the title, with a bar as
-  the cursor; the collection stands above the bookmarks, with an icon.
+  the cursor; the collection stands below the bookmarks, with an icon.
 - Jump list: the rows start right below their headings, recent and found folders without the
   empty number column.
 - What removes or stops something is bright under the mouse, not only on a red ground.

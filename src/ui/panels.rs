@@ -396,7 +396,7 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
             lines.push((None, Line::from(vec![Span::raw(" ".repeat(out)), Span::styled(head.clone(), fg(blend(accent, BASE, 0.7))), Span::styled("─".repeat(w.saturating_sub(head.width())), fg(blend(accent, BASE, 0.25)))])));
         }
         // (the collection: under the same heading, a line between it and the bookmarks)
-        if matches!(r.kind, JumpKind::Bookmark(_)) && i > 0 && rows[i - 1].kind == JumpKind::Collection {
+        if r.kind == JumpKind::Collection && i > 0 && matches!(rows[i - 1].kind, JumpKind::Bookmark(_)) {
             lines.push((None, Line::raw("")));
         }
         let bg = if i == cursor { cursor_bg() } else { BASE };

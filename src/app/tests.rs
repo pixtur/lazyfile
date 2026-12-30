@@ -5464,7 +5464,7 @@ fn the_collection_is_added_to_and_lasts_until_dropped() {
     assert_eq!(crate::collection::read(&c).unwrap(), [r.join("alpha.txt"), r.join("beta.rs"), r.join("src/main.rs")]);
     assert!(app.selection.is_empty());
     assert!(app.message.as_ref().is_some_and(|m| m.0.contains("Added 1") && m.0.contains("1 were in it")), "{:?}", app.message);
-    // in the jump list: one row, first, with how many it holds
+    // in the jump list: one row, with how many it holds
     backtick(&mut app);
     let rows = app.jump_rows();
     assert_eq!(rows.iter().filter(|r| r.kind == JumpKind::Collection).count(), 1);
@@ -5475,7 +5475,7 @@ fn the_collection_is_added_to_and_lasts_until_dropped() {
     app.bookmarks.add_numbered(&r.join("src"));
     let text: Vec<String> = screen(&mut app).chars().collect::<Vec<_>>().chunks(180).map(|l| l.iter().take(50).collect()).collect();
     let at = text.iter().position(|l| l.contains("≡ Collection")).unwrap();
-    assert!(text[at - 1].contains("bookmarks ─") && text[at + 1].trim().is_empty() && text[at + 2].contains("1 ") && text[at + 2].contains("src/"), "{text:#?}");
+    assert!(text[at - 3].contains("bookmarks ─") && text[at - 2].contains("1 ") && text[at - 2].contains("src/") && text[at - 1].trim().is_empty(), "{text:#?}");
     app.bookmarks.remove(0);
     assert!(!screen_text(&mut app).contains(".collection"), "no storage path on its row");
     app.on_key(key(KeyCode::Esc));

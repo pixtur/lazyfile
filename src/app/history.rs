@@ -94,7 +94,10 @@ impl App {
             return out.into_iter().map(|p| JumpRow::plain(p, JumpKind::Typed)).collect();
         }
         let mut rows = vec![JumpRow::plain(h.origin.clone(), JumpKind::Here)];
-        // the collection, when it holds something: first (a place of its own, kept)
+        for (i, b) in self.bookmarks.list.iter().enumerate() {
+            rows.push(JumpRow { path: b.root.clone(), go: b.root.clone(), kind: JumpKind::Bookmark(i), key: b.key, label: b.name() });
+        }
+        // the collection, when it holds something: after the bookmarks (a place of its own, kept)
         if let Some(dir) = &self.collections_dir {
             let c = crate::collection::the(dir);
             let n = crate::collection::count(&c);
@@ -102,9 +105,6 @@ impl App {
                 let s = if n == 1 { "" } else { "s" };
                 rows.push(JumpRow { label: format!("Collection ({n} path{s})"), go: c.clone(), path: c, kind: JumpKind::Collection, key: None });
             }
-        }
-        for (i, b) in self.bookmarks.list.iter().enumerate() {
-            rows.push(JumpRow { path: b.root.clone(), go: b.root.clone(), kind: JumpKind::Bookmark(i), key: b.key, label: b.name() });
         }
         for d in &self.drives {
             if !rows[1..].iter().any(|r| r.path == d.root) {
