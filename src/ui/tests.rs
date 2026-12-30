@@ -415,7 +415,9 @@ fn the_path_slides_into_and_out_of_a_folder() {
     let text = |sp: Vec<Span>| sp.iter().map(|s| s.content.to_string()).collect::<String>();
     let (d, mut app) = crate::app::tests::fixture();
     let r = crate::app::tests::root(&d);
-    let (deep, deeper) = (r.join("src/deep"), r.join("src/deep/deeper"));
+    // (a long name further up, out of sight: as temporary folders have on macOS)
+    let deep = r.join("a-folder-with-quite-a-long-name/root/src/deep");
+    let deeper = deep.join("deeper");
     std::fs::create_dir_all(&deeper).unwrap();
     let max = 16;
     for (from, to) in [(&deep, &deeper), (&deeper, &deep)] {

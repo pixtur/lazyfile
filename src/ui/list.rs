@@ -663,8 +663,10 @@ fn sliding_path(app: &App, new: &PathParts, turn: &crate::app::Turn, max: usize,
     }
     let head_w: usize = new.head.iter().map(|s| s.width()).sum();
     let room = max.saturating_sub(head_w + 1);
-    // a name too long for the room is cut: nothing sensible to slide
-    if long.iter().any(|p| p.width() + 3 > room) {
+    // a name too long for the room is cut: nothing sensible to slide (one out of sight, left
+    // of what either title shows, doesn't matter)
+    let seen = first_shown(&old.parts, new.absolute, room).min(first_shown(&new.parts, new.absolute, room));
+    if long[seen..].iter().any(|p| p.width() + 3 > room) {
         return None;
     }
     let dim = |a: f32| blend(TEXT, BASE, a);

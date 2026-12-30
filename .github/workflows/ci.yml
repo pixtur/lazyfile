@@ -1,4 +1,4 @@
-# Builds and tests lazyfile on Linux and Windows (macOS off for now) for every push to main and every
+# Builds and tests lazyfile on Linux, Windows and macOS for every push to main and every
 # pull request; checks that the Nix flake builds.
 name: CI
 
@@ -18,10 +18,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macos-latest is off for now: a timing test fails there (ui::tests::the_path_slides_into_and_out_of_a_folder)
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # the version in rust-toolchain.toml
       - uses: dtolnay/rust-toolchain@master
@@ -41,9 +40,9 @@ jobs:
     name: nix build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: cachix/install-nix-action@v31
+      - uses: cachix/install-nix-action@v32
 
       - name: Build the flake (runs the tests too)
         run: nix build --print-build-logs
