@@ -86,7 +86,8 @@ made room for two panels and a jump list.
   jump list each bookmark has a `×` to click.
 - With the jump list open, a click on a row of the list beside it closes it and goes there; the
   wheel scrolls that list.
-- Jump list: recent and found folders start at the left edge, without the empty number column.
+- Jump list: the rows start right below their headings, recent and found folders without the
+  empty number column.
 - What removes or stops something is bright under the mouse, not only on a red ground.
 - Search: a plain word after `|` hides whatever has it in its path, as a word before the `|`
   finds it (`cat*.jpg | docu` leaves out `Documents/`); before, only what had exactly that name.

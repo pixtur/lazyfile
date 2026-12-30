@@ -4234,7 +4234,7 @@ fn jump_list_bookmarks_numbers_and_digits() {
     app.on_key(ch('#'));
     assert_eq!(app.bookmarks.by_key(3), Some(0));
     let s = screen_text(&mut app);
-    assert!(s.contains("bookmarks ─") && s.contains("│ ▌3 ") && s.contains("photos/"), "a heading, the mark and the number: {s}");
+    assert!(s.contains("bookmarks ─") && s.contains("│▌3 ") && s.contains("│ bookmarks ─"), "a heading, the mark and the number below its start: {s}");
     // a recent folder: no empty column where the numbers are
     app.on_key(key(KeyCode::Delete));
     app.on_key(key(KeyCode::Home));

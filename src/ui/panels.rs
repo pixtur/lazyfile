@@ -352,6 +352,10 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
         f.render_widget(Paragraph::new(Line::styled("no match", fg(OVERLAY0))), area_rows);
         return;
     }
+    // the cursor's mark goes right beside the frame, as in the lists: what the rows say
+    // starts where the headings do (a folder gone into: its tree hangs there)
+    let out = usize::from(!drilled);
+    let area_rows = Rect { x: area_rows.x - out as u16, width: area_rows.width + out as u16, ..area_rows };
     // the number column only when a bookmark has one
     let gutter = if rows.iter().any(|r| r.key.is_some()) { 2 } else { 0 };
     let section = |k: JumpKind| match k {
@@ -383,7 +387,7 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
                 lines.push((None, Line::raw("")));
             }
             let head = format!("{s} ");
-            lines.push((None, Line::from(vec![Span::styled(head.clone(), fg(blend(accent, BASE, 0.7))), Span::styled("─".repeat(w.saturating_sub(head.width())), fg(blend(accent, BASE, 0.25)))])));
+            lines.push((None, Line::from(vec![Span::raw(" ".repeat(out)), Span::styled(head.clone(), fg(blend(accent, BASE, 0.7))), Span::styled("─".repeat(w.saturating_sub(head.width())), fg(blend(accent, BASE, 0.25)))])));
         }
         let bg = if i == cursor { cursor_bg() } else { BASE };
         let dim = fg(blend(OVERLAY0, bg, 0.85));
@@ -410,7 +414,7 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
                 None => Span::raw("  "),
             });
         }
-        let w = w.saturating_sub(if tree { 3 } else if heading { 0 } else { 1 + gutter });
+        let w = (w + out).saturating_sub(if tree { 3 } else if heading { 0 } else { 1 + gutter });
         // a drive that can be ejected: its icon at the right edge
         let ejects = can_eject(app, r) && w >= EJECT_MIN;
         // a bookmark: a × there, to remove it
