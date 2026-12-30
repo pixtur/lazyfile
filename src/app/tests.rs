@@ -4209,6 +4209,25 @@ fn screen_text(app: &mut App) -> String {
 }
 
 #[test]
+fn the_jump_lists_filter_has_the_terminals_own_cursor() {
+    let (_d, mut app) = fixture();
+    backtick(&mut app);
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(160, 20)).unwrap();
+    let mut at = |app: &mut App| {
+        term.draw(|f| crate::ui::draw(f, app)).unwrap();
+        let p = term.get_cursor_position().unwrap();
+        let row: Vec<String> = term.backend().buffer().content().iter().skip(p.y as usize * 160).take(160).map(|c| c.symbol().to_string()).collect();
+        (row[..p.x as usize].concat(), row[p.x as usize..].concat())
+    };
+    // before the hint; then behind what's typed, which starts in the same column
+    let (before, after) = at(&mut app);
+    assert!(after.starts_with("a name, or a path"), "{before:?} {after:?}");
+    type_text(&mut app, "ro");
+    let (typed, _) = at(&mut app);
+    assert_eq!(typed, format!("{before}ro"));
+}
+
+#[test]
 fn jump_list_bookmarks_numbers_and_digits() {
     let (d, mut app) = fixture();
     let r = root(&d);

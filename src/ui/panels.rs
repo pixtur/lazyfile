@@ -337,12 +337,14 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
     let mut search = if drilled { vec![Span::styled("│ ", fg(tree_c))] } else { Vec::new() };
     search.push(Span::styled(format!("{} ", ic.search), fg(accent)));
     if filter.is_empty() {
-        search.push(Span::styled(" ", Style::default().bg(SUBTEXT)));
-        search.push(Span::styled(" a name, or a path", fg(blend(OVERLAY0, BASE, 0.7)).italic()));
+        // (the cursor before the hint's first character)
+        let hint = fg(blend(OVERLAY0, BASE, 0.7)).italic();
+        search.push(Span::styled("a", super::footer::at_cursor(hint)));
+        search.push(Span::styled(" name, or a path", hint));
     } else {
         let room = w.saturating_sub(3 + ic.search.width());
         search.push(Span::styled(trunc_start(&filter, room), fg(if rows.is_empty() { RED } else { TEXT }).bold()));
-        search.push(Span::styled(" ", Style::default().bg(SUBTEXT)));
+        search.push(Span::styled(" ", super::footer::at_cursor(fg(TEXT))));
     }
     f.render_widget(Paragraph::new(Line::from(search)), Rect { y: inner.y + drilled as u16, height: 1, ..inner });
     let area_rows = Rect { y: inner.y + 2, height: inner.height.saturating_sub(2), ..inner };
