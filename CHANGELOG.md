@@ -2,19 +2,6 @@
 
 ## [Unreleased]
 
-- **What can be clicked lights up under the mouse**: a slightly lighter ground, reddish for
-  what removes or stops something (trash, eject, stopping a copy). Hovering does nothing
-  else, and a key puts it out until the mouse moves again.
-- **The folders in the path can be clicked**: you land on the folder you came from. The `…`
-  of a path that doesn't fit opens the jump list.
-- **The key hints at the bottom can be clicked**, the same as pressing the key; also the
-  answers to a question there. Only deleting for good still takes the key.
-- The hints at the bottom of the list name the jump list, too: `` ` `` go to.
-- `Alt+↓` opens the jump list as well (`Alt+j` with the vim keys).
-- **All longer work shows in the footer**, not only copying: `:snapshot` with its speed and
-  the time left, `:find_duplicates`, `:collect_missing`, ejecting, a drive being indexed.
-  `ctrl-c` stops the first three (a stopped snapshot leaves no file).
-
 ## [0.2.0] - 2026-12-30
 
 Slow drives no longer make you wait, folders are merged when you copy, and the sidebar has
@@ -35,6 +22,7 @@ made room for two panels and a jump list.
 - **The collection**: files gathered from anywhere, used like a folder; `:find_duplicates`
   and `:collect_missing` fill it.
 - **The command panel** (`:` or `?`) lists every command with its keys, and is the help.
+- **The mouse**: what can be clicked lights up; the folders of the path and the key hints can be, too.
 
 **What to know when you update from 0.1.0**
 
@@ -49,6 +37,18 @@ made room for two panels and a jump list.
 
 **Everything in this version:**
 
+- **What can be clicked lights up under the mouse**: a slightly lighter ground, reddish for
+  what removes or stops something (trash, eject, stopping a copy). Hovering does nothing
+  else, and a key puts it out until the mouse moves again.
+- **The folders in the path can be clicked**: you land on the folder you came from. The `…`
+  of a path that doesn't fit opens the jump list.
+- **The key hints at the bottom can be clicked**, the same as pressing the key; also the
+  answers to a question there. Only deleting for good still takes the key.
+- The hints at the bottom of the list name the jump list, too: `` ` `` go to.
+- `Alt+↓` opens the jump list as well (`Alt+j` with the vim keys).
+- **All longer work shows in the footer**, not only copying: `:snapshot` with its speed and
+  the time left, `:find_duplicates`, `:collect_missing`, ejecting, a drive being indexed.
+  `ctrl-c` stops the first three (a stopped snapshot leaves no file).
 - **The picture strip** (Konsole): reading a picture, a video or a PDF wide, the files
   around it show as a column of square thumbnails left of the preview, the current one
   highlighted in the middle. `↑↓` slide it; hold the key and only the strip runs along. Thumbnails are read in the background (10 files back, 20
