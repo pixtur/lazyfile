@@ -4341,6 +4341,11 @@ fn undo_brings_a_removed_bookmark_back_also_with_the_jump_list_closed() {
     app.on_key(undo);
     settle(&mut app);
     assert!(r.join("alpha.txt").exists() && app.bookmarks.index_of(&a).is_none());
+    // removed and brought back by hand: nothing of it left to undo
+    app.unbookmark(&b);
+    assert_eq!(app.bookmarks_gone, 1);
+    app.bookmark_from_list(&b);
+    assert_eq!(app.bookmarks_gone, 0);
 }
 
 #[test]

@@ -862,7 +862,7 @@ impl App {
             self.bookmarks_gone += 1;
             return self.info(text);
         }
-        let i = self.bookmarks.restore(&dir).unwrap_or_else(|| self.bookmarks.add_numbered(&dir));
+        let i = self.bookmark_again(&dir);
         self.info(format!("{} (W again removes it)", self.bookmarked(i)));
     }
 

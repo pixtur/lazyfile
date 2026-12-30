@@ -242,6 +242,16 @@ impl App {
         self.info(format!("Removed the bookmark {name} (ctrl-z brings it back)"));
     }
 
+    /// Bookmark `root`: as it was, if it was removed this session (then undo has one less to
+    /// bring back), else a new one. Its index.
+    pub(super) fn bookmark_again(&mut self, root: &Path) -> usize {
+        if let Some(i) = self.bookmarks.restore(root) {
+            self.bookmarks_gone = self.bookmarks_gone.saturating_sub(1);
+            return i;
+        }
+        self.bookmarks.add_numbered(root)
+    }
+
     /// The bookmark removed last, back at its place (said); its index.
     pub(super) fn bookmark_back(&mut self) -> Option<usize> {
         let i = self.bookmarks.undo_remove()?;
@@ -254,7 +264,7 @@ impl App {
     /// stays on its row.
     pub(super) fn bookmark_from_list(&mut self, root: &Path) {
         let on = self.jump_focused().map(|r| r.path);
-        let i = self.bookmarks.restore(root).unwrap_or_else(|| self.bookmarks.add_numbered(root));
+        let i = self.bookmark_again(root);
         self.jump_cursor_to(on);
         self.info(format!("{} (its star again removes it)", self.bookmarked(i)));
     }
