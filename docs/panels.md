@@ -72,8 +72,8 @@ rate so far, and choosing and syncing wait until it's done.
 - The side shows what differs inside the focused pair: text line by line with the
   changed words marked, other files as a hex dump of the differing bytes. `→` widens
   it to read. The line on top says how much is new and old, and which side is newer.
-- **The strip** above the differences is the whole file, a dot where something changed; the
-  part in view is lit. It stays while you scroll; click or drag on it to go there.
+- **The strip** above the differences is the whole file, a dot where something changed; when
+  they need scrolling, the part in view is lit. It stays while you scroll; click or drag on it to go there.
 
 | Key | |
 |---|---|

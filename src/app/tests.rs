@@ -9390,6 +9390,15 @@ fn compare_two_selected_files_shows_their_differences() {
         assert!(s.contains(want), "{want}: {s}");
     }
     assert!(matches!(&app.mode, Mode::Compare(c) if c.left.ends_with("script-v02.md")), "in list order");
+    // all of it in view: no part of the strip is lit; too low for it: one is
+    app.mouse = None;
+    for (h, lit) in [(40, false), (14, true)] {
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(110, h)).unwrap();
+        app.message = None;
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+        let at = app.hits.diff_strip.as_ref().unwrap().area;
+        assert_eq!(at.positions().any(|p| term.backend().buffer()[p].bg == crate::theme::SURFACE0), lit, "{h}");
+    }
     // the end stops the scrolling; the sides swap; nothing here syncs
     app.on_key(key(KeyCode::End));
     screen_text(&mut app);
@@ -9481,7 +9490,7 @@ fn the_strip_of_changes_stays_shows_where_you_are_and_takes_clicks() {
         term.draw(|f| crate::ui::draw(f, app)).unwrap();
         let buf = term.backend().buffer();
         let at = app.hits.diff_strip.as_ref().expect("the strip").area;
-        let lit: Vec<u16> = (at.x..at.right()).filter(|&x| buf[(x, at.y + 1)].bg == crate::theme::SURFACE0).collect();
+        let lit: Vec<u16> = (at.x..at.right()).filter(|&x| buf[(x, at.y)].bg == crate::theme::SURFACE0).collect();
         (buf.content().chunks(170).map(|l| l.iter().map(|c| c.symbol()).collect()).collect(), (lit[0] - at.x, lit[lit.len() - 1] - at.x))
     };
     let (screen, (from, _)) = draw(&mut app);

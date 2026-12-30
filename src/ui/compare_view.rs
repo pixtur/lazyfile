@@ -54,7 +54,6 @@ fn diff_lines(d: &crate::compare::Diff, width: usize, wrap: bool, newer: Option<
     if let Diff::Text { spots, .. } | Diff::Binary { spots, .. } = d {
         out.push(Line::from(diff_counts(d, newer)));
         out.extend(spots_lines(spots, width));
-        out.push(Line::raw(""));
     }
     out.extend(diff_body(d, width, wrap).lines);
     out
@@ -79,7 +78,7 @@ fn draw_diff(f: &mut Frame, area: Rect, d: &crate::compare::Diff, wrap: bool, sc
     let spots = if let Diff::Text { spots, .. } | Diff::Binary { spots, .. } = d { Some(spots) } else { None };
     let strip_at = Rect { height: 2.min(area.height), ..area };
     if spots.is_some() {
-        let taken = 3.min(area.height);
+        let taken = strip_at.height;
         area = Rect { y: area.y + taken, height: area.height - taken, ..area };
     }
     // the last start that still fills the view. Wrapped, a line is several rows (words wrap
@@ -90,7 +89,8 @@ fn draw_diff(f: &mut Frame, area: Rect, d: &crate::compare::Diff, wrap: bool, sc
         lines.take_while(|l| { used += rows(l); used <= room }).count().max(1)
     };
     let h = area.height as usize;
-    let fits = fit(&mut body.lines.iter().rev(), if wrap { h * 3 / 4 } else { h });
+    let wraps = body.lines.iter().any(|l| rows(l) > 1);
+    let fits = fit(&mut body.lines.iter().rev(), if wraps { h * 3 / 4 } else { h });
     let scroll = scroll.min(n.saturating_sub(fits));
     if let Some(spots) = spots {
         // the part in view, on the strip
@@ -102,12 +102,11 @@ fn draw_diff(f: &mut Frame, area: Rect, d: &crate::compare::Diff, wrap: bool, sc
         let b = (to as u128 * width as u128).div_ceil(body.total.max(1) as u128) as usize;
         let b = b.clamp(a + 1, width.max(a + 1));
         f.render_widget(Paragraph::new(spots_lines(spots, width).to_vec()), strip_at);
-        let lit = Rect { x: strip_at.x + a as u16, width: (b - a) as u16, ..strip_at }.intersection(strip_at);
-        for p in lit.positions() {
-            let cell = &mut f.buffer_mut()[p];
-            cell.bg = SURFACE0;
-            if p.y > strip_at.y {
-                cell.fg = LAVENDER;
+        // (all of it in view: nothing to say)
+        if n > fits {
+            let lit = Rect { x: strip_at.x + a as u16, width: (b - a) as u16, height: 1, ..strip_at }.intersection(strip_at);
+            for p in lit.positions() {
+                f.buffer_mut()[p].bg = SURFACE0;
             }
         }
         *strip = Some(crate::app::DiffStrip { area: strip_at, at: body.at, total: body.total });
@@ -331,9 +330,8 @@ pub(super) fn changed_pair(label: &str, l: &str, r: &str) -> Vec<Line<'static>> 
     vec![line(label, &lc), line(&" ".repeat(label.chars().count()), &rc)]
 }
 
-/// Where in a file the changes are, as two lines of braille: a dot (peach, the upper
-/// line's bottom row) over each spot that changed, right on the file's length as dots
-/// (dim, the lower line's top row); two columns a character.
+/// Where in a file the changes are: a dot (peach) for each spot that changed, two columns a
+/// character, on a line that is the file's length and the upper border of what follows.
 pub(super) fn spots_lines(spots: &[bool], width: usize) -> [Line<'static>; 2] {
     let cols = width.max(1) * 2;
     let n = spots.len().max(1);
@@ -348,7 +346,7 @@ pub(super) fn spots_lines(spots: &[bool], width: usize) -> [Line<'static>; 2] {
             if bits == 0 { ' ' } else { char::from_u32(0x2800 + bits).unwrap_or(' ') }
         })
         .collect();
-    [Line::styled(marks.trim_end().to_string(), fg(PEACH)), Line::styled("⠉".repeat(width), fg(SURFACE1))]
+    [Line::styled(marks.trim_end().to_string(), fg(PEACH)), Line::styled("─".repeat(width), fg(SURFACE1))]
 }
 
 /// The color of a compare state.
@@ -412,7 +410,7 @@ fn draw_two_files(f: &mut Frame, area: Rect, app: &mut App) {
         let at = Rect { y: inner.y + h, height: inner.height - h, ..inner };
         let (offset, total, fits) = draw_diff(f, at, d, wrap, c.diff_scroll, &mut app.hits.diff_strip);
         c.diff_scroll = offset;
-        let below = 3.min(at.height);
+        let below = 2.min(at.height);
         scrollbar(f, Rect { y: at.y + below, height: at.height - below, ..area }, total, fits, offset, LAVENDER);
     }
 }
