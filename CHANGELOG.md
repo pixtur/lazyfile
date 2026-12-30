@@ -74,6 +74,10 @@ made room for two panels and a jump list.
 - **All longer work shows in the footer**, not only copying: `:snapshot` with its speed and
   the time left, `:find_duplicates`, `:select_missing`, `:select_doubles`, ejecting, a drive being indexed.
   `ctrl-c` stops the first four (a stopped snapshot leaves no file).
+- **Undo asks before it goes into an earlier session**: steps from before the restart are still
+  there, but `U` on one shows it with its age and undoes it only after `y`.
+- The footer's keys are easier to read: Nerd Font arrows instead of the font's small ones, and
+  no `⇧` (missing in many fonts; it ran into the letter after it).
 - **Undo shows its queue**: `U` and `Y` open a popup with the last steps and their age, the
   next one marked; what was undone is struck out. A click on the undo hint opens it to look.
 - Fixed: a step whose undo was refused (a file changed, a drive not there) was lost from the

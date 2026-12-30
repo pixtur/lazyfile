@@ -102,11 +102,14 @@ pub struct Batch {
     /// To be trashed, but no longer there: skipped.
     #[serde(skip)]
     pub missing: Vec<PathBuf>,
+    /// Done in an earlier session: its undo asks first.
+    #[serde(skip)]
+    pub earlier: bool,
 }
 
 impl Batch {
     pub fn new(label: impl Into<String>) -> Batch {
-        Batch { label: label.into(), steps: Vec::new(), time: now_secs(), note: None, collection: None, missing: Vec::new() }
+        Batch { label: label.into(), steps: Vec::new(), time: now_secs(), note: None, collection: None, missing: Vec::new(), earlier: false }
     }
     pub fn undoable(&self) -> bool {
         !self.steps.is_empty() && !self.steps.iter().any(|s| matches!(s, Step::Deleted { .. }))
@@ -2275,7 +2278,9 @@ pub fn undo_path() -> Option<PathBuf> {
 }
 
 pub fn load_undo(path: Option<&Path>) -> Vec<Batch> {
-    path.and_then(|p| std::fs::read_to_string(p).ok()).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+    let mut stack: Vec<Batch> = path.and_then(|p| std::fs::read_to_string(p).ok()).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    stack.iter_mut().for_each(|b| b.earlier = true);
+    stack
 }
 
 pub fn save_undo(path: Option<&Path>, stack: &[Batch]) {

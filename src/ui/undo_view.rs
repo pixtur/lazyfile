@@ -48,6 +48,11 @@ pub(super) fn draw_undo(f: &mut Frame, area: Rect, app: &mut App) -> u16 {
     let mut lines = Vec::new();
     for (i, b) in tail.iter().enumerate() {
         let next = i + 1 == tail.len();
+        // where this session began
+        if i > 0 && !b.earlier && tail[i - 1].earlier {
+            let rule = "─".repeat(inner_w.saturating_sub(26));
+            lines.push(Line::styled(format!("   ↑ earlier session {rule}"), fg(blend(OVERLAY0, MANTLE, 0.6))));
+        }
         // more above: the top ones fade out
         let share = if from > 0 { [0.25, 0.5, 0.75].get(i).copied().unwrap_or(1.0) } else { 1.0 };
         let mark = if next { Span::styled(u, fg(LAVENDER).bold()) } else { Span::raw(" ") };
@@ -61,10 +66,13 @@ pub(super) fn draw_undo(f: &mut Frame, area: Rect, app: &mut App) -> u16 {
             row(mark, b, 0.0, fg(blend(if next { TEXT } else { SUBTEXT }, MANTLE, share)), age_c)
         });
     }
+    let next_row = (!tail.is_empty()).then(|| lines.len() - 1);
     if tail.is_empty() {
         lines.push(Line::styled("   nothing left to undo", fg(OVERLAY0)));
     }
-    let next_row = (!tail.is_empty()).then(|| tail.len() - 1);
+    if v.asks {
+        lines.push(Line::styled("   From an earlier session. Undo it?", fg(YELLOW)));
+    }
     match (app.undoing.back(), app.redo.last()) {
         // on its way: struck out only once it's done
         (Some(o), _) => lines.push(row(super::list::busy_mark(true, MANTLE), &o.batch, if o.kind == DoneKind::Undo { 0.0 } else { 1.0 }, fg(if o.kind == DoneKind::Undo { TEXT } else { faint }), OVERLAY0)),
@@ -79,7 +87,9 @@ pub(super) fn draw_undo(f: &mut Frame, area: Rect, app: &mut App) -> u16 {
     }
     // the keys, in the lower frame (clicked, too)
     let mut keys: Vec<(&str, String, Option<OnClick>)> = Vec::new();
-    if !app.undo.is_empty() {
+    if v.asks {
+        keys.push(("y", "undo it".into(), Some(OnClick::UndoEarlier)));
+    } else if !app.undo.is_empty() {
         keys.push((u, "undo".into(), Some(OnClick::Undo)));
     }
     if !app.redo.is_empty() {
@@ -89,7 +99,7 @@ pub(super) fn draw_undo(f: &mut Frame, area: Rect, app: &mut App) -> u16 {
         keys.push(("bksp", "forget it".into(), None));
     }
     if v.pinned || refused.is_some() {
-        keys.push(("esc", "close".into(), Some(OnClick::UndoList)));
+        keys.push(("esc", if v.asks { "leave it" } else { "close" }.into(), Some(OnClick::UndoList)));
     }
     let h = lines.len() as u16 + 2;
     let r = Rect { x: area.right() - w - 1, y: area.bottom().saturating_sub(h + 1).max(area.y), width: w, height: h.min(area.height) };

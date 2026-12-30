@@ -85,6 +85,7 @@ impl App {
             OnClick::Undo => self.undo_last(),
             OnClick::Redo => self.redo_last(),
             OnClick::UndoList => self.toggle_undo_list(),
+            OnClick::UndoEarlier => self.undo_now(),
             OnClick::Index(root) => self.index_drive_at(&root),
         }
         true

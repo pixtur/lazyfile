@@ -248,7 +248,7 @@ impl App {
                     let dest = self.bookmarks.list[i].root.clone();
                     self.send_to(dest)
                 }
-                None => self.info(format!("No bookmark {key} (⇧{key} on a row gives it that number)")),
+                None => self.info(format!("No bookmark {key} (Shift+{key} on a row gives it that number)")),
             };
         }
         let Some(i) = self.bookmarks.by_key(key) else {
@@ -258,7 +258,7 @@ impl App {
             {
                 self.look_at(&h.origin);
             }
-            return self.info(format!("No bookmark {key} (⇧{key} on a row in the jump list gives it that number)"));
+            return self.info(format!("No bookmark {key} (Shift+{key} on a row in the jump list gives it that number)"));
         };
         let (origin, picked) = match std::mem::replace(&mut self.mode, Mode::Normal) {
             Mode::History(h) => (h.origin, true),
@@ -647,7 +647,7 @@ impl App {
                         let i = self.bookmarks.add(&r.path);
                         let name = self.bookmarks.list[i].name();
                         self.jump_cursor_to_bookmark(i);
-                        self.info(format!("Bookmarked {name} (⇧1-9 gives it a number)"));
+                        self.info(format!("Bookmarked {name} (Shift+1-9 gives it a number)"));
                     }
                     _ => {}
                 }

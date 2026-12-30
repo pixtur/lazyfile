@@ -65,6 +65,10 @@ impl App {
                 self.undo_view = None;
                 return;
             }
+            // (not U again: pressed a few times in a row it would go on into those)
+            if self.undo_view.as_ref().is_some_and(|v| v.asks) && k.modifiers.is_empty() && matches!(k.code, KeyCode::Char('y') | KeyCode::Enter) {
+                return self.undo_now();
+            }
             if k.code == KeyCode::Backspace && self.forget_refused() {
                 return;
             }

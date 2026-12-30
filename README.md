@@ -619,7 +619,8 @@ is emptied.
 
 ### Undo
 
-Every operation can be undone with `U` (and redone with `Y`), **also after a restart**.
+Every operation can be undone with `U` (and redone with `Y`), **also after a restart**: a
+step from an earlier session is shown with its age first, and undone only after `y`.
 A popup shows the end of the queue while you do: the next step marked, each with its age,
 what was just undone struck out below. It goes after a moment, or with any other key. A click
 on the undo hint in the footer opens it to look, until `Esc`. A step that can't be undone (a

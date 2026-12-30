@@ -77,9 +77,13 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     } else if !app.undo.is_empty() {
         // how many steps back there are; just after an operation it lights up, fading
         let key = if app.cfg.vim_keys() { "u" } else { "U" };
-        let n = app.undo.len();
+        // (those of this session: earlier ones are asked about first)
+        let n = app.undo.iter().filter(|b| !b.earlier).count();
         let count = if n > 1 { format!(" ({n})") } else { String::new() };
-        let text = format!(" {key} undo{count}: {} ", trunc(&app.undo.last().map(|b| b.label.clone()).unwrap_or_default(), 30));
+        let text = match app.undo.last() {
+            Some(b) if !b.earlier => format!(" {key} undo{count}: {} ", trunc(&b.label, 30)),
+            _ => format!(" {key} undo: earlier session "),
+        };
         Line::from(Span::styled(text, lit_style(app, Lit::Undo, OVERLAY0)))
     } else {
         Line::raw("")
@@ -128,7 +132,7 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     if app.panel.is_some() && matches!(app.mode, Mode::Normal) && app.filter.is_empty() && !app.reading {
         // (a selection made elsewhere comes here)
         // (a long name shortened in the middle: the hint names where, the panel shows it whole)
-        let to = if app.selection_elsewhere() { "here".to_string() } else { format!("→ {}", trunc_middle(&app.panel_name(), 16)) };
+        let to = if app.selection_elsewhere() { "here".to_string() } else { format!("{} {}", arrows("→", icon_style()), trunc_middle(&app.panel_name(), 16)) };
         let (m, c) = if app.cfg.direct_keys() { ("m", "c") } else { ("M", "C") };
         hints.retain(|(k, _)| !k.eq_ignore_ascii_case("M") && !k.eq_ignore_ascii_case("C") && k != "tab");
         // (the other hints of the moment after these, as room allows)
@@ -144,7 +148,7 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     let mut spans = vec![Span::raw(" ")];
     let mut used = 1;
     for (k, d) in &hints {
-        let (key, desc) = (Span::styled(k.clone(), fg(LAVENDER).bold()), Span::styled(format!(" {d}  "), fg(OVERLAY0)));
+        let (key, desc) = (Span::styled(arrows(k, icon_style()), fg(LAVENDER).bold()), Span::styled(format!(" {d}  "), fg(OVERLAY0)));
         let wid = key.width() + desc.width();
         if used + wid > room {
             break;
@@ -258,6 +262,31 @@ fn draw_question(f: &mut Frame, area: Rect, app: &mut App, question: Span<'stati
     f.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
+/// The arrows of a key label, as Nerd Font icons where there are icons: many fonts draw
+/// their own ones tiny. Apart from each other, as some fonts have icons wider than a cell.
+fn arrows(label: &str, style: IconStyle) -> String {
+    if style != IconStyle::Nerd {
+        return label.into();
+    }
+    let mut out = String::new();
+    let mut after_arrow = false;
+    for c in label.chars() {
+        let icon = match c {
+            '←' => Some('\u{f004d}'),
+            '↑' => Some('\u{f005d}'),
+            '→' => Some('\u{f0054}'),
+            '↓' => Some('\u{f0045}'),
+            _ => None,
+        };
+        if after_arrow && icon.is_some() {
+            out.push(' ');
+        }
+        out.push(icon.unwrap_or(c));
+        after_arrow = icon.is_some();
+    }
+    out
+}
+
 /// The key a hint stands for, to press it with a click: of several that do the same
 /// (`o/enter`, `← esc`) the first. None where it names several things (`↑↓`, `1-9`, `type`).
 fn hint_key(label: &str) -> Option<ratatui::crossterm::event::KeyEvent> {
@@ -270,8 +299,7 @@ fn hint_key(label: &str) -> Option<ratatui::crossterm::event::KeyEvent> {
         Some(("enter", "→")) => "enter",
         Some(_) => return None,
     };
-    let (shift, key) = first.strip_prefix('⇧').map_or(("", first), |k| ("shift-", k));
-    let (ctrl, key) = key.strip_prefix("ctrl-").map_or(("", key), |k| ("ctrl-", k));
+    let (ctrl, key) = first.strip_prefix("ctrl-").map_or(("", first), |k| ("ctrl-", k));
     let key = match key {
         "←" => "left",
         "→" => "right",
@@ -280,7 +308,7 @@ fn hint_key(label: &str) -> Option<ratatui::crossterm::event::KeyEvent> {
         "spc" => "space",
         k => k,
     };
-    crate::keymap::parse(&format!("{ctrl}{shift}{key}")).ok()
+    crate::keymap::parse(&format!("{ctrl}{key}")).ok()
 }
 
 /// Whether what a hint names removes, cuts off or stops something: red under the mouse.
@@ -704,24 +732,24 @@ pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
     } else if sending == 1 {
         &[("type", "filter"), ("1-9", "copy there"), ("↑↓", "look"), ("→ ←", "into / out"), ("f7", "new folder"), ("enter", "copy here"), ("esc", "cancel")]
     } else if jump.is_some() {
-        &[("type", "filter"), ("1-9", "go"), ("↑↓", "look"), ("enter", "stay"), ("→ ←", "into / out"), ("ctrl-→", "other list"), ("f7", "new folder"), ("ins", "bookmark"), ("⇧1-9", "number"), ("⇧↑↓", "reorder"), ("esc", "back")]
+        &[("type", "filter"), ("1-9", "go"), ("↑↓", "look"), ("enter", "stay"), ("→ ←", "into / out"), ("ctrl-→", "other list"), ("f7", "new folder"), ("ins", "bookmark"), ("shift-1-9", "number"), ("shift-↑↓", "reorder"), ("esc", "back")]
     } else if app.reading && matches!(app.mode, Mode::Normal | Mode::Search(_)) {
-        // what ⇧↑↓ do depends on what's shown: scroll text, turn pages, seek in a video
+        // what Shift+↑↓ do depends on what's shown: scroll text, turn pages, seek in a video
         match app.preview.as_ref().and_then(|p| p.pages.map(|_| crate::theme::kind_of(&p.path.to_string_lossy(), false))) {
-            Some(crate::theme::Kind::Video) => &[("↑↓ pgup pgdn", "other file"), ("⇧↑↓", "seek"), ("space", "select"), ("⇧D", "trash"), ("⇧M", "move"), ("⇧R", "rename"), ("⇧N", "new folder"), ("←", "back to the list"), ("enter", "open")],
-            Some(_) => &[("↑↓", "other file"), ("⇧↑↓ pgup pgdn", "turn pages"), ("space", "select"), ("⇧D", "trash"), ("⇧M", "move"), ("⇧R", "rename"), ("⇧N", "new folder"), ("←", "back to the list"), ("enter", "open")],
-            None if app.cfg.external_editor() => &[("↑↓", "other file"), ("⇧↑↓ pgup pgdn", "scroll"), ("space", "select"), ("⇧D", "trash"), ("⇧M", "move"), ("⇧R", "rename"), ("⇧N", "new folder"), ("→ E", "$EDITOR"), ("alt-z", "wrap"), ("←", "back to the list"), ("enter", "open")],
-            None => &[("↑↓", "other file"), ("⇧↑↓ pgup pgdn", "scroll"), ("space", "select"), ("⇧D", "trash"), ("⇧M", "move"), ("⇧R", "rename"), ("⇧N", "new folder"), ("→", "edit"), ("E", "$EDITOR"), ("alt-z", "wrap"), ("←", "back to the list"), ("enter", "open")],
+            Some(crate::theme::Kind::Video) => &[("↑↓ pgup pgdn", "other file"), ("shift-↑↓", "seek"), ("space", "select"), ("D", "trash"), ("M", "move"), ("R", "rename"), ("N", "new folder"), ("←", "back to the list"), ("enter", "open")],
+            Some(_) => &[("↑↓", "other file"), ("shift-↑↓ pgup pgdn", "turn pages"), ("space", "select"), ("D", "trash"), ("M", "move"), ("R", "rename"), ("N", "new folder"), ("←", "back to the list"), ("enter", "open")],
+            None if app.cfg.external_editor() => &[("↑↓", "other file"), ("shift-↑↓ pgup pgdn", "scroll"), ("space", "select"), ("D", "trash"), ("M", "move"), ("R", "rename"), ("N", "new folder"), ("→ E", "$EDITOR"), ("alt-z", "wrap"), ("←", "back to the list"), ("enter", "open")],
+            None => &[("↑↓", "other file"), ("shift-↑↓ pgup pgdn", "scroll"), ("space", "select"), ("D", "trash"), ("M", "move"), ("R", "rename"), ("N", "new folder"), ("→", "edit"), ("E", "$EDITOR"), ("alt-z", "wrap"), ("←", "back to the list"), ("enter", "open")],
         }
     } else if let Mode::Compare(_) = app.mode {
         match &app.mode {
             Mode::Compare(c) if c.files => &[("↑↓ pgup pgdn", "scroll"), ("s", "side by side"), ("w", "wrap"), ("ctrl-x", "swap"), ("F5", "again"), ("esc", "back")],
-            Mode::Compare(c) if c.reading => &[("↑↓", "other pair"), ("space", "choose"), ("< >", "direction"), ("⇧↑↓ pgup pgdn", "scroll"), ("s", "side by side"), ("w", "wrap"), ("← esc", "back to the list")],
+            Mode::Compare(c) if c.reading => &[("↑↓", "other pair"), ("space", "choose"), ("< >", "direction"), ("shift-↑↓ pgup pgdn", "scroll"), ("s", "side by side"), ("w", "wrap"), ("← esc", "back to the list")],
             Mode::Compare(c) if c.other_half().is_some() => &[("↑↓", "move"), ("tab", "other half"), ("→", "differences"), ("space a", "choose"), ("< >", "direction"), ("c", "sync"), ("f", "filter"), ("[ ]", "one way"), ("b", "content / quick"), ("F5", "again"), ("ctrl-x", "swap"), ("esc", "back")],
             _ => &[("↑↓", "move"), ("→", "differences"), ("space a", "choose"), ("< >", "direction"), ("c", "sync"), ("f", "filter"), ("[ ]", "one way"), ("b", "content / quick"), ("F5", "again"), ("w", "wrap"), ("ctrl-x", "swap"), ("esc", "back")],
         }
     } else if let Mode::Edit(_) = app.mode {
-        &[("ctrl-s", "save"), ("esc", "done"), ("⇧↑↓ alt-⇧←→ ctrl-l", "select"), ("ctrl-c/x/v", "copy"), ("ctrl-z/y", "undo/redo"), ("ctrl-f", "find"), ("alt-↑↓", "move line"), ("alt-z", "wrap")]
+        &[("ctrl-s", "save"), ("esc", "done"), ("shift-↑↓ alt-shift-←→ ctrl-l", "select"), ("ctrl-c/x/v", "copy"), ("ctrl-z/y", "undo/redo"), ("ctrl-f", "find"), ("alt-↑↓", "move line"), ("alt-z", "wrap")]
     } else if app.search().is_some_and(|s| s.in_filters) && matches!(app.mode, Mode::Search(_)) {
         &[("↑↓", "move"), ("spc", "tick"), ("bksp", "clear all"), ("tab esc", "back to the name"), (":", "commands")]
     } else if let Mode::Search(_) = app.mode {
@@ -805,17 +833,23 @@ mod tests {
     }
 
     #[test]
+    fn arrows_are_icons_where_there_are_icons() {
+        assert_eq!(arrows("shift-↑↓ pgup", IconStyle::Nerd), "shift-\u{f005d} \u{f0045} pgup");
+        assert_eq!(arrows("→ ←", IconStyle::Nerd), "\u{f0054} \u{f004d}");
+        assert_eq!(arrows("↑↓", IconStyle::Ascii), "↑↓");
+    }
+
+    #[test]
     fn hints_that_name_one_key_can_be_clicked() {
         use ratatui::crossterm::event::{KeyCode::*, KeyModifiers as M};
         let key = |l: &str| hint_key(l).map(|k| (k.code, k.modifiers));
         for (l, k) in [("o/enter", Char('o')), ("y/enter", Char('y')), ("← esc", Left), ("tab esc", Tab), ("space a", Char(' ')), ("spc", Char(' ')), ("bksp", Backspace), ("h ←", Char('h')), ("→ E", Right), (":", Char(':')), ("F5", F(5)), ("enter →", Enter)] {
             assert_eq!(key(l), Some((k, M::NONE)), "{l}");
         }
-        assert_eq!(key("⇧D"), Some((Char('D'), M::SHIFT)));
         assert_eq!(key("D"), Some((Char('D'), M::SHIFT)));
         assert_eq!(key("ctrl-→"), Some((Right, M::CONTROL)));
         assert_eq!(key("alt-z"), Some((Char('z'), M::ALT)));
-        for l in ["type", "↑↓", "→ ←", "1-9", "⇧1-9", "⇧↑↓", "< >", "[ ]", "jk", "pgup pgdn", "ctrl-c/x/v", "tab ↑↓", ".. ~/ /", "alt-↑↓", "⇧↑↓ pgup pgdn"] {
+        for l in ["type", "↑↓", "→ ←", "1-9", "shift-1-9", "shift-↑↓", "< >", "[ ]", "jk", "pgup pgdn", "ctrl-c/x/v", "tab ↑↓", ".. ~/ /", "alt-↑↓", "shift-↑↓ pgup pgdn"] {
             assert_eq!(key(l), None, "{l}: several things");
         }
     }

@@ -991,7 +991,7 @@ fn pdf(path: &Path, page: u32, p: &mut Preview) {
                 }
             }
         }
-        // which page is shown, of how many (the wheel, or ⇧↑↓ while reading, turn pages)
+        // which page is shown, of how many (the wheel, or Shift+↑↓ while reading, turn pages)
         if let Some(n) = p.pages {
             let at = if n > 1 { format!("{} / {n}", page.min(n - 1) + 1) } else { "1".into() };
             p.facts.insert(0, ("Page".into(), at));

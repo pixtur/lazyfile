@@ -390,7 +390,7 @@ impl App {
             return self.request_quit();
         }
         let page = (self.hits.list.height as isize - 1).max(1);
-        // reading a file on one side only: ⇧↑↓ and the page keys scroll its preview
+        // reading a file on one side only: Shift+↑↓ and the page keys scroll its preview
         let shift = k.modifiers.contains(KeyModifiers::SHIFT);
         if matches!(&self.mode, Mode::Compare(c) if c.reading) && self.preview_entry().is_some() {
             let by = match k.code {
@@ -440,7 +440,7 @@ impl App {
                 c.cursor = (c.cursor as isize + d).clamp(0, n as isize - 1) as usize;
             }
         };
-        // reading the differences: ⇧↑↓ scroll them, ↑↓ go to the next pair (as when
+        // reading the differences: Shift+↑↓ scroll them, ↑↓ go to the next pair (as when
         // reading a file). Space, < and > choose the row, as in the list
         if c.reading && !matches!(k.code, KeyCode::Char(' ' | '<' | '>')) {
             match k.code {
@@ -551,10 +551,7 @@ impl App {
                 }
             }
             // undo (the last sync, or whatever was last), then compared again
-            KeyCode::Char('u' | 'U') => {
-                c.syncing = !self.undo.is_empty() && self.leaving.is_empty();
-                self.undo_last();
-            }
+            KeyCode::Char('u' | 'U') => self.undo_last(),
             // sync: armed and asked once, with the totals; nothing chosen: everything
             KeyCode::Char('c' | 'C') => {
                 if c.chosen.is_empty() || c.to_sync().next().is_none() {
@@ -864,7 +861,7 @@ impl App {
         }
         let i = self.bookmarks.add(&dir);
         let k = self.jump_key;
-        self.info(format!("Bookmarked {} ({k} lists it; there, ⇧1-9 gives it a number)", self.bookmarks.list[i].name()));
+        self.info(format!("Bookmarked {} ({k} lists it; there, Shift+1-9 gives it a number)", self.bookmarks.list[i].name()));
     }
 }
 

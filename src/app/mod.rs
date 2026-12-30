@@ -913,6 +913,8 @@ pub struct UndoView {
     pub touched: Instant,
     /// Opened to look: stays until a key.
     pub pinned: bool,
+    /// The next step is from an earlier session: `y` undoes it.
+    pub asks: bool,
     /// The last one done: which way, and when (its animation).
     pub done: Option<(ops::DoneKind, Instant)>,
     /// The last one didn't work: why, and where in the undo queue it is again.
@@ -939,6 +941,8 @@ pub enum OnClick {
     Redo,
     /// The undo popup, opened to look (or closed again).
     UndoList,
+    /// Yes, the step from an earlier session.
+    UndoEarlier,
     /// An index for this drive.
     Index(PathBuf),
 }

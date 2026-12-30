@@ -1710,6 +1710,47 @@ fn undo_survives_restart() {
 }
 
 #[test]
+fn undo_asks_before_a_step_of_an_earlier_session() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    for n in ["old-1", "old-2"] {
+        app.send(Request::Create { path: r.join(n), dir: true });
+    }
+    settle(&mut app);
+    let mut app = App::new(Config::default(), r.clone(), test_env(d.path()));
+    assert!(screen(&mut app).contains("U undo: earlier session"));
+    app.send(Request::Create { path: r.join("new"), dir: true });
+    settle(&mut app);
+    app.on_key(ch('U'));
+    settle(&mut app);
+    assert!(!r.join("new").exists(), "this session's at once");
+    // pressed on and on: it stays at the question
+    for _ in 0..3 {
+        app.on_key(ch('U'));
+        settle(&mut app);
+    }
+    let text = screen(&mut app);
+    assert!(r.join("old-2").exists() && text.contains("From an earlier session. Undo it?") && text.contains("y undo it"), "{text}");
+    // Esc leaves it, and so does any other key
+    app.on_key(key(KeyCode::Esc));
+    assert!(app.undo_view.is_none() && app.undo.len() == 2);
+    app.on_key(ch('U'));
+    app.on_key(key(KeyCode::Down));
+    assert!(app.undo_view.is_none() && r.join("old-2").exists());
+    app.on_key(ch('U'));
+    app.on_key(ch('y'));
+    settle(&mut app);
+    assert!(!r.join("old-2").exists() && r.join("old-1").exists() && app.filter.is_empty());
+    // done again now, it is this session's; above it the line between them
+    app.on_key(ch('Y'));
+    settle(&mut app);
+    assert!(r.join("old-2").exists() && screen(&mut app).contains("earlier session ──"));
+    app.on_key(ch('U'));
+    settle(&mut app);
+    assert!(!r.join("old-2").exists());
+}
+
+#[test]
 fn path_completion() {
     let d = tempfile::tempdir().unwrap();
     std::fs::create_dir(d.path().join("Pictures")).unwrap();
@@ -3139,7 +3180,7 @@ fn target_panel_takes_moves_and_swaps() {
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
     let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
     assert!(screen.contains("out") && screen.contains("old.txt"), "the panel shows the folder");
-    assert!(screen.contains("move → out"), "the footer says where M goes");
+    assert!(screen.contains("move \u{f0054} out"), "the footer says where M goes");
     assert!(app.hits.panel.width > 0);
     // M moves the focused file into the panel's folder
     type_text(&mut app, "alpha");
@@ -5662,7 +5703,7 @@ fn a_long_panel_name_is_shortened_in_the_footer() {
     settle(&mut app);
     let screen = screen_text(&mut app);
     let footer = screen.lines().last().unwrap_or_default().to_string();
-    assert!(!footer.contains("Keep_the-drive-with-holiday-videos") && footer.contains("move → Keep_th"), "{footer}");
+    assert!(!footer.contains("Keep_the-drive-with-holiday-videos") && footer.contains("move \u{f0054} Keep_th"), "{footer}");
 }
 
 #[test]

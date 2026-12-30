@@ -470,7 +470,7 @@ fn vim_labels() {
     assert_eq!(vim_label("S", false), "s");
     assert_eq!(vim_label("H", false), ".");
     assert_eq!(vim_label("G  ctrl-l", false), "ctrl-l");
-    assert_eq!(vim_label("tab  ⇧↑↓ J K", false), "tab  ⇧↑↓ J K");
+    assert_eq!(vim_label("tab  shift-↑↓ J K", false), "tab  shift-↑↓ J K");
     assert_eq!(vim_label("type", false), "/");
     assert_eq!(vim_label("ctrl-c", false), "ctrl-c");
 }

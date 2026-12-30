@@ -469,7 +469,17 @@ impl App {
         }
     }
 
+    /// Undo the last step; one from an earlier session only after a `y` in the popup.
     pub fn undo_last(&mut self) {
+        if self.leaving.is_empty() && self.undo.last().is_some_and(|b| b.earlier) {
+            self.undo_view = Some(UndoView { touched: Instant::now(), pinned: true, asks: true, done: None, refused: None });
+            self.message = None;
+            return;
+        }
+        self.undo_now();
+    }
+
+    pub(super) fn undo_now(&mut self) {
         // their rows are gone, so they look done: undo would take back what came before
         if !self.leaving.is_empty() {
             let n = self.leaving.len();
@@ -478,6 +488,12 @@ impl App {
         }
         match self.undo.pop() {
             Some(b) => {
+                // (compared again once it's done)
+                if let Mode::Compare(c) = &mut self.mode
+                    && !c.files
+                {
+                    c.syncing = true;
+                }
                 self.undoing.push_back(Undoing { batch: b.clone(), kind: DoneKind::Undo, at: self.undo.len() });
                 self.show_undo();
                 self.send(Request::Undo(b));
@@ -499,8 +515,8 @@ impl App {
 
     /// The undo popup, for what was just begun (the one before is no longer animated).
     fn show_undo(&mut self) {
-        let pinned = self.undo_view.as_ref().is_some_and(|v| v.pinned);
-        self.undo_view = Some(UndoView { touched: Instant::now(), pinned, done: None, refused: None });
+        let pinned = self.undo_view.as_ref().is_some_and(|v| v.pinned && !v.asks);
+        self.undo_view = Some(UndoView { touched: Instant::now(), pinned, asks: false, done: None, refused: None });
         // (it says what a message would)
         self.message = None;
     }
@@ -509,7 +525,7 @@ impl App {
     pub(super) fn toggle_undo_list(&mut self) {
         self.undo_view = match self.undo_view.take() {
             Some(_) => None,
-            None => Some(UndoView { touched: Instant::now(), pinned: true, done: None, refused: None }),
+            None => Some(UndoView { touched: Instant::now(), pinned: true, asks: false, done: None, refused: None }),
         };
     }
 
@@ -703,7 +719,7 @@ impl App {
                     self.light(Lit::Undo);
                 }
                 DoneKind::Undo => self.redo.push(batch.clone()),
-                DoneKind::Redo => self.undo.push(batch.clone()),
+                DoneKind::Redo => self.undo.push(Batch { earlier: false, ..batch.clone() }),
             }
             ops::save_undo(self.undo_path.as_deref(), &self.undo);
         }
