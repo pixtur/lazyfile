@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-## [0.2.0] - 2026-12-30
+## [0.2.0] - 2026-12-31
 
 Slow drives no longer make you wait, folders are merged when you copy, and the sidebar has
 made room for two panels and a jump list.
@@ -22,6 +22,8 @@ made room for two panels and a jump list.
 - **The collection**: files gathered from anywhere, used like a folder; `:find_duplicates`
   fills it.
 - **The command panel** (`:` or `?`) lists every command with its keys, and is the help.
+- **Undo you can see**: `U` shows the last steps, and asks before it goes into an earlier session.
+- **Renaming one after the other**: type a name, `↓`, type the next.
 - **The mouse**: what can be clicked lights up; the folders of the path and the key hints can be, too.
 
 **What to know when you update from 0.1.0**
@@ -91,16 +93,9 @@ made room for two panels and a jump list.
 - Fixed: undoing a rename left the new names in the search's list (files that no longer exist);
   now the names from before are back, and what was selected still is. `Ctrl+Z` and `Ctrl+Y`
   work in the search.
-- Fixed: with the jump list closed again, `Ctrl+Z` after removing a bookmark undid the last file
-  operation; now it brings the bookmark back.
-- Jump list: `Shift+1`…`9` go to that bookmark, as in the list, and no longer change numbers by
-  accident; `Alt+1`…`9` give a row its number now.
+- `Ctrl+Z` and `U` bring a removed bookmark back, if that was the last thing you did.
 - Jump list: a `×` at the top right closes it, one on the collection's row empties that (after
   a question; `U` brings it back).
-- Jump list: no frame around it any more; what's typed stands behind the title, with a bar as
-  the cursor; the collection stands below the bookmarks, with an icon.
-- Jump list: the rows start right below their headings, recent and found folders without the
-  empty number column.
 - What removes or stops something is bright under the mouse, not only on a red ground.
 - Search: a plain word after `|` hides whatever has it in its path, as a word before the `|`
   finds it (`cat*.jpg | docu` leaves out `Documents/`); before, only what had exactly that name.
@@ -459,7 +454,6 @@ made room for two panels and a jump list.
   footer names only what the focused row has: `del unbookmark` on a bookmark, `ctrl-e
   eject` on a drive.
 - Jump list: capitals no longer go into the filter, and `Shift+Q` quits from there.
-  `Shift+1`…`9` on the bookmark that has that number takes the number off.
 - Two panels: a long folder name in the footer's move and copy hints is shortened in the
   middle (`move → Keep_UB…videos`).
 - The path line names an external drive with its icon and label (`D:ESD-USB/`, the label
@@ -507,12 +501,11 @@ made room for two panels and a jump list.
   light; prose strong, data medium, settings and logs light.
 - Wrapped text in the preview (Markdown too) scrolls by the rows you see, not by lines: a
   long paragraph no longer jumps by its whole height.
-- Going into a folder in the jump list (`→`): the folder is the heading, the search row
-  under it, and its subfolders hang from it on tree lines, the cursor on the first one (`↑`
-  picks the folder itself). The focused row has an orange mark and says how many folders
+- Going into a folder in the jump list (`→`): the folder is the heading, and its
+  subfolders hang from it on tree lines, the cursor on the first one (`↑` picks the folder itself). The focused row has an orange mark and says how many folders
   `→` would show.
-- The jump list ("Go to"): an orange frame while it has the focus, a search row with what you
-  type, and an empty line before each section. It matches folders by their name only, so
+- The jump list ("Go to"): its title is orange, what you type stands behind it, and the
+  sections have an empty line between them. It matches folders by their name only, so
   every row it keeps shows the letters you typed (a match in the folders above, hidden
   behind `~`, no longer counts; the current folder goes too when it doesn't match).
 - The command panel: one line per command, and a box at its bottom with the chosen
@@ -524,7 +517,7 @@ made room for two panels and a jump list.
   collection and starts there.
 - The collection: one lasting set of paths from anywhere. `:collect` takes the selection (or
   a search's hits, or the paths in the command output, like `:find_duplicates`'s groups);
-  `:collection` (or its row at the top of the jump list) opens it like a folder, titled
+  `:collection` (or its row in the jump list) opens it like a folder, titled
   "≡ Collection", each row shown as its path, acting on the real files; the command panel
   lists its commands there. Leaving it, `Esc` and quitting keep it;
   `:drop_collection` empties it after a question (`U` brings it back). `Esc` goes back to the
@@ -613,8 +606,7 @@ made room for two panels and a jump list.
   The drives are in the jump list (with their free space, colored as it runs low), and a message says when one is plugged in. The free space
   of the drive you're on stays on the bottom of the list's frame. The spaces picker
   (`Shift+Tab`) is gone, and so are the drives' borrowed numbers and the folders that
-  became spaces by themselves. `W` bookmarks the focused folder (at the end, without a
-  number). While searching, the sidebar still shows the search's filters and the
+  became spaces by themselves. `W` bookmarks the focused folder. While searching, the sidebar still shows the search's filters and the
   selection. In key bindings `pin` is now `bookmark` and `history` is now `jump` (the old
   names still work); `spaces` is gone. `spaces_recent` in the config is ignored.
 - `LAZYFILE_KEYLOG=<file>` writes every key event as the terminal sends it to that file,
@@ -630,7 +622,7 @@ made room for two panels and a jump list.
   and the recent folders, in a column on the left, beside one list or both of
   two panels. Typing filters, `1`…`9` go to a
   bookmark. Bookmarks
-  are yours only: `Insert` adds the folder under the cursor, `Shift+1`…`9` gives it a
+  are yours only: `Insert` (or its star) adds the folder under the cursor, `Alt+1`…`9` gives it a
   number, `Shift+↑↓` reorders, `F2` names it, `Del` removes it (`Ctrl+Z` brings it back).
   The first start reads your spaces once: pinned ones become bookmarks with their
   numbers, the others go into the history. Replaces the `Alt+↓` history list (typed paths
