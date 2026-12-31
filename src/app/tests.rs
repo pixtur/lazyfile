@@ -8239,6 +8239,8 @@ fn the_other_list_is_read_only_when_something_changed_there() {
     let (d, mut app, out) = two_watched_lists();
     let r = root(&d);
     let as_of = |a: &App| a.panel.as_ref().unwrap().as_of;
+    // (macOS may still tell of the files made before the watching began)
+    run_until(&mut app, 1000, |_| false);
     let before = as_of(&app);
     // an operation in this list's folder: the other one isn't read
     app.send(ops::Request::Trash { paths: vec![r.join("alpha.txt")] });
