@@ -590,7 +590,7 @@ pub(super) fn draw_input(f: &mut Frame, area: Rect, app: &App) {
     let title = match kind {
         InputKind::NewFolder => "New folder (a/b makes nested folders)".to_string(),
         InputKind::GroupFolder => {
-            let items = app.count_of(&app.selection.iter().cloned().collect::<Vec<_>>());
+            let items = app.count_selection();
             // (the list is narrow while reading)
             let hint = if app.reading { "" } else { ", moved into it (no selection: an empty one)" };
             format!("New folder for the {items} selected{hint}")

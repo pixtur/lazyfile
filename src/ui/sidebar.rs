@@ -49,11 +49,11 @@ pub(super) fn size_text(app: &App) -> String {
 
 /// The selection by folder: (folder, how many selected in it), in path order.
 fn by_dir(app: &App) -> Vec<(PathBuf, usize)> {
-    let mut m: std::collections::BTreeMap<PathBuf, usize> = Default::default();
-    for p in &app.selection {
-        *m.entry(p.parent().map(|d| d.to_path_buf()).unwrap_or_default()).or_default() += 1;
+    let mut m: std::collections::BTreeMap<&Path, usize> = Default::default();
+    for (d, n) in app.selection_by_dir() {
+        *m.entry(d).or_default() += n;
     }
-    m.into_iter().collect()
+    m.into_iter().map(|(d, n)| (d.to_path_buf(), n)).collect()
 }
 
 /// Whether something selected is in a folder no list on screen shows (the box's rule):
@@ -83,7 +83,7 @@ pub(super) fn draw_selection_box(f: &mut Frame, area: Rect, app: &mut App) {
         return;
     }
     let n = app.selection.len();
-    let right = format!(" {} · {} ", app.count_of(&app.selection.iter().cloned().collect::<Vec<_>>()), size_text(app));
+    let right = format!(" {} · {} ", app.count_selection(), size_text(app));
     let block = panel_block(YELLOW)
         .title(Line::from(Span::styled(" Selection ", fg(YELLOW).bold())))
         .title(Line::from(Span::styled(right, fg(YELLOW))).right_aligned());

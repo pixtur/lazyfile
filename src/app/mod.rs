@@ -1934,7 +1934,22 @@ impl App {
 
     /// Folders that contain selected items (directly).
     pub fn selection_dirs(&self) -> BTreeSet<PathBuf> {
-        self.selection.iter().filter_map(|p| p.parent().map(|p| p.to_path_buf())).collect()
+        self.selection_by_dir().map(|(d, _)| d.to_path_buf()).collect()
+    }
+
+    /// The selection's folders and how many are selected in each; one may come more than
+    /// once (it is sorted: what is in one folder mostly stands together, so this is cheap
+    /// for a great many).
+    pub fn selection_by_dir(&self) -> impl Iterator<Item = (&Path, usize)> {
+        let mut paths = self.selection.iter().filter_map(|p| p.parent()).peekable();
+        std::iter::from_fn(move || {
+            let d = paths.next()?;
+            let mut n = 1;
+            while paths.next_if(|x| x.as_os_str() == d.as_os_str()).is_some() {
+                n += 1;
+            }
+            Some((d, n))
+        })
     }
 
     /// Whether `dir` contains (at any depth) a selected item.

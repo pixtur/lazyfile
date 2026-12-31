@@ -10,6 +10,18 @@ impl App {
         ops::Kinds::of(paths.iter().map(|p| known.get(p.as_path()).copied().flatten()))
     }
 
+    /// [`Self::count_of`] the selection (drawn every frame: a great many aren't copied for it).
+    pub fn count_selection(&self) -> String {
+        if self.selection.len() <= 500 {
+            return self.count_of(&self.selection.iter().cloned().collect::<Vec<_>>());
+        }
+        let rows = self.entries.iter().chain(self.panel.iter().flat_map(|p| &p.entries));
+        let known: HashMap<&Path, Option<bool>> = rows.map(|e| (e.path.as_path(), (!e.is_symlink && !e.broken).then_some(e.is_dir))).collect();
+        // (more than the lists have rows: some aren't in them)
+        let kinds = if self.selection.len() > known.len() { ops::Kinds::Mixed } else { ops::Kinds::of(self.selection.iter().map(|p| known.get(p.as_path()).copied().flatten())) };
+        kinds.count(self.selection.len())
+    }
+
     /// "3 files", "3 folders", or "3 items" for both (or while it isn't known).
     pub fn count_of(&self, paths: &[PathBuf]) -> String {
         let mut kinds = self.kinds_shown(paths);
