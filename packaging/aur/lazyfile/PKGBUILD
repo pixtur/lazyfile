@@ -1,6 +1,6 @@
 # Maintainer: pixtur (https://github.com/pixtur)
 pkgname=lazyfile
-pkgver=0.1.0
+pkgver=0.2.0
 pkgrel=1
 pkgdesc="Keyboard-driven single-panel file manager for the terminal"
 arch=('x86_64' 'aarch64')
@@ -21,7 +21,7 @@ optdepends=(
 )
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 # set at release time with updpkgsums
-sha256sums=('SKIP')
+sha256sums=('816e6cf8d5055fbe303bcf7b565839a887e6a0ee37a5b2f365235bad95c2ece7')
 
 prepare() {
   cd "$pkgname-$pkgver"

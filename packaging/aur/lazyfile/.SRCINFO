@@ -1,6 +1,6 @@
 pkgbase = lazyfile
 	pkgdesc = Keyboard-driven single-panel file manager for the terminal
-	pkgver = 0.1.0
+	pkgver = 0.2.0
 	pkgrel = 1
 	url = https://github.com/pixtur/lazyfile
 	arch = x86_64
@@ -18,7 +18,7 @@ pkgbase = lazyfile
 	optdepends = ttf-nerd-fonts-symbols: file icons
 	optdepends = udisks2: ejecting drives safely
 	options = !debug
-	source = lazyfile-0.1.0.tar.gz::https://github.com/pixtur/lazyfile/archive/refs/tags/v0.1.0.tar.gz
-	sha256sums = SKIP
+	source = lazyfile-0.2.0.tar.gz::https://github.com/pixtur/lazyfile/archive/refs/tags/v0.2.0.tar.gz
+	sha256sums = 816e6cf8d5055fbe303bcf7b565839a887e6a0ee37a5b2f365235bad95c2ece7
 
 pkgname = lazyfile

@@ -1,6 +1,6 @@
 pkgbase = lazyfile-bin
 	pkgdesc = Keyboard-driven single-panel file manager for the terminal (release binary)
-	pkgver = 0.1.0
+	pkgver = 0.2.0
 	pkgrel = 1
 	url = https://github.com/pixtur/lazyfile
 	arch = x86_64
@@ -18,9 +18,9 @@ pkgbase = lazyfile-bin
 	provides = lazyfile
 	conflicts = lazyfile
 	options = !debug
-	source = LICENSE-0.1.0::https://raw.githubusercontent.com/pixtur/lazyfile/v0.1.0/LICENSE
-	sha256sums = SKIP
-	source_x86_64 = lazyfile-0.1.0::https://github.com/pixtur/lazyfile/releases/download/v0.1.0/lazyfile-linux-x86_64
-	sha256sums_x86_64 = SKIP
+	source = LICENSE-0.2.0::https://raw.githubusercontent.com/pixtur/lazyfile/v0.2.0/LICENSE
+	sha256sums = 8efa041e14efbbcd8e768c47cfe1e2c905e810496485009b23df3966d673b219
+	source_x86_64 = lazyfile-0.2.0::https://github.com/pixtur/lazyfile/releases/download/v0.2.0/lazyfile-linux-x86_64
+	sha256sums_x86_64 = a5ccb5618b849facb86b7a933bbedad29449f4f491fc24be82e1a5a6ded1c548
 
 pkgname = lazyfile-bin
