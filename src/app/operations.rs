@@ -1,6 +1,17 @@
 //! File operations: copy, move, trash, rename, undo, …; asking first where it matters.
 use super::*;
 
+/// What a drag window's program is started with for `n` files: several go in one drag.
+/// (ripdrag has a row per file otherwise, each dragged alone.)
+#[cfg(not(windows))]
+pub(super) fn drag_args(tool: &str, n: usize) -> &'static [&'static str] {
+    match tool {
+        "ripdrag" if n > 1 => &["--and-exit", "--all-compact"],
+        "ripdrag" => &["--and-exit"],
+        _ => &["--and-exit", "--all"],
+    }
+}
+
 impl App {
     /// What these are, as the lists shown know it (never asks the disk).
     fn kinds_shown(&self, paths: &[PathBuf]) -> ops::Kinds {
@@ -365,9 +376,10 @@ impl App {
         }
         #[cfg(not(windows))]
         {
-            for (tool, args) in [("ripdrag", vec!["--and-exit"]), ("dragon-drop", vec!["--and-exit", "--all"]), ("dragon", vec!["--and-exit", "--all"])] {
+            let n = paths.len();
+            for tool in ["ripdrag", "dragon-drop", "dragon"] {
                 let spawned = std::process::Command::new(tool)
-                    .args(&args)
+                    .args(drag_args(tool, n))
                     .args(&paths)
                     .stdin(std::process::Stdio::null())
                     .stdout(std::process::Stdio::null())
@@ -375,7 +387,7 @@ impl App {
                     .spawn();
                 if let Ok(child) = spawned {
                     reap(child);
-                    self.info(format!("Drag the files from the {tool} window"));
+                    self.info(if n == 1 { format!("Drag the file from the {tool} window") } else { format!("Drag all {n} together from the {tool} window") });
                     return;
                 }
             }

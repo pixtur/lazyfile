@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- `Ctrl+G` with several files and `ripdrag`: they are dragged all together, as on Windows (its
+  window dragged them one by one).
+
 ## [0.2.0] - 2026-12-31
 
 Slow drives no longer make you wait, folders are merged when you copy, and the sidebar has

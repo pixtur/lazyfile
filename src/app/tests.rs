@@ -10634,3 +10634,12 @@ fn the_strip_shows_the_old_above_the_new_in_both_layouts() {
         }
     }
 }
+
+#[cfg(not(windows))]
+#[test]
+fn several_files_are_dragged_together() {
+    use super::operations::drag_args;
+    assert_eq!(drag_args("ripdrag", 1), ["--and-exit"]);
+    assert_eq!(drag_args("ripdrag", 3), ["--and-exit", "--all-compact"]);
+    assert_eq!(drag_args("dragon", 3), ["--and-exit", "--all"]);
+}
