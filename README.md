@@ -11,7 +11,7 @@ commands, and undo for everything.
 
 **Status: early.** It works day to day on Linux; macOS and Windows build but are untested.
 
-![Every folder's total size, with file types and a size histogram for the focused one](docs/screenshots/folders.png)
+![Every folder's total size, the jump list with bookmarks and recent folders on the left, file types, dates and sizes of the focused folder on the right](docs/screenshots/folders.png)
 
 ## Highlights
 
@@ -33,7 +33,7 @@ commands, and undo for everything.
 
 ![Editing a search hit in place](docs/screenshots/search-edit.png)
 
-![Searching for file names below a folder, with matches counted by type and size](docs/screenshots/search-names.png)
+![Photos below a folder, filtered by type and resolution, with the focused one in the preview](docs/screenshots/search-names.png)
 
 ![Two panels, the other list on the left, with an image preview](docs/screenshots/panels.png)
 
