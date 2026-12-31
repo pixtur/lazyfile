@@ -1,6 +1,8 @@
 # Renaming
 
-`R` (`F2`) renames the focused item. With several selected, it opens the rename dialog:
+`R` (`F2`) renames the focused item: typing replaces the name (not its extension), `←` `→`
+go to its start or end to edit it. `↑` `↓` apply the name and go on with the item above or
+below; each is an undo step of its own. With several selected, it opens the rename dialog:
 the fields on the left, every old and new name on the right.
 
 - **Match:** the text to replace (empty: the whole name); `Alt+R` makes it a regex,

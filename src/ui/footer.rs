@@ -537,7 +537,7 @@ fn prompt_keys(kind: InputKind) -> &'static [(&'static str, &'static str, &'stat
     match kind {
         InputKind::Zip => &[("enter", "keep originals", "keep", 3), ("ctrl-t", "trash originals", "trash", 3), ("→", "edit path", "edit", 1), ("tab", "complete", "complete", 0), ("esc", "cancel", "cancel", 3)],
         InputKind::Duplicate => &[("enter", "copy here", "here", 3), ("tab", "copy elsewhere", "elsewhere", 3), ("esc", "cancel", "cancel", 3), ("ctrl-u", "clear", "clear", 0)],
-        InputKind::Rename => &[("enter", "rename", "rename", 3), ("esc", "cancel", "cancel", 3), ("ctrl-u", "clear", "clear", 0)],
+        InputKind::Rename => &[("enter", "rename", "rename", 3), ("esc", "cancel", "cancel", 3), ("↑↓", "rename, then the next", "and next", 2), ("ctrl-u", "clear", "clear", 0)],
         _ => &[("enter", "ok", "ok", 3), ("esc", "cancel", "cancel", 3), ("tab", "complete", "complete", 1), ("ctrl-u", "clear", "clear", 0)],
     }
 }
@@ -781,7 +781,7 @@ pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
             &[("enter", "run here"), ("alt-enter", "in the terminal"), ("↑↓", "history"), ("pgup pgdn", "scroll"), ("alt-z", "wrap"), ("esc", "back to the list")]
         }
     } else if let Mode::Input { kind: InputKind::Rename, .. } = app.mode {
-        &[("enter", "rename"), ("esc", "cancel"), ("ctrl-u", "clear")]
+        &[("enter", "rename"), ("↑↓", "rename, then the next"), ("esc", "cancel"), ("ctrl-u", "clear")]
     } else if let Mode::Input { kind: InputKind::Duplicate, .. } = app.mode {
         &[("enter", "copy here"), ("tab", "copy elsewhere"), ("esc", "cancel"), ("ctrl-u", "clear")]
     } else if let Mode::Input { kind: InputKind::Zip, .. } = app.mode {

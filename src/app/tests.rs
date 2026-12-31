@@ -1348,6 +1348,7 @@ fn rename_inline() {
     type_text(&mut app, "alpha");
     app.on_key(ch('R'));
     // cursor before ".txt"
+    app.on_key(key(KeyCode::Right));
     type_text(&mut app, "-2");
     app.on_key(key(KeyCode::Enter));
     settle(&mut app);
@@ -5415,6 +5416,78 @@ fn f1_in_a_mode_shows_its_keys_and_page_first_and_esc_goes_back() {
 }
 
 #[test]
+fn arrows_while_renaming_apply_the_name_and_go_on_with_the_next() {
+    let (d, mut app) = fixture();
+    let dir = root(&d).join("photos");
+    std::fs::create_dir_all(dir.join("old.stuff")).unwrap();
+    for n in ["a.jpg", "b.jpg", "c.jpg", "d.jpg"] {
+        std::fs::write(dir.join(n), n).unwrap();
+    }
+    app.go_to(&dir);
+    settle(&mut app);
+    let field = |app: &App| match &app.mode {
+        Mode::Input { kind: InputKind::Rename, input, target: Some(t) } => (t.file_name().unwrap().to_string_lossy().into_owned(), input.text(), input.selected),
+        _ => panic!("not renaming"),
+    };
+    // a folder: all of its name; ↓ with nothing typed only goes on
+    app.cursor = 0;
+    app.on_key(ch('R'));
+    assert_eq!(field(&app), ("old.stuff".into(), "old.stuff".into(), Some((0, 9))));
+    app.on_key(key(KeyCode::Up));
+    assert_eq!(field(&app).0, "old.stuff", "the first one stays");
+    app.on_key(key(KeyCode::Down));
+    assert_eq!(field(&app), ("a.jpg".into(), "a.jpg".into(), Some((0, 1))));
+    assert!(app.undo.is_empty() && app.pending == 0);
+    // typing replaces the name, not the extension; sorted to the end, on with b
+    type_text(&mut app, "z");
+    app.on_key(key(KeyCode::Down));
+    assert_eq!(field(&app).0, "b.jpg");
+    settle(&mut app);
+    assert!(dir.join("z.jpg").exists() && !dir.join("a.jpg").exists());
+    assert_eq!((field(&app).0, app.focused().unwrap().name.clone()), ("b.jpg".into(), "b.jpg".into()), "the cursor on the one being renamed");
+    // a name that is taken: said, still here with what was typed
+    type_text(&mut app, "c");
+    app.on_key(key(KeyCode::Down));
+    assert_eq!(field(&app), ("b.jpg".into(), "c.jpg".into(), None));
+    assert!(app.message.as_ref().is_some_and(|m| m.0.contains("c.jpg exists already")), "{:?}", app.message);
+    // fast, before the first is done: both applied; then up again
+    app.on_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL));
+    type_text(&mut app, "bb");
+    app.on_key(key(KeyCode::Down));
+    type_text(&mut app, "cc");
+    app.on_key(key(KeyCode::Down));
+    settle(&mut app);
+    assert!(dir.join("bb.jpg").exists() && dir.join("cc.jpg").exists());
+    assert_eq!(app.focused().unwrap().name, "d.jpg");
+    app.on_key(key(KeyCode::Up));
+    assert_eq!(field(&app).0, "cc.jpg");
+    app.on_key(key(KeyCode::Esc));
+    // each a step of its own
+    app.on_key(ch('U'));
+    settle(&mut app);
+    assert!(dir.join("c.jpg").exists() && dir.join("bb.jpg").exists());
+    // in a search: its hits; a folder renamed, on with what's in it
+    std::fs::write(dir.join("old.stuff/old.jpg"), "x").unwrap();
+    app.on_key(ch('/'));
+    type_text(&mut app, "old");
+    wait_search(&mut app);
+    if let Mode::Search(s) = &mut app.mode {
+        s.cursor = s.hits.iter().position(|&h| s.paths[h].1).unwrap();
+    }
+    let below = matches!(&app.mode, Mode::Search(s) if s.cursor == 0);
+    app.on_key(ch('R'));
+    app.on_key(key(KeyCode::Right));
+    type_text(&mut app, "er");
+    app.on_key(key(if below { KeyCode::Down } else { KeyCode::Up }));
+    assert_eq!(field(&app).0, "old.jpg");
+    settle(&mut app);
+    type_text(&mut app, "older");
+    app.on_key(key(KeyCode::Enter));
+    settle(&mut app);
+    assert!(dir.join("old.stuffer/older.jpg").exists() && matches!(app.mode, Mode::Search(_)));
+}
+
+#[test]
 fn f1_while_renaming_offers_the_renaming_page() {
     let (_d, mut app) = fixture();
     type_text(&mut app, "beta");
@@ -8100,6 +8173,7 @@ fn renaming_while_reading_in_the_search() {
     app.on_key(key(KeyCode::Esc));
     assert!(app.reading && matches!(app.mode, Mode::Search(_)));
     app.on_key(ch('R'));
+    app.on_key(key(KeyCode::Right));
     type_text(&mut app, "-b");
     app.on_key(key(KeyCode::Enter));
     settle(&mut app);

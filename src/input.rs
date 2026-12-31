@@ -36,13 +36,11 @@ impl TextInput {
         true
     }
 
-    /// With the cursor before the extension: renaming usually keeps it.
-    pub fn for_rename(name: &str) -> TextInput {
-        let mut t = TextInput::new(name);
-        if let Some(dot) = name.rfind('.').filter(|&d| d > 0) {
-            t.cursor = name[..dot].chars().count();
-        }
-        t
+    /// The name selected without its extension (renaming usually keeps it; a folder has
+    /// none): typing replaces it, ← and → go to its start and its end.
+    pub fn for_rename(name: &str, folder: bool) -> TextInput {
+        let stem = name.rfind('.').filter(|&d| d > 0 && !folder).map_or(name, |dot| &name[..dot]);
+        TextInput::with_selected(name, 0, stem.chars().count())
     }
 
     pub fn text(&self) -> String {
@@ -168,7 +166,9 @@ mod tests {
 
     #[test]
     fn editing() {
-        let mut t = TextInput::for_rename("photo.jpg");
+        let mut t = TextInput::for_rename("photo.jpg", false);
+        assert_eq!(t.selected, Some((0, 5)));
+        t.on_key(k(KeyCode::Right));
         assert_eq!(t.cursor, 5);
         t.on_key(k(KeyCode::Char('2')));
         assert_eq!(t.text(), "photo2.jpg");
@@ -202,6 +202,7 @@ mod tests {
 
     #[test]
     fn dotfile_cursor_at_end() {
-        assert_eq!(TextInput::for_rename(".bashrc").cursor, 7);
+        assert_eq!(TextInput::for_rename(".bashrc", false).cursor, 7);
+        assert_eq!(TextInput::for_rename("v1.2 notes", true).selected, Some((0, 10)), "a folder has no extension");
     }
 }

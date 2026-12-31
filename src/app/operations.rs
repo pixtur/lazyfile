@@ -788,7 +788,12 @@ impl App {
         self.selection.retain(|p| ops::exists(p) || crate::archive::split(p).is_some());
         // reading: the file shown stays (you may be further on by now)
         let here = self.focused().filter(|e| self.reading && kind == DoneKind::Do && ops::exists(&e.path)).map(|e| e.path.clone());
-        let focus = here.or(self.focus_after.take()).or_else(|| results.iter().find(|p| p.parent() == Some(self.cwd.as_path())).cloned());
+        // (↑ ↓ while renaming: on with the next one already)
+        let naming = match &self.mode {
+            Mode::Input { kind: InputKind::Rename, target: Some(t), .. } if self.parked_search.is_none() => Some(t.clone()),
+            _ => None,
+        };
+        let focus = naming.or(here).or(self.focus_after.take()).or_else(|| results.iter().find(|p| p.parent() == Some(self.cwd.as_path())).cloned());
         let name = focus.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
         let cwd = self.cwd.clone();
         self.drop_rows(&gone, &batch);
@@ -903,10 +908,51 @@ impl App {
             [] => {}
             [one] => {
                 let name = one.file_name().unwrap_or_default().to_string_lossy().into_owned();
-                self.mode = Mode::Input { kind: InputKind::Rename, input: TextInput::for_rename(&name), target: Some(one.clone()) };
+                self.mode = Mode::Input { kind: InputKind::Rename, input: TextInput::for_rename(&name, one.is_dir()), target: Some(one.clone()) };
             }
             _ => self.mode = Mode::MultiRename(Box::new(self.rename_dialog(items))),
         }
+    }
+
+    /// ↑ ↓ while renaming one: the name typed is applied, and the item above or below is
+    /// renamed next. A name that can't be: said, still this one; the last item: it stays.
+    fn rename_next(&mut self, up: bool) {
+        let Mode::Input { input, target: Some(from), .. } = &self.mode else { return };
+        let (from, text) = (from.clone(), input.text().trim().to_string());
+        // (reading goes from file to file)
+        let fits = |p: &Path, dir: bool| p.file_name().is_some() && !(dir && self.reading);
+        let past = |i: usize, n: usize| -> Vec<usize> { if up { (0..i).rev().collect() } else { (i + 1..n).collect() } };
+        let next: Option<PathBuf> = if let Some(s) = &self.parked_search {
+            past(s.cursor, s.hits.len()).into_iter().map(|h| &s.paths[s.hits[h]]).map(|it| (s.root.join(&it.0), it.1)).find(|(p, dir)| fits(p, *dir)).map(|(p, _)| p)
+        } else {
+            past(self.cursor, self.view.len()).into_iter().filter_map(|r| self.row(r)).find(|e| e.name != ".." && fits(&e.path, e.is_dir)).map(|e| e.path.clone())
+        };
+        let Some(next) = next else { return };
+        let to = from.with_file_name(&text);
+        if text.is_empty() {
+            return self.fail("A name can't be empty");
+        }
+        if text.contains('/') {
+            return self.fail("A name can't contain /");
+        }
+        if to != from {
+            if ops::exists(&to) && !ops::same_file(&from, &to) {
+                return self.fail(format!("{text} exists already"));
+            }
+            self.apply_rename(vec![(from.clone(), to.clone())]);
+        }
+        // (inside a folder just renamed, in a search or a collection)
+        let next = next.strip_prefix(&from).map_or(next.clone(), |rest| to.join(rest));
+        if let Some(s) = self.parked_search.as_mut() {
+            if let Some(at) = s.hits.iter().position(|&h| s.root.join(&s.paths[h].0) == next) {
+                (s.cursor, s.follow) = (at, true);
+            }
+        } else if let Some(r) = (0..self.view.len()).find(|&r| self.row(r).is_some_and(|e| e.path == next)) {
+            self.cursor = r;
+        }
+        // (op_done keeps the cursor on the one being renamed)
+        self.focus_after = None;
+        self.rename_paths(vec![next]);
     }
 
     /// The rename dialog, with the setups to recall: those used (newest first), then
@@ -1098,7 +1144,7 @@ impl App {
     pub(super) fn start_input(&mut self, kind: InputKind) {
         let (input, target) = match kind {
             InputKind::Rename => match self.focused() {
-                Some(e) => (TextInput::for_rename(&e.name), Some(e.path.clone())),
+                Some(e) => (TextInput::for_rename(&e.name, e.is_dir), Some(e.path.clone())),
                 None => return,
             },
             InputKind::GoTo => (TextInput::new(&crate::ui::tilde(&self.cwd)), None),
@@ -1285,6 +1331,8 @@ impl App {
                 // (a new folder from the jump list: back to it)
                 KeyCode::Esc => self.mode = self.jump_parked.take().map_or(Mode::Normal, Mode::History),
                 KeyCode::Enter => self.finish_input(false),
+                // renaming: this name applied, on with the item above or below
+                KeyCode::Up | KeyCode::Down if *kind == InputKind::Rename => self.rename_next(k.code == KeyCode::Up),
                 KeyCode::Char('t') if k.modifiers.contains(KeyModifiers::CONTROL) && *kind == InputKind::Zip => self.finish_input(true),
                 // a copy: not here, a place from the jump list
                 KeyCode::Tab if *kind == InputKind::Duplicate => {

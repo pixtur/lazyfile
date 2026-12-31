@@ -44,7 +44,7 @@ The table writes the commands as in the `commander` scheme (`S`, `M`, `R`, …);
 | `Shift+1…9` | Go to [bookmark](../README.md#jump-list) 1…9, its own folder. `keyboard_layout` in the config says which characters Shift+digit makes on your keyboard |
 | `-` (vim) | The folder before, and again back (as `cd -`) |
 | `W` | [Bookmark](../README.md#jump-list) the focused folder (on a file: this folder), with the next free number; again: removes the bookmark |
-| `R` `F2` | Rename: the name is edited in its row (several items: the rename dialog) |
+| `R` `F2` | Rename: the name is edited in its row, selected up to its extension: typing replaces it, `←` `→` go to its start or end. `↑` `↓` apply it and go on with the item above or below (several items selected: the rename dialog) |
 | `N` `F7` | New folder (`a/b/c` makes nested folders). With a selection: a folder here, the selected items moved into it (named as their names begin; one undo) |
 | `T` | New file |
 | `D` `Del` `F8` | To the trash; the next item gets the focus (at the end: the one before) |
