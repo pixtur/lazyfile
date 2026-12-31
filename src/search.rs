@@ -2,6 +2,7 @@
 //!
 //! A background thread lists everything below the folder, breadth first, and sends
 //! the paths in batches; the UI matches the query against what has arrived so far.
+use crate::media::What;
 use crate::pause::Pause;
 use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
@@ -163,7 +164,7 @@ pub enum Facet {
 /// ([`UNKNOWN`]) for files that couldn't be read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Group {
-    /// How long a video is.
+    /// How long a video or a sound file is.
     Length,
     Resolution,
     /// The sides' ratio, upright or not.
@@ -201,11 +202,19 @@ impl Group {
         rows.get(row).copied().unwrap_or("unknown")
     }
 
-    /// The row a file is in (None: this isn't said of it, as the length of a photo).
+    /// Whether it is said of these at all (a photo has no length, sound no resolution).
+    fn fits(self, what: What) -> bool {
+        what != if self == Group::Length { What::Photo } else { What::Sound }
+    }
+
+    /// The row a file is in (None: this isn't said of it).
     fn row(self, k: &Known) -> Option<usize> {
+        if !self.fits(k.what) {
+            return None;
+        }
         let m = k.info.as_ref()?;
         match self {
-            Group::Length => k.video.then(|| m.secs.map_or(UNKNOWN, |s| LENGTHS[1..UNKNOWN].iter().take_while(|&&b| s >= b).count())),
+            Group::Length => Some(m.secs.map_or(UNKNOWN, |s| LENGTHS[1..UNKNOWN].iter().take_while(|&&b| s >= b).count())),
             Group::Resolution => Some(m.px.map_or(UNKNOWN, |(w, h)| {
                 // by either side: a 1920×800 film is 1080p, upright ones as well
                 let (long, short) = (w.max(h), w.min(h));
@@ -243,10 +252,10 @@ fn length_step(secs: f32, row: usize) -> usize {
     (((secs - from) / (to - from) * FINE_STEPS as f32) as usize).min(FINE_STEPS - 1)
 }
 
-/// A photo or video among the paths, and what is known of it (None: not read yet).
+/// A photo, video or sound file among the paths, and what is known of it (None: not read yet).
 #[derive(Clone, Copy, Debug)]
 pub struct Known {
-    pub video: bool,
+    pub what: What,
     pub info: Option<crate::media::Media>,
 }
 
@@ -484,7 +493,7 @@ pub fn facet(paths: &[Item], ranked: &[usize], ticked: &Filters, medias: &Medias
         let size_ok = ticked.sizes.is_empty() || ticked.sizes.contains(&bucket);
         let date_ok = months.as_ref().is_none_or(|m| m[month]);
         // not read, as another filter leaves it out: it may pass (a photo has no length)
-        let open = !(ext_ok && size_ok && date_ok) && media_ticked.contains(&true) && known.is_some_and(|k| k.info.is_none() && (k.video || !media_ticked[Group::Length as usize]));
+        let open = !(ext_ok && size_ok && date_ok) && media_ticked.contains(&true) && known.is_some_and(|k| k.info.is_none() && Group::ALL.iter().all(|&g| !media_ticked[g as usize] || g.fits(k.what)));
         let media_ok: [bool; GROUPS] = std::array::from_fn(|g| open || !media_ticked[g] || rows[g].is_some_and(|r| ticked.media.contains(&(Group::ALL[g], r))));
         let failed = [ext_ok, size_ok, date_ok].iter().chain(&media_ok).filter(|ok| !**ok).count();
         // counted in a group when it is the only one that leaves it out, or none does
@@ -1092,7 +1101,6 @@ impl Search {
         }
         let t = &self.ticked;
         let months = t.months();
-        let length = t.media.iter().any(|m| m.0 == Group::Length);
         let mut jobs = Vec::new();
         for &i in &self.ranked {
             let (p, is_dir, size, modified) = &self.paths[i];
@@ -1103,14 +1111,13 @@ impl Search {
             let known = match self.media.get(&i) {
                 Some(k) => *k,
                 None => {
-                    let Some(video) = crate::media::is_video(name) else { continue };
-                    let k = Known { video, info: None };
+                    let Some(what) = crate::media::what(name) else { continue };
+                    let k = Known { what, info: None };
                     self.media.insert(i, k);
                     k
                 }
             };
-            // (a photo has no length)
-            let fits = (known.video || !length)
+            let fits = t.media.iter().all(|m| m.0.fits(known.what))
                 && (t.exts.is_empty() || t.exts.contains(extension(name).as_ref()))
                 && (t.sizes.is_empty() || t.sizes.contains(&size_bucket(*size)))
                 && months.as_ref().is_none_or(|m| m[month_of(*modified).map_or(MONTHS, |d| d.0)]);
@@ -1155,9 +1162,9 @@ impl Search {
         self.media_shown = (Instant::now(), t.elapsed());
     }
 
-    /// There are photos or videos among the hits.
+    /// There are photos, videos or sound files among the hits.
     pub fn has_media(&self) -> bool {
-        self.summary.exts.iter().any(|e| crate::media::is_video(&format!("x.{}", e.0)).is_some())
+        self.summary.exts.iter().any(|e| crate::media::what(&format!("x.{}", e.0)).is_some())
     }
 
     /// Shift+S: best match → name → date → size → extension → best match.
@@ -2238,15 +2245,35 @@ mod tests {
     }
 
     #[test]
+    fn sound_has_a_length_and_no_resolution() {
+        let paths: Vec<Item> = ["a.mp3", "b.wav", "c.mp4", "d.jpg", "e.flac"].iter().map(|n| (n.to_string(), false, 10, 0)).collect();
+        let info = |secs, px| Some(crate::media::Media { secs, px });
+        let medias = Medias::from([
+            (0, Known { what: What::Sound, info: info(Some(200.0), None) }),
+            (1, Known { what: What::Sound, info: info(Some(2.0), None) }),
+            (2, Known { what: What::Video, info: info(Some(200.0), Some((1920, 1080))) }),
+            (3, Known { what: What::Photo, info: info(None, Some((1920, 1080))) }),
+            (4, Known { what: What::Sound, info: info(None, None) }),
+        ]);
+        let ranked = [0, 1, 2, 3, 4];
+        let (_, sum) = facet(&paths, &ranked, &Filters::default(), &medias);
+        assert_eq!((sum.media[Group::Length as usize][4], sum.media[Group::Length as usize][0], sum.media[Group::Length as usize][UNKNOWN]), (2, 1, 1));
+        assert_eq!(sum.media[Group::Resolution as usize].iter().sum::<usize>(), 2, "the video and the photo; no unknown ones");
+        let ticked = |m: &[(Group, usize)]| Filters { media: m.iter().copied().collect(), ..Default::default() };
+        assert_eq!(facet(&paths, &ranked, &ticked(&[(Group::Length, 4)]), &medias).0, [0, 2]);
+        assert_eq!(facet(&paths, &ranked, &ticked(&[(Group::Length, 4), (Group::Resolution, 3)]), &medias).0, [2]);
+    }
+
+    #[test]
     fn photos_and_videos_by_length_resolution_and_shape() {
         let paths: Vec<Item> = ["short.mp4", "long.mp4", "broken.mp4", "photo.jpg", "new.jpg", "notes.txt"].iter().map(|p| (p.to_string(), false, 20, 0)).collect();
-        let known = |video, secs, px| Known { video, info: Some(crate::media::Media { secs, px }) };
+        let known = |video: bool, secs, px| Known { what: if video { What::Video } else { What::Photo }, info: Some(crate::media::Media { secs, px }) };
         let medias = Medias::from([
             (0, known(true, Some(9.9), Some((640, 360)))),
             (1, known(true, Some(60.0), Some((1080, 1920)))),
             (2, known(true, None, None)),
             (3, known(false, None, Some((3024, 3024)))),
-            (4, Known { video: false, info: None }),
+            (4, Known { what: What::Photo, info: None }),
         ]);
         let of = |f: &[Facet]| facet(&paths, &[0, 1, 2, 3, 4, 5], &ticks(f), &medias);
         let (len, res, shape) = (|r| Facet::Media(Group::Length, r), |r| Facet::Media(Group::Resolution, r), |r| Facet::Media(Group::Shape, r));
@@ -2281,8 +2308,8 @@ mod tests {
     #[test]
     fn what_was_not_read_counts_as_at_most() {
         let paths: Vec<Item> = ["a.mov", "b.mov", "c.mp4", "d.mp4", "e.jpg"].iter().map(|p| (p.to_string(), false, 20, 0)).collect();
-        let read = |secs| Known { video: true, info: Some(crate::media::Media { secs: Some(secs), px: None }) };
-        let unread = |video| Known { video, info: None };
+        let read = |secs| Known { what: What::Video, info: Some(crate::media::Media { secs: Some(secs), px: None }) };
+        let unread = |video: bool| Known { what: if video { What::Video } else { What::Photo }, info: None };
         let medias = Medias::from([(0, read(5.0)), (1, read(50.0)), (2, unread(true)), (3, unread(true)), (4, unread(false))]);
         let (mov, short) = (Facet::Ext("mov".into()), Facet::Media(Group::Length, 1));
         let (hits, sum) = facet(&paths, &[0, 1, 2, 3, 4], &ticks(&[mov.clone(), short]), &medias);

@@ -1,6 +1,6 @@
-//! What photos and videos are like: how long, how many pixels, for the search's filters.
-//! Read by a few workers from the files' headers (JPEG, HEIC, MP4 and MOV directly, other
-//! pictures through `image`, other videos with ffprobe), and kept in one cache file.
+//! What photos, videos and sound files are like: how long, how many pixels, for the search's
+//! filters. Read by a few workers from the files' headers (JPEG, HEIC, MP4, MOV, MP3, WAV,
+//! FLAC, OGG and M4A directly, other pictures through `image`, the rest with ffprobe), and kept in one cache file.
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
@@ -19,19 +19,27 @@ const HEADER: &str = "#lazyfile-media 1";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Media {
-    /// Videos: how long.
+    /// Videos and sound: how long.
     pub secs: Option<f32>,
     /// Width and height as it is seen (turned as the file says).
     pub px: Option<(u32, u32)>,
 }
 
-/// Photos and videos, told by the name: `Some(true)` for a video.
-pub fn is_video(name: &str) -> Option<bool> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum What {
+    Photo,
+    Video,
+    Sound,
+}
+
+/// Photos, videos and sound files, told by the name.
+pub fn what(name: &str) -> Option<What> {
     let ext = name.rsplit_once('.')?.1.to_ascii_lowercase();
     match kind_of(name, false) {
         // (drawings have no resolution; medical images are no photos)
-        Kind::Image if !matches!(ext.as_str(), "svg" | "ico" | "dcm" | "dicom") => Some(false),
-        Kind::Video => Some(true),
+        Kind::Image if !matches!(ext.as_str(), "svg" | "ico" | "dcm" | "dicom") => Some(What::Photo),
+        Kind::Video => Some(What::Video),
+        Kind::Audio => Some(What::Sound),
         _ => None,
     }
 }
@@ -39,7 +47,11 @@ pub fn is_video(name: &str) -> Option<bool> {
 /// Read a file's own metadata; what can't be read is None.
 pub fn read(path: &Path) -> Media {
     let name = path.file_name().unwrap_or_default().to_string_lossy().to_lowercase();
-    if is_video(&name) == Some(true) {
+    if what(&name) == Some(What::Sound) {
+        // (a cover picture says nothing of the sound)
+        return Media { secs: sound(path, name.rsplit_once('.').map_or("", |n| n.1)).or_else(|| probe(path)?.secs), px: None };
+    }
+    if what(&name) == Some(What::Video) {
         return mp4(path).filter(|m| m.secs.is_some() && m.px.is_some()).or_else(|| probe(path)).unwrap_or_default();
     }
     let px = match name.rsplit_once('.').map_or("", |n| n.1) {
@@ -206,6 +218,167 @@ fn mp4(path: &Path) -> Option<Media> {
         }
     }
     Some(out)
+}
+
+/// How long a sound file is, by its own headers; None: not told there.
+fn sound(path: &Path, ext: &str) -> Option<f32> {
+    let secs = match ext {
+        "m4a" => mp4(path)?.secs? as f64,
+        "wav" => wav(path)?,
+        "flac" => flac(path)?,
+        "ogg" | "opus" => ogg(path)?,
+        "mp3" => mp3(path)?,
+        _ => return None,
+    };
+    (secs.is_finite() && secs > 0.0).then_some(secs as f32)
+}
+
+fn wav(path: &Path) -> Option<f64> {
+    let mut f = std::fs::File::open(path).ok()?;
+    let len = f.metadata().ok()?.len();
+    let h = head::<12>(&mut f, 0, len)?;
+    if &h[..4] != b"RIFF" || &h[8..] != b"WAVE" {
+        return None;
+    }
+    let (mut at, mut rate) = (12u64, 0u32);
+    for _ in 0..1000 {
+        let h = head::<8>(&mut f, at, len)?;
+        let size = u32::from_le_bytes(h[4..].try_into().ok()?);
+        at += 8;
+        match &h[..4] {
+            // (bytes a second)
+            b"fmt " => rate = u32::from_le_bytes(head::<12>(&mut f, at, len)?[8..].try_into().ok()?),
+            // (a recording cut off, or streamed: up to the end of the file)
+            b"data" => {
+                let size = if size == 0 { u64::MAX } else { size as u64 };
+                return (rate > 0).then(|| size.min(len - at) as f64 / rate as f64);
+            }
+            _ => {}
+        }
+        // (chunks are padded to even)
+        at += size as u64 + (size & 1) as u64;
+    }
+    None
+}
+
+/// Where a file begins behind an ID3v2 tag.
+fn after_id3(f: &mut std::fs::File, len: u64) -> Option<u64> {
+    let h = head::<10>(f, 0, len)?;
+    if &h[..3] != b"ID3" {
+        return Some(0);
+    }
+    let size = h[6..].iter().fold(0u64, |n, b| n << 7 | (b & 0x7f) as u64);
+    Some(10 + size + if h[5] & 0x10 != 0 { 10 } else { 0 })
+}
+
+fn flac(path: &Path) -> Option<f64> {
+    let mut f = std::fs::File::open(path).ok()?;
+    let len = f.metadata().ok()?.len();
+    let at = after_id3(&mut f, len)?;
+    // the mark, the first block's header (always the stream's facts), those
+    let b = head::<26>(&mut f, at, len)?;
+    if &b[..4] != b"fLaC" || b[4] & 0x7f != 0 {
+        return None;
+    }
+    let packed = u64::from_be_bytes(b[18..26].try_into().ok()?);
+    let (rate, samples) = (packed >> 44, packed & 0xf_ffff_ffff);
+    (rate > 0 && samples > 0).then(|| samples as f64 / rate as f64)
+}
+
+/// Vorbis or Opus: the last page says how many samples came before its end.
+fn ogg(path: &Path) -> Option<f64> {
+    let mut f = std::fs::File::open(path).ok()?;
+    let len = f.metadata().ok()?.len();
+    let first = head::<27>(&mut f, 0, len)?;
+    if &first[..4] != b"OggS" {
+        return None;
+    }
+    let b = head::<16>(&mut f, 27 + first[26] as u64, len)?;
+    let (rate, skip) = if &b[..8] == b"OpusHead" {
+        (48_000, u16::from_le_bytes([b[10], b[11]]) as u64)
+    } else if &b[..7] == b"\x01vorbis" {
+        (u32::from_le_bytes(b[12..].try_into().ok()?), 0)
+    } else {
+        return None;
+    };
+    // (a page is at most 65 307 bytes)
+    let from = len.saturating_sub(128 * 1024);
+    let mut end = Vec::new();
+    f.seek(SeekFrom::Start(from)).ok()?;
+    f.take(128 * 1024).read_to_end(&mut end).ok()?;
+    let samples = end.windows(18).rev().filter(|w| &w[..4] == b"OggS" && w[14..18] == first[14..18]).map(|w| u64::from_le_bytes(w[6..14].try_into().expect("eight"))).find(|&n| n != u64::MAX)?;
+    (rate > 0).then(|| samples.saturating_sub(skip) as f64 / rate as f64)
+}
+
+/// An MPEG layer III frame's header.
+struct Frame {
+    /// Kilobits a second.
+    bits: u32,
+    /// Samples a second, and in this frame.
+    rate: u32,
+    samples: u32,
+    bytes: u64,
+    /// Where the encoder's own header would be.
+    info: u64,
+}
+
+fn frame(h: [u8; 4]) -> Option<Frame> {
+    const V1: [u32; 14] = [32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320];
+    const V2: [u32; 14] = [8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160];
+    let version = h[1] >> 3 & 3;
+    if h[0] != 0xff || h[1] & 0xe0 != 0xe0 || h[1] >> 1 & 3 != 1 || version == 1 {
+        return None;
+    }
+    let one = version == 3;
+    let bits = *if one { V1 } else { V2 }.get((h[2] >> 4).checked_sub(1)? as usize)?;
+    let rate = *[44_100, 48_000, 32_000].get((h[2] >> 2 & 3) as usize)? >> match version {
+        3 => 0,
+        2 => 1,
+        _ => 2,
+    };
+    let samples = if one { 1152 } else { 576 };
+    let mono = h[3] >> 6 == 3;
+    let info = 4 + match (one, mono) {
+        (true, false) => 32,
+        (false, true) => 9,
+        _ => 17,
+    };
+    Some(Frame { bits, rate, samples, bytes: (samples / 8 * bits * 1000 / rate + (h[2] >> 1 & 1) as u32) as u64, info })
+}
+
+fn mp3(path: &Path) -> Option<f64> {
+    let mut f = std::fs::File::open(path).ok()?;
+    let len = f.metadata().ok()?.len();
+    let start = after_id3(&mut f, len)?;
+    // the first frame (some padding may come before it): another follows it
+    let mut near = Vec::new();
+    f.seek(SeekFrom::Start(start)).ok()?;
+    (&mut f).take(16 * 1024).read_to_end(&mut near).ok()?;
+    let mut at_frame = |at: u64| head::<4>(&mut f, at, len).and_then(frame);
+    let (at, first) = near.windows(4).enumerate().filter_map(|(i, w)| Some((start + i as u64, frame(w.try_into().ok()?)?))).find(|(at, fr)| at_frame(at + fr.bytes).is_some())?;
+    // variable: its first frame holds how many there are
+    let frames = |f: &mut std::fs::File| {
+        let x = head::<12>(f, at + first.info, len)?;
+        if matches!(&x[..4], b"Xing" | b"Info") && x[7] & 1 == 1 {
+            return Some(be32(&x, 8));
+        }
+        let v = head::<18>(f, at + 36, len)?;
+        (&v[..4] == b"VBRI").then(|| be32(&v, 14))
+    };
+    if let Some(n) = frames(&mut f).filter(|&n| n > 0) {
+        return Some(n as f64 * first.samples as f64 / first.rate as f64);
+    }
+    // constant, as far as a few frames tell: by the size
+    let mut on = at;
+    for _ in 0..24 {
+        let Some(fr) = head::<4>(&mut f, on, len).and_then(frame) else { break };
+        if fr.bits != first.bits {
+            return None;
+        }
+        on += fr.bytes;
+    }
+    let tag = if len >= 128 && head::<3>(&mut f, len - 128, len)? == *b"TAG" { 128 } else { 0 };
+    Some((len - tag).saturating_sub(at) as f64 * 8.0 / (first.bits as f64 * 1000.0))
 }
 
 fn probe(path: &Path) -> Option<Media> {
@@ -470,6 +643,52 @@ pub(crate) mod tests {
             }
         }
         assert_eq!(file("d.jpg", b"no picture"), Media::default());
+    }
+
+    #[test]
+    fn sound_files_say_how_long() {
+        let d = tempfile::tempdir().unwrap();
+        let tag = |n: u8| [&b"ID3\x04\0\0\0\0\0"[..], &[n], &vec![0; n as usize]].concat();
+        let chunk = |k: &[u8; 4], b: &[u8]| [k, &(b.len() as u32).to_le_bytes()[..], b, &vec![0; b.len() % 2]].concat();
+        // 8000 bytes a second, 4 s of them, behind a chunk of odd length
+        let fmt = [&[1, 0, 1, 0][..], &8000u32.to_le_bytes(), &8000u32.to_le_bytes(), &[1, 0, 8, 0]].concat();
+        let wav = [&b"RIFF\0\0\0\0WAVE"[..], &chunk(b"fmt ", &fmt), &chunk(b"LIST", b"odd"), &chunk(b"data", &[0; 32_000])].concat();
+        let packed = 44_100u64 << 44 | 1 << 41 | 15 << 36 | (44_100 * 90);
+        let flac = [&tag(20)[..], b"fLaC\x80\0\0\x22", &[0; 10], &packed.to_be_bytes(), &[0; 16]].concat();
+        let page = |granule: u64, body: &[u8]| [&b"OggS\0\0"[..], &granule.to_le_bytes(), b"abcd", &[0; 8], &[1, body.len() as u8], body].concat();
+        let opus = [page(0, b"OpusHead\x01\x02\x38\x01\x80\xbb\0\0\0\0\0"), page(48_000, &[0; 200]), page(48_000 * 7 + 312, &[0; 200]), page(u64::MAX, &[0; 9])].concat();
+        let vorbis = [page(0, &[&b"\x01vorbis\0\0\0\0\x02"[..], &22_050u32.to_le_bytes(), &[0; 14]].concat()), page(22_050 * 3, &[0; 50])].concat();
+        // 128 kbit/s, 44.1 kHz, stereo: 417 bytes a frame
+        let fr = |b: u8| [&[0xff, 0xfb, b, 0][..], &[0; 413]].concat();
+        let constant = [tag(100), fr(0x90).repeat(200)].concat();
+        let mut first = fr(0x90);
+        first[36..48].copy_from_slice(&[&b"Xing\0\0\0\x01"[..], &5000u32.to_be_bytes()].concat());
+        let variable = [first, fr(0x90), fr(0x90)].concat();
+        let files: [(&str, &[u8], f32); 7] = [
+            ("a.wav", &wav, 4.0),
+            ("a.flac", &flac, 90.0),
+            ("a.opus", &opus, 7.0),
+            ("a.OGG", &vorbis, 3.0),
+            ("a.mp3", &constant, 200.0 * 417.0 / 16_000.0),
+            ("b.mp3", &variable, 5000.0 * 1152.0 / 44_100.0),
+            ("a.m4a", &clip(33, 0, 0, false), 33.0),
+        ];
+        for (name, bytes, secs) in files {
+            let p = d.path().join(name);
+            std::fs::write(&p, bytes).unwrap();
+            let got = read(&p);
+            assert!(got.px.is_none() && got.secs.is_some_and(|s| (s - secs).abs() < 0.01), "{name}: {got:?}, not {secs}");
+            // cut off anywhere: no panic
+            let ext = name.rsplit_once('.').unwrap().1.to_lowercase();
+            for n in (0..bytes.len().min(600)).step_by(7) {
+                std::fs::write(&p, &bytes[..n]).unwrap();
+                let _ = sound(&p, &ext);
+            }
+        }
+        // the bitrate changes and no header says so: not guessed
+        let p = d.path().join("c.mp3");
+        std::fs::write(&p, [fr(0x90), fr(0x90), [&[0xff, 0xfb, 0xa0, 0][..], &[0; 518]].concat().repeat(3)].concat()).unwrap();
+        assert_eq!(sound(&p, "mp3"), None);
     }
 
     fn heic_of(p: &Path) -> Option<(u32, u32)> {

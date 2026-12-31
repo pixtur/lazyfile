@@ -88,6 +88,9 @@ made room for two panels and a jump list.
   jump list a click on the star of a row does the same.
 - With the jump list open, a click on a row of the list beside it closes it and goes there; the
   wheel scrolls that list.
+- Search filters: sound files (MP3, WAV, FLAC, OGG, Opus, M4A, …) can be filtered by *length*, as
+  videos can.
+- Drawing stays quick with a hundred thousand items selected.
 - Renaming one item: its name is selected up to the extension, so typing replaces it (`←` `→`
   go to its start or end). `↑` `↓` apply the name and go on with the item above or below.
 - Fixed: undoing a rename left the new names in the search's list (files that no longer exist);
