@@ -98,6 +98,7 @@ pub const ACTIONS: &[Action] = &[
     // (named when it swapped the lists; kept so configs keep working)
     a("swap_panel", "ctrl-right", "", "Two panels; with two: the folder goes right (the focused one, or the other list's)"),
     a("swap_sides", "ctrl-x", "", "Two panels: swap their sides (the active list keeps its folder)"),
+    a("tutorial", "", "", "Watch the tutorial video (opens the browser)"),
     a("quit", "Q", "q", "Quit"),
     // without a key: commands (`:index_drive`), which can be bound
     a("index_drive", "", "", "Count this drive in full and keep an index of it"),
@@ -281,7 +282,7 @@ fn area_of(name: &str) -> Option<Area> {
         "two_panels" | "panel" | "swap_panel" | "swap_sides" | "compare" => TwoPanels,
         "index_drive" => Drives,
         "hidden" | "sort" | "invert" | "reload" | "wrap" => View,
-        "command_line" | "help" | "config" | "config_reset" | "quit" => App,
+        "command_line" | "help" | "tutorial" | "config" | "config_reset" | "quit" => App,
         _ => return None,
     })
 }

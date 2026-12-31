@@ -21,6 +21,9 @@ impl Topic {
     }
 }
 
+/// The tutorial video (without a `?` in it: some systems' openers trip over that).
+pub const TUTORIAL: &str = "https://youtu.be/U7pVplIAyNc";
+
 pub const TOPICS: &[Topic] = &[
     Topic { name: "two-panels", text: include_str!("../docs/help/two-panels.md") },
     Topic { name: "jump-list", text: include_str!("../docs/help/jump-list.md") },

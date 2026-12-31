@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- `:tutorial` opens the [tutorial video](https://youtu.be/U7pVplIAyNc) in the browser; it leads the
+  help section of the command panel.
 - Command line: while you type a command, the match `Enter` would run shows shaded behind the
   cursor, with what it does (`:com` → `:compare - …`). `command_line` itself comes last among the
   matches.

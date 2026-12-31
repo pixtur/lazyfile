@@ -187,6 +187,7 @@ impl App {
             crate::keymap::Target::Named("find_duplicates") => self.find_duplicates(),
             crate::keymap::Target::Named("search_filters") => self.search_filters(),
             crate::keymap::Target::Named("journal") => self.show_journal(),
+            crate::keymap::Target::Named("tutorial") => self.open_tutorial(),
             crate::keymap::Target::Named("invert_selection") => self.invert_selection(),
             crate::keymap::Target::Named("collect_copies") => self.collect_copies(),
             crate::keymap::Target::Named("select_missing") => self.select_missing(Want::Missing),
@@ -1009,6 +1010,7 @@ impl App {
         }
         // the pages for what needs more than a row (`→` opens one)
         rows.push(CmdRow::Head("help"));
+        rows.extend(crate::command::find("tutorial").map(CmdRow::Cmd));
         rows.extend(crate::help::TOPICS.iter().map(CmdRow::Topic));
         for area in Area::ALL {
             rows.push(CmdRow::Head(area.title()));

@@ -1,6 +1,25 @@
 //! Folder contents (listing, reloading, watching) and moving between folders.
 use super::*;
 
+/// Hand a file or an address to the system, which knows the program for it.
+fn open_by_system(what: &std::ffi::OsStr) -> std::io::Result<()> {
+    #[cfg(target_os = "macos")]
+    let program = "open";
+    #[cfg(windows)]
+    // (explorer, not `cmd /C start`: cmd reads & | ^ in a file name as commands)
+    let program = "explorer";
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let program = "xdg-open";
+    let child = std::process::Command::new(program)
+        .arg(what)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()?;
+    reap(child);
+    Ok(())
+}
+
 impl App {
     // ----- folder contents -----
 
@@ -622,25 +641,18 @@ impl App {
             self.info(format!("Opened {}", path.display()));
             return;
         }
-        #[cfg(target_os = "macos")]
-        let cmd = ("open", vec![path.as_os_str().to_owned()]);
-        #[cfg(windows)]
-        // (explorer, not `cmd /C start`: cmd reads & | ^ in a file name as commands)
-        let cmd = ("explorer", vec![path.as_os_str().to_owned()]);
-        #[cfg(all(unix, not(target_os = "macos")))]
-        let cmd = ("xdg-open", vec![path.as_os_str().to_owned()]);
-        let res = std::process::Command::new(cmd.0)
-            .args(&cmd.1)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .spawn();
-        match res {
-            Ok(child) => {
-                reap(child);
-                self.info(format!("Opened {}", path.file_name().unwrap_or_default().to_string_lossy()))
-            }
+        match open_by_system(path.as_os_str()) {
+            Ok(()) => self.info(format!("Opened {}", path.file_name().unwrap_or_default().to_string_lossy())),
             Err(e) => self.fail(format!("Can't open: {e}")),
+        }
+    }
+
+    /// The tutorial video, in the browser; its address is said too (over ssh there is none).
+    pub(super) fn open_tutorial(&mut self) {
+        let url = crate::help::TUTORIAL;
+        match if cfg!(test) { Ok(()) } else { open_by_system(url.as_ref()) } {
+            Ok(()) => self.info(format!("The tutorial video opens in the browser: {url}")),
+            Err(_) => self.info(format!("The tutorial video: {url}")),
         }
     }
 

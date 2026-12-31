@@ -148,6 +148,7 @@ Each action is also a command: `:trash`, `:hidden`, `:new_folder`.
 | `panel` | `ctrl-left` | `ctrl-left` | Two panels; with two: the folder goes left (the focused one, or the other list's) |
 | `swap_panel` | `ctrl-right` | `ctrl-right` | Two panels; with two: the folder goes right (the focused one, or the other list's) |
 | `swap_sides` | `ctrl-x` | `ctrl-x` | Two panels: swap their sides (the active list keeps its folder) |
+| `tutorial` | | | Watch the [tutorial video](https://youtu.be/U7pVplIAyNc) (opens the browser) |
 | `quit` | `Q` | `q` | Quit |
 | `index_drive` | | | Count this drive in full and keep an index of it ([Folder sizes](../README.md#folder-sizes)) |
 | `duplicate` | `alt-d` | `alt-d` | A copy of the focused item beside it, under a name you type (the next version suggested) |
@@ -178,8 +179,8 @@ each with its keys and what it does, and the keys that are no command (`esc`, th
 reading a file). So the panel is also the help. Typing filters it, best match first
 (shaded behind the cursor: what `Enter` would run, `:com`*`pare - what it does`*);
 among commands that match alike (`c`: all that start with it), the recent ones lead,
-in the order above. Its **help** section has short pages for what needs
-more than a row: `→` (or `Enter`, or a click) opens one in the panel, `↑↓` scroll it, `←`
+in the order above. Its **help** section starts with the tutorial video
+(`:tutorial` opens it in the browser), then has short pages for what needs more than a row: `→` (or `Enter`, or a click) opens one in the panel, `↑↓` scroll it, `←`
 goes back. They are the files in [`docs/help/`](help/): [two panels](help/two-panels.md),
 [the jump list](help/jump-list.md), [archives](help/archives.md),
 [renaming](help/renaming.md), [comparing and syncing](help/compare.md),

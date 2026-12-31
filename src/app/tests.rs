@@ -10729,3 +10729,16 @@ fn several_files_are_dragged_together() {
     assert_eq!(drag_args("ripdrag", 3), ["--and-exit", "--all-compact"]);
     assert_eq!(drag_args("dragon", 3), ["--and-exit", "--all"]);
 }
+
+#[test]
+fn the_tutorial_video_leads_the_help_and_says_its_address() {
+    use crate::app::CmdRow;
+    let (_d, mut app) = fixture();
+    let rows = app.cmd_rows();
+    let at = rows.iter().position(|r| matches!(r, CmdRow::Head("help"))).unwrap();
+    assert!(matches!(rows[at + 1], CmdRow::Cmd(a) if a.name == "tutorial"));
+    app.on_key(ch(':'));
+    type_text(&mut app, "tutorial");
+    app.on_key(key(KeyCode::Enter));
+    assert!(app.message.as_ref().is_some_and(|m| m.0.contains(crate::help::TUTORIAL)), "{:?}", app.message);
+}

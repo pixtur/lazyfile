@@ -9,6 +9,9 @@ commands, and undo for everything.
 
 *An independent project, not affiliated with lazygit, Total Commander or Double Commander.*
 
+**▶ [Watch the tutorial video](https://www.youtube.com/watch?v=U7pVplIAyNc)** for a quick tour (in
+lazyfile: `:tutorial`).
+
 **Status: early.** It works day to day on Linux; macOS and Windows build but are untested.
 
 ![Every folder's total size, the jump list with bookmarks and recent folders on the left, file types, dates and sizes of the focused folder on the right](docs/screenshots/folders.png)
