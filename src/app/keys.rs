@@ -929,6 +929,31 @@ impl App {
         choosing.then(|| self.cmd_choices().get(self.cmd.pick).copied()).flatten()
     }
 
+    /// While a command's name is typed: how what Enter would run goes on behind it, and what
+    /// that does ("com" → "pare", " - Compare …"). Matched elsewhere than at its beginning:
+    /// " → its name".
+    pub fn cmd_hint(&self) -> Option<(String, String)> {
+        let text = self.cmd.input.text();
+        let typed = crate::command::naming(&text)?;
+        // (as Enter: a name typed in full goes before the row chosen; a help page opens first)
+        let row = match (self.cmd_chosen(), crate::command::find(typed)) {
+            (Some(CmdRow::Topic(t)), _) => CmdRow::Topic(t),
+            (_, Some(a)) => CmdRow::Cmd(a),
+            (chosen, None) => chosen?,
+        };
+        match row {
+            CmdRow::Cmd(a) => {
+                let rest = match a.name.get(..typed.len()) {
+                    Some(start) if start.eq_ignore_ascii_case(typed) => a.name[typed.len()..].to_string(),
+                    _ => format!(" → {}", a.name),
+                };
+                Some((rest, format!(" - {}", a.what)))
+            }
+            CmdRow::Topic(t) => Some((format!(" → {}", t.title()), " - a help page".into())),
+            _ => None,
+        }
+    }
+
     /// The command panel's rows. An empty line: the commands run last, those that fit the
     /// moment ([`Self::context`]), then every command by area with the notes of its area.
     /// Typing a name: the matching commands, best first, then the notes that match.

@@ -24,7 +24,27 @@ pub(super) fn draw_command_row(f: &mut Frame, area: Rect, app: &App) {
     let mut spans = vec![Span::styled(dir.clone(), fg(if focused { SUBTEXT } else { OVERLAY0 })), Span::styled(" :", fg(if focused { PEACH } else { OVERLAY0 }).bold())];
     let room = (area.width as usize).saturating_sub(right_w as usize + dir.width() + 3);
     if focused {
-        spans.extend(input_line(&app.cmd.input, room).spans);
+        let inp = &app.cmd.input;
+        let mut line = input_line(inp, room).spans;
+        line.retain(|s| !s.content.is_empty());
+        // the match Enter would run, shaded behind the cursor (at the end of what's typed)
+        if inp.cursor == inp.chars.len()
+            && inp.selected.is_none()
+            && let Some((rest, what)) = app.cmd_hint()
+        {
+            // (the cursor's own cell is the hint's first)
+            let used = line.iter().map(|s| s.width()).sum::<usize>().saturating_sub(1);
+            let hint: Vec<char> = trunc(&format!("{rest}{what}"), room.saturating_sub(used)).chars().collect();
+            let name = rest.chars().count().min(hint.len());
+            let (near, far) = (fg(blend(TEXT, SURFACE0, 0.5)), fg(blend(TEXT, SURFACE0, 0.32)));
+            if let Some(first) = hint.first() {
+                line.pop();
+                line.push(Span::styled(first.to_string(), at_cursor(if name > 0 { near } else { far })));
+                line.push(Span::styled(hint[1.min(name)..name].iter().collect::<String>(), near));
+                line.push(Span::styled(hint[name.max(1)..].iter().collect::<String>(), far));
+            }
+        }
+        spans.extend(line);
     } else if app.cmd.input.chars.is_empty() {
         spans.push(Span::styled("a command, or ! and a shell command", fg(blend(OVERLAY0, BASE, 0.6)).italic()));
     } else {

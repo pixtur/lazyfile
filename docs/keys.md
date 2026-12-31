@@ -175,7 +175,8 @@ runs), then **here**: those that fit what is focused or selected (`zip_each` on 
 folder, `extract` on an archive, `compare` with two panels or two files selected), then every command by area
 (moving, places, selection, files, archives, two panels, drives, view, reading, mouse),
 each with its keys and what it does, and the keys that are no command (`esc`, the mouse,
-reading a file). So the panel is also the help. Typing filters it, best match first;
+reading a file). So the panel is also the help. Typing filters it, best match first
+(shaded behind the cursor: what `Enter` would run, `:com`*`pare - what it does`*);
 among commands that match alike (`c`: all that start with it), the recent ones lead,
 in the order above. Its **help** section has short pages for what needs
 more than a row: `→` (or `Enter`, or a click) opens one in the panel, `↑↓` scroll it, `←`

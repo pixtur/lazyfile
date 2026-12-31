@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Command line: while you type a command, the match `Enter` would run shows shaded behind the
+  cursor, with what it does (`:com` → `:compare - …`). `command_line` itself comes last among the
+  matches.
 - Searching inside files: a hit reads `notes.txt:232  the line it is in`, with the text you look
   for marked. In a long line, the part around it is shown.
 - `:compare`: two folders in the same place that hold partly the same files are on one line

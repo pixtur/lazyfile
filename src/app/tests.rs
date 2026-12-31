@@ -633,6 +633,46 @@ fn named_commands_run_from_the_command_line() {
 }
 
 #[test]
+fn the_command_line_shows_what_enter_would_run() {
+    let (_d, mut app) = fixture();
+    let hint = |app: &mut App, typed: &str| {
+        app.on_key(ch(':'));
+        app.cmd.input.set("");
+        for c in typed.chars() {
+            app.on_key(ch(c));
+        }
+        app.cmd_hint()
+    };
+    let (rest, what) = hint(&mut app, "com").unwrap();
+    assert!(rest == "pare" && what.starts_with(" - ") && what.len() > 5, "{rest}{what}");
+    // (its row is the last one that starts so)
+    let line = |app: &mut App| {
+        let all = screen(app);
+        all.rfind(" :com").map(|i| all[i..].chars().take(120).collect::<String>()).unwrap_or_default()
+    };
+    let start: String = format!(":compare{what}").chars().take(20).collect();
+    assert!(line(&mut app).contains(&start), "{}", line(&mut app));
+    // the cursor inside the text: no hint
+    app.on_key(key(KeyCode::Left));
+    assert!(!line(&mut app).contains(":compare -"));
+    // another row chosen: that one
+    app.on_key(key(KeyCode::End));
+    app.on_key(key(KeyCode::Down));
+    let Some(crate::app::CmdRow::Cmd(a)) = app.cmd_chosen() else { panic!("a command") };
+    assert!(a.name != "compare" && app.cmd_hint().unwrap().0.ends_with(a.name.strip_prefix("com").unwrap_or(a.name)));
+    // found elsewhere in the name: the whole name; typed in full: what it does; arguments,
+    // a shell command, nothing found: none
+    assert_eq!(hint(&mut app, "duplicates").unwrap().0, " → find_duplicates");
+    assert_eq!(hint(&mut app, "compare").unwrap().0, "");
+    for t in ["sort name", "!ls", "qqqqzz", ""] {
+        assert_eq!(hint(&mut app, t), None, "{t}");
+    }
+    // it is only shown, never typed
+    hint(&mut app, "com");
+    assert_eq!(app.cmd.input.text(), "com");
+}
+
+#[test]
 fn the_command_list_is_drawn_while_typing_a_name() {
     let (_d, mut app) = fixture();
     app.on_key(ch(':'));

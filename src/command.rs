@@ -180,7 +180,9 @@ pub fn matches_used(typed: &str, recent: &[String]) -> Vec<&'static crate::keyma
         })
         .collect();
     let used = |a: &crate::keymap::Action| recent.iter().position(|n| n == a.name).unwrap_or(usize::MAX);
-    v.sort_by(|a, b| b.0.total_cmp(&a.0).then(used(a.2).cmp(&used(b.2))).then(a.1.cmp(&b.1)));
+    // (`command_line` only opens the line this is typed in: last)
+    let here = |a: &crate::keymap::Action| a.name == "command_line";
+    v.sort_by(|a, b| here(a.2).cmp(&here(b.2)).then(b.0.total_cmp(&a.0)).then(used(a.2).cmp(&used(b.2))).then(a.1.cmp(&b.1)));
     v.into_iter().map(|(_, _, a)| a).collect()
 }
 
