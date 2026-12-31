@@ -4,8 +4,8 @@ Recipes for package managers. Nothing here is published automatically.
 
 | Path | What |
 |---|---|
-| `aur/lazyfile/` | Arch, built from the release's source tarball |
-| `aur/lazyfile-bin/` | Arch, the release binary (x86_64) |
+| `aur/lazyfile-fm/` | Arch, built from the release's source tarball |
+| `aur/lazyfile-fm-bin/` | Arch, the release binary (x86_64) |
 | `aur/lazyfile-git/` | Arch, the latest commit on `main` |
 | `../flake.nix` | Nix: `nix run github:pixtur/lazyfile`, `nix profile install github:pixtur/lazyfile` |
 
@@ -18,7 +18,8 @@ nix build                                       # Nix, from the repository root
 
 ## After a release (tag `vX.Y.Z` pushed, binaries attached)
 
-For `lazyfile` and `lazyfile-bin`:
+For `lazyfile-fm` and `lazyfile-fm-bin` (the AUR's `lazyfile-bin` is another program, a
+browser for cloud storage; both install a `lazyfile` command, so they conflict):
 
 1. Set `pkgver=X.Y.Z` and `pkgrel=1` in the PKGBUILD.
 2. `updpkgsums` (fills in the checksums from the release files), then

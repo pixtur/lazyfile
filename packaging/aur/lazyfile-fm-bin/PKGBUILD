@@ -1,5 +1,5 @@
 # Maintainer: pixtur (https://github.com/pixtur)
-pkgname=lazyfile-bin
+pkgname=lazyfile-fm-bin
 _pkgname=lazyfile
 pkgver=0.2.0
 pkgrel=1
@@ -19,8 +19,9 @@ optdepends=(
   'ttf-nerd-fonts-symbols: file icons'
   'udisks2: ejecting drives safely'
 )
-provides=("$_pkgname")
-conflicts=("$_pkgname")
+provides=("lazyfile-fm=$pkgver")
+# (the AUR's lazyfile-bin is another program, which installs the same command)
+conflicts=('lazyfile-fm' 'lazyfile' 'lazyfile-bin' 'lazyfile-git')
 source=("LICENSE-$pkgver::https://raw.githubusercontent.com/pixtur/lazyfile/v$pkgver/LICENSE")
 source_x86_64=("$_pkgname-$pkgver::$url/releases/download/v$pkgver/lazyfile-linux-x86_64")
 # set at release time with updpkgsums

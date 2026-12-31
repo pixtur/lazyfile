@@ -141,7 +141,7 @@ Decisions taken without the user, to be reviewed. Each is cheap to change.
 - Video playback in the preview (parked): see [video-playback.md](video-playback.md).
 - Release and packaging. Done (2026-12-13): CI on every push (Linux, macOS, Windows,
   clippy and tests; the Nix flake built), the release workflow (binaries on a `v*` tag),
-  AUR recipes (`lazyfile`, `lazyfile-bin`, `lazyfile-git`) and a Nix flake in
+  AUR recipes (`lazyfile-fm`, `lazyfile-fm-bin`, `lazyfile-git`) and a Nix flake in
   `packaging/` and `flake.nix`. Decided: no macOS signing for now (Apple's $99/year
   notarization); terminal tools reach macOS through Homebrew and `cargo install`, which
   don't quarantine. Open: a Homebrew tap; publishing to the AUR (by hand, after the first

@@ -1,4 +1,4 @@
-pkgbase = lazyfile-bin
+pkgbase = lazyfile-fm-bin
 	pkgdesc = Keyboard-driven single-panel file manager for the terminal (release binary)
 	pkgver = 0.2.0
 	pkgrel = 1
@@ -15,12 +15,15 @@ pkgbase = lazyfile-bin
 	optdepends = ripdrag: drag and drop into other apps
 	optdepends = ttf-nerd-fonts-symbols: file icons
 	optdepends = udisks2: ejecting drives safely
-	provides = lazyfile
+	provides = lazyfile-fm=0.2.0
+	conflicts = lazyfile-fm
 	conflicts = lazyfile
+	conflicts = lazyfile-bin
+	conflicts = lazyfile-git
 	options = !debug
 	source = LICENSE-0.2.0::https://raw.githubusercontent.com/pixtur/lazyfile/v0.2.0/LICENSE
 	sha256sums = 8efa041e14efbbcd8e768c47cfe1e2c905e810496485009b23df3966d673b219
 	source_x86_64 = lazyfile-0.2.0::https://github.com/pixtur/lazyfile/releases/download/v0.2.0/lazyfile-linux-x86_64
 	sha256sums_x86_64 = a5ccb5618b849facb86b7a933bbedad29449f4f491fc24be82e1a5a6ded1c548
 
-pkgname = lazyfile-bin
+pkgname = lazyfile-fm-bin

@@ -1,5 +1,6 @@
 # Maintainer: pixtur (https://github.com/pixtur)
-pkgname=lazyfile
+pkgname=lazyfile-fm
+_pkgname=lazyfile
 pkgver=0.2.0
 pkgrel=1
 pkgdesc="Keyboard-driven single-panel file manager for the terminal"
@@ -19,32 +20,34 @@ optdepends=(
   'ttf-nerd-fonts-symbols: file icons'
   'udisks2: ejecting drives safely'
 )
-source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+# (the AUR's lazyfile-bin is another program, which installs the same command)
+conflicts=('lazyfile' 'lazyfile-bin' 'lazyfile-git')
+source=("$_pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
 # set at release time with updpkgsums
 sha256sums=('816e6cf8d5055fbe303bcf7b565839a887e6a0ee37a5b2f365235bad95c2ece7')
 
 prepare() {
-  cd "$pkgname-$pkgver"
+  cd "$_pkgname-$pkgver"
   export RUSTUP_TOOLCHAIN=stable
   cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
 }
 
 build() {
-  cd "$pkgname-$pkgver"
+  cd "$_pkgname-$pkgver"
   export RUSTUP_TOOLCHAIN=stable
   export CARGO_TARGET_DIR=target
   cargo build --frozen --release
 }
 
 check() {
-  cd "$pkgname-$pkgver"
+  cd "$_pkgname-$pkgver"
   export RUSTUP_TOOLCHAIN=stable
   cargo test --frozen --release
 }
 
 package() {
-  cd "$pkgname-$pkgver"
-  install -Dm755 "target/release/$pkgname" "$pkgdir/usr/bin/$pkgname"
+  cd "$_pkgname-$pkgver"
+  install -Dm755 "target/release/$_pkgname" "$pkgdir/usr/bin/$_pkgname"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
 }
