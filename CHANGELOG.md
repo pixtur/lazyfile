@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Searching inside files: a hit reads `notes.txt:232  the line it is in`, with the text you look
+  for marked. In a long line, the part around it is shown.
+- `:compare`: two folders in the same place that hold partly the same files are on one line
+  (`≈`), as renamed ones are. `>` or `<` copies one across, beside the other.
 - `Ctrl+G` with several files and `ripdrag`: they are dragged all together, as on Windows (its
   window dragged them one by one).
 

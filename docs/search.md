@@ -51,8 +51,8 @@ one row per word; click a row to show those hits again.
 ## Inside files
 
 `Tab` goes to the second field, **containing**: text to look for inside the files
-the name query matches. Each hit shows its first matching line, and the preview starts
-there, the text marked wherever it shows; a tick in the preview's scrollbar marks each
+the name query matches. Each hit shows its first matching line (`notes.txt:232  the line with the
+text`, the text marked), and the preview starts there, the text marked wherever it shows; a tick in the preview's scrollbar marks each
 line with it in the whole file. Reading the hit (`→`), `/` finds in it. Binary files
 and files over 32 MB are skipped.
 

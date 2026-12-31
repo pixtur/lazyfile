@@ -53,6 +53,40 @@ pub(super) fn query_line(inp: &crate::input::TextInput, look: &crate::search::Lo
     out
 }
 
+/// The line a text was found in, on `width` columns, the text lightly marked. When it
+/// would be cut off, the line's beginning goes instead.
+pub(super) fn found_line(line: &str, needle: &str, width: usize) -> Vec<Span<'static>> {
+    let mut chars: Vec<char> = line.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let wide = |c: &[char]| c.iter().collect::<String>().width();
+    let first = |c: &[char]| crate::editor::find_ranges(&c.iter().collect::<String>(), needle).first().copied();
+    if let Some((from, to)) = first(&chars)
+        && wide(&chars) > width
+        && wide(&chars[..to]) + 1 > width
+    {
+        // some of what stands before it stays, as far as there is room
+        let mut at = from;
+        while at > 0 && wide(&chars[at - 1..to]) + 2 <= width && wide(&chars[at - 1..from]) <= width / 3 {
+            at -= 1;
+        }
+        if at > 0 {
+            chars.splice(..at, ['…']);
+        }
+    }
+    let text = trunc(&chars.iter().collect::<String>(), width);
+    let chars: Vec<char> = text.chars().collect();
+    let plain = fg(blend(TEXT, BASE, 0.75));
+    let mut out = Vec::new();
+    let mut at = 0;
+    for (a, b) in crate::editor::find_ranges(&text, needle) {
+        out.push(Span::styled(chars[at..a].iter().collect::<String>(), plain));
+        out.push(Span::styled(chars[a..b].iter().collect::<String>(), fg(blend(PEACH, BASE, 0.85))));
+        at = b;
+    }
+    out.push(Span::styled(chars[at..].iter().collect::<String>(), plain));
+    out.retain(|s| !s.content.is_empty());
+    out
+}
+
 pub(super) fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
     let selecting = !app.selection.is_empty();
     let live = matches!(app.mode, Mode::Search(_)) && !app.reading;
@@ -240,7 +274,7 @@ pub(super) fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
         };
         let mut room = if size.is_empty() { w.saturating_sub(4) } else { w.saturating_sub(4 + size_w + 1) };
         // the matching line of a content search, after the path
-        let snippet = s.grep_hits.get(i).map(|(line, text)| (format!("  {line}: "), text.clone()));
+        let snippet = s.grep_hits.get(i).map(|(line, text)| (format!(":{line}"), text.clone()));
         if snippet.is_some() {
             room = room.min((path.chars().count()).max(room / 2));
         }
@@ -287,9 +321,10 @@ pub(super) fn draw_search(f: &mut Frame, area: Rect, app: &mut App) {
         if let Some((num, text)) = snippet {
             let used: usize = spans.iter().map(|s| s.width()).sum();
             let left = w.saturating_sub(used + if size.is_empty() { 0 } else { size_w + 1 } + 1);
-            if left > num.width() + 3 {
+            if left > num.width() + 5 {
                 spans.push(Span::styled(num.clone(), fg(blend(TEXT, BASE, 0.4))));
-                spans.push(Span::styled(trunc(&text, left - num.width()), fg(blend(TEXT, BASE, 0.75))));
+                spans.push(Span::raw("  "));
+                spans.extend(found_line(&text, &s.grep.text(), left - num.width() - 2));
             }
         }
         if !size.is_empty() {

@@ -309,28 +309,39 @@ fn find_moves(left: &Path, right: &Path, quick: bool, loose: &[Vec<Piece>; 2], r
         let of = r.left.as_ref().or(r.right.as_ref()).map_or(1, |m| if m.is_dir { m.files } else { 1 });
         r.moved = Some(Moved { row: row.to_string(), path: path.clone(), files, of, sure });
     }
-    // renamed in place (the same folder, all of it, each the other's half): one row, the
-    // left name in `rel`, the right one in `moved.path`
+    // renamed in place (the same folder, each the other's half): one row, the left name in
+    // `rel`, the right one in `moved.path`. Folders also when only part of the files are in
+    // both; a whole one inside the other isn't that
     let at: HashMap<String, usize> = rows.iter().enumerate().map(|(i, r)| (r.rel.clone(), i)).collect();
     let mut gone = vec![false; rows.len()];
+    // the right names that have no row of their own any more → the row they are in
+    let mut into: HashMap<String, String> = HashMap::new();
     for i in 0..rows.len() {
         let r = &rows[i];
-        let Some(m) = r.moved.as_ref().filter(|m| r.right.is_none() && m.whole() && m.path == m.row && folder_of(&m.path) == folder_of(&r.rel)) else { continue };
+        let Some(m) = r.moved.as_ref().filter(|m| r.right.is_none() && folder_of(&m.row) == folder_of(&r.rel)) else { continue };
         let Some(&j) = at.get(&m.row) else { continue };
         let o = &rows[j];
-        let mutual = o.moved.as_ref().is_some_and(|om| om.whole() && om.row == r.rel && om.path == r.rel);
-        if !mutual || gone[j] || o.left.is_some() || o.is_dir() != r.is_dir() {
+        let Some(om) = o.moved.as_ref().filter(|om| om.row == r.rel) else { continue };
+        let in_place = |m: &Moved| !m.whole() || m.path == m.row;
+        if !in_place(m) || !in_place(om) || gone[j] || o.left.is_some() || o.is_dir() != r.is_dir() {
             continue;
         }
-        let (right, sure) = (o.right.clone(), m.sure && o.moved.as_ref().is_some_and(|om| om.sure));
+        // (whole on one side: as a rename, whichever side that is)
+        let most = if m.whole() { m } else { om };
+        let link = Moved { row: r.rel.clone(), path: o.rel.clone(), files: most.files, of: most.of, sure: m.sure && om.sure };
+        let (right, name) = (o.right.clone(), o.rel.clone());
         let r = &mut rows[i];
         r.right = right;
         r.state = State::Differs;
-        if let Some(m) = r.moved.as_mut() {
-            m.row = r.rel.clone();
-            m.sure = sure;
-        }
+        r.moved = Some(link);
+        into.insert(name, r.rel.clone());
         gone[j] = true;
+    }
+    // others with files in such a folder point to its row
+    for m in rows.iter_mut().filter_map(|r| r.moved.as_mut()) {
+        if let Some(row) = into.get(&m.row) {
+            m.row = row.clone();
+        }
     }
     let mut k = 0;
     rows.retain(|_| {
@@ -599,7 +610,7 @@ impl Row {
     /// other way (nothing is ever deleted to make room).
     pub fn allows(&self, d: Dir) -> bool {
         // moved: either side can take the other's place for it
-        if self.can_move() {
+        if self.can_move() || self.copies_beside() {
             return true;
         }
         let kinds_match = match (&self.left, &self.right) {
@@ -618,6 +629,20 @@ impl Row {
     /// Renamed in place: one row with the left name (`rel`) and this, the right one.
     pub fn renamed(&self) -> Option<&str> {
         self.moved.as_ref().filter(|_| self.left.is_some() && self.right.is_some()).map(|m| m.path.as_str())
+    }
+
+    /// Renamed in place, but only part of the files are in both folders: how many are, and
+    /// how many each side has.
+    pub fn renamed_partly(&self) -> Option<(u64, [u64; 2])> {
+        self.renamed()?;
+        let (m, l, r) = (self.moved.as_ref()?, self.left.as_ref()?, self.right.as_ref()?);
+        (l.is_dir && (m.files < l.files || m.files < r.files)).then_some((m.files, [l.files, r.files]))
+    }
+
+    /// One row of two folders that are copied each under its own name, next to the other
+    /// (neither can take the other's place).
+    pub fn copies_beside(&self) -> bool {
+        self.renamed().is_some() && !self.can_move()
     }
 
     /// The path on each side: (left, right); a rename's differ.
@@ -844,6 +869,49 @@ mod tests {
         assert!(mv("notes.txt").is_some_and(|m| !m.sure));
         assert_eq!(mv("photo-001.jpg"), None);
         assert!(mv("draft.txt").is_some(), "quick can't tell the bytes");
+    }
+
+    #[test]
+    fn folders_renamed_and_changed_since_are_one_row() {
+        let d = tempfile::tempdir().unwrap();
+        let (l, r) = (d.path().join("left"), d.path().join("right"));
+        let put = |p: PathBuf, text: &str| {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(&p, text).unwrap();
+            set_time(&p, 1_800_000_000);
+        };
+        // two files in both, one more on each side
+        for n in ["1", "2"] {
+            put(l.join("sub/build-old").join(n), &format!("shared file {n}"));
+            put(r.join("sub/build-new").join(n), &format!("shared file {n}"));
+        }
+        put(l.join("sub/build-old/left.txt"), "left only");
+        put(r.join("sub/build-new/right.txt"), "the right one only");
+        // a third folder, with a file that went into the same one
+        put(l.join("sub/third/3"), "the third's");
+        put(r.join("sub/build-new/3"), "the third's");
+        // all of the right one is in the left one
+        put(l.join("a-more/x"), "an x of some kind");
+        put(l.join("a-more/y"), "and a y as well");
+        put(r.join("a-less/x"), "an x of some kind");
+        // in different folders: two rows, as before
+        put(l.join("here/kept/k"), "kept as it was");
+        put(l.join("here/stay"), "in both");
+        put(r.join("here/stay"), "in both");
+        put(r.join("sub/kept-2/k"), "kept as it was");
+        put(l.join("sub/stay"), "in both, too");
+        put(r.join("sub/stay"), "in both, too");
+        let o = compare(&l, &r, Options::default(), &[], &Progress::default(), &|| false, &mut |_| {}).unwrap();
+        let row = |rel: &str| o.rows.iter().find(|x| x.rel == rel).cloned();
+        let b = row("sub/build-old").unwrap();
+        assert_eq!((b.renamed(), b.renamed_partly()), (Some("sub/build-new"), Some((2, [3, 4]))));
+        assert!(row("sub/build-new").is_none(), "no row of its own");
+        assert!(!b.can_move() && b.proposed() == Dir::Skip && b.allows(Dir::ToLeft) && b.allows(Dir::ToRight));
+        assert_eq!(row("sub/third").unwrap().moved.unwrap().row, "sub/build-old", "points to the row it is in");
+        let a = row("a-more").unwrap();
+        assert_eq!((a.renamed(), a.renamed_partly()), (Some("a-less"), Some((1, [2, 1]))));
+        assert_eq!(a.move_for(Dir::ToRight), Some(("a-less", "a-more")), "whole on one side: a rename still");
+        assert!(row("here/kept").unwrap().renamed().is_none() && row("sub/kept-2").is_some());
     }
 
     #[test]

@@ -1907,7 +1907,12 @@ fn grep_file(path: &Path, re: &regex::bytes::Regex) -> Option<(u32, String)> {
     let start = data[..m.start()].iter().rposition(|&b| b == b'\n').map_or(0, |p| p + 1);
     let end = data[m.start()..].iter().position(|&b| b == b'\n').map_or(data.len(), |p| m.start() + p);
     let line = data[..m.start()].iter().filter(|&&b| b == b'\n').count() as u32 + 1;
-    let text: String = String::from_utf8_lossy(&data[start..end]).trim().chars().take(300).collect();
+    // (in a very long line, from shortly before the match)
+    let before = String::from_utf8_lossy(&data[start..m.start()]);
+    let far = before.trim_start().chars().count();
+    let from = if far > 200 { far - 40 } else { 0 };
+    let line_text = String::from_utf8_lossy(&data[start..end]);
+    let text: String = if from > 0 { "…" } else { "" }.chars().chain(line_text.trim().chars().skip(from)).take(300).collect();
     Some((line, text))
 }
 

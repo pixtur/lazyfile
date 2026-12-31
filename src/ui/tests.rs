@@ -523,3 +523,20 @@ fn a_long_parent_keeps_its_start_and_as_much_of_its_end_as_fits() {
     assert!(cut_middle(p, 6).starts_with('…') && cut_middle(p, 6).chars().count() <= 6, "too narrow: its end");
     assert_eq!(cut_middle(p, 2), "");
 }
+
+#[test]
+fn the_line_a_text_is_found_in_marks_it() {
+    let show = |line: &str, needle: &str, w: usize| -> (String, Vec<String>) {
+        let spans = super::search_view::found_line(line, needle, w);
+        let hot = spans.iter().filter(|s| s.style.fg == Some(blend(PEACH, BASE, 0.85))).map(|s| s.content.to_string()).collect();
+        (spans.iter().map(|s| s.content.as_ref()).collect(), hot)
+    };
+    assert_eq!(show("Some Content here, content", "content", 40), ("Some Content here, content".into(), vec!["Content".into(), "content".into()]));
+    // too long: the end is cut, or the beginning when the match is late
+    let (text, hot) = show("the word stands first and much more follows it", "word", 20);
+    assert!(text.starts_with("the word") && text.ends_with('…') && hot == ["word"], "{text}");
+    for w in 8..46 {
+        let (text, hot) = show("a long beginning, then more of it, and the word, and an end", "word", w);
+        assert!(text.contains("word") && hot == ["word"] && text.chars().count() <= w, "{w}: {text}");
+    }
+}

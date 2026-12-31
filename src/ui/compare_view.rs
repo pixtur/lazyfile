@@ -985,6 +985,9 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
         let arrow_k = if chosen { tone } else { 0.45 };
         // chosen: the source in selection yellow, what it would replace crossed out
         let (lrole, rrole) = match go {
+            // (copied beside the other folder: nothing is replaced)
+            Dir::ToRight if chosen && r.copies_beside() => (1, 0),
+            Dir::ToLeft if chosen && r.copies_beside() => (0, 1),
             Dir::ToRight if chosen => (1, 2),
             Dir::ToLeft if chosen => (2, 1),
             _ => (0, 0),
@@ -1033,7 +1036,8 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
         for ch in cells {
             let st = match ch {
                 '≠' => fg(blend(PEACH, BASE, tone)),
-                '≈' => fg(TEAL).bold(),
+                // (renamed, but not all of it is in both: fainter)
+                '≈' => fg(blend(TEAL, BASE, if r.renamed_partly().is_some() { 0.6 } else { 1.0 })).bold(),
                 '▶' | '◀' | '▸' | '◂' => fg(blend(arrow_c, BASE, arrow_k)).bold(),
                 // moved, all of it and by content: full; else fainter
                 '↗' | '↘' | '↖' | '↙' => fg(blend(TEAL, BASE, if r.moved.as_ref().is_some_and(|m| m.whole() && m.sure) { 1.0 } else { 0.6 })).bold(),
@@ -1105,6 +1109,7 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
             }
             fl.push(Line::raw(""));
             let verdict = match (r.state, &r.left, &r.right) {
+                _ if r.renamed_partly().is_some() => "another name, and partly the same files".to_string(),
                 _ if r.renamed().is_some() => "renamed".to_string(),
                 (State::Same, ..) if r.same_content => "the same contents, only the date differs".to_string(),
                 (State::Same, ..) => "the same".to_string(),
@@ -1144,11 +1149,17 @@ pub(super) fn draw_compare(f: &mut Frame, area: Rect, app: &mut App) {
                         fl.push(Line::from(vec![Span::styled(format!("{key} "), fg(col).bold()), Span::styled(format!("on the {side}: {from} → {to}"), fg(col))]));
                     }
                 }
+                if let Some((n, [l, rt])) = r.renamed_partly() {
+                    fl.push(Line::styled(format!("{n} file{} in both, of {l} on the left and {rt} on the right", if n == 1 { "" } else { "s" }), fg(OVERLAY0)));
+                }
+                if r.copies_beside() {
+                    fl.push(Line::styled("> or < copies one across, beside the other", fg(OVERLAY0)));
+                }
                 if let Some((vj, _)) = link {
                     let n = vj.abs_diff(c.cursor);
                     fl.push(Line::styled(format!("tab: the other half, {n} row{} {}", if n == 1 { "" } else { "s" }, if vj > c.cursor { "down" } else { "up" }), fg(OVERLAY0)));
                 }
-                fl.push(Line::styled(if m.sure { "the same contents" } else { "probably: the same name, size and date (not read)" }, fg(OVERLAY0)));
+                fl.push(Line::styled(if m.sure && r.renamed_partly().is_some() { "those have the same contents" } else if m.sure { "the same contents" } else { "probably: the same name, size and date (not read)" }, fg(OVERLAY0)));
             }
             // the differences inside: below the facts; reading, in place of them
             let width = facts_w.saturating_sub(3) as usize;

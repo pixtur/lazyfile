@@ -510,6 +510,13 @@ impl CompareView {
                 renamed.push((m.path.clone(), r.rel.clone()));
             }
         }
+        // (what points to such a row still does)
+        let names: std::collections::HashMap<&str, &str> = renamed.iter().map(|(old, new)| (old.as_str(), new.as_str())).collect();
+        for m in self.outcome.iter_mut().flat_map(|o| o.rows.iter_mut()).filter(|r| r.left.is_some() != r.right.is_some()).filter_map(|r| r.moved.as_mut()) {
+            if let Some(new) = names.get(m.row.as_str()) {
+                m.row = new.to_string();
+            }
+        }
         for (old, new) in renamed {
             if let Some(d) = self.dirs.remove(&old) {
                 self.dirs.insert(new.clone(), d);
@@ -562,7 +569,7 @@ impl CompareView {
             };
             out[k].0 += 1;
             out[k].1 += from.as_ref().map_or(0, |m| m.size);
-            out[k].2 += usize::from(to.is_some());
+            out[k].2 += usize::from(to.is_some() && !r.copies_beside());
         }
         out
     }
@@ -585,7 +592,9 @@ impl CompareView {
                 Dir::Skip => continue,
             };
             let Some(from) = from else { continue };
-            out.push(ops::SyncCopy { from: path_of(from_root, &r.rel), to: path_of(to_root, &r.rel), from_was: stamp(from), to_was: to.as_ref().map(stamp) });
+            // (two folders in one row: under its own name, beside the other)
+            let (rel, to) = if r.copies_beside() { (if self.dir(r) == Dir::ToRight { r.rels().0 } else { r.rels().1 }, &None) } else { (r.rel.as_str(), to) };
+            out.push(ops::SyncCopy { from: path_of(from_root, rel), to: path_of(to_root, rel), from_was: stamp(from), to_was: to.as_ref().map(stamp) });
         }
         out
     }

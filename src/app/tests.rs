@@ -3513,6 +3513,8 @@ fn editing_a_content_search_hit_starts_at_the_match() {
         std::thread::sleep(Duration::from_millis(10));
     }
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let list: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+    assert!(list.contains("notes.txt:20  the needle is here"), "{list}");
     // → reads (at the match), → edits
     app.on_key(key(KeyCode::Right));
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
@@ -4131,6 +4133,48 @@ fn a_sync_moves_what_moved() {
     app.on_key(ch('u'));
     pump(&mut app, &|app| matches!(&app.mode, Mode::Compare(c) if !c.syncing && c.outcome.is_some()) && app.pending == 0);
     assert!(a.join("report.txt").exists() && !a.join("docs").exists());
+}
+
+#[test]
+fn folders_partly_the_same_are_one_row_and_copied_under_their_own_names() {
+    use crate::compare::Dir;
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let (a, b) = (r.join("a"), r.join("b"));
+    for (side, name, own) in [(&a, "build-1", "left.txt"), (&b, "build-2", "right.txt")] {
+        std::fs::create_dir_all(side.join(name)).unwrap();
+        std::fs::write(side.join(name).join("shared.txt"), "in both of them").unwrap();
+        std::fs::write(side.join(name).join(own), format!("only in {name}")).unwrap();
+    }
+    app.go_to(&a);
+    app.open_panel(&b);
+    app.start_compare();
+    let pump = |app: &mut App, until: &dyn Fn(&App) -> bool| {
+        let t0 = Instant::now();
+        while !until(app) && t0.elapsed() < Duration::from_secs(5) {
+            if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+                app.on_msg(m);
+            }
+        }
+    };
+    pump(&mut app, &|app| matches!(&app.mode, Mode::Compare(c) if c.outcome.is_some()));
+    let shown = screen(&mut app);
+    assert!(shown.lines().any(|l| l.contains("build-1/") && l.contains('≈') && l.contains("build-2/")), "{shown}");
+    let Mode::Compare(c) = &mut app.mode else { panic!() };
+    assert_eq!((c.view.len(), c.tally().moved, c.dir(c.focused().unwrap())), (1, 1, Dir::Skip));
+    // the sides swapped and back: still that row
+    c.swap();
+    assert_eq!(c.focused().unwrap().rels(), ("build-2", "build-1"));
+    c.swap();
+    // >: the left one is copied beside the right one; nothing is moved or replaced
+    app.on_key(ch('>'));
+    let Mode::Compare(c) = &app.mode else { panic!() };
+    assert_eq!((c.plan(false)[0].0, c.plan(false)[0].2, c.moves(false).len()), (1, 0, 0));
+    app.on_key(ch('c'));
+    app.on_key(ch('y'));
+    pump(&mut app, &|app| matches!(&app.mode, Mode::Compare(c) if !c.syncing && c.outcome.is_some()) && app.pending == 0);
+    assert!(b.join("build-1/left.txt").exists() && b.join("build-2/right.txt").exists() && a.join("build-1/left.txt").exists());
+    assert!(!a.join("build-2").exists());
 }
 
 #[test]

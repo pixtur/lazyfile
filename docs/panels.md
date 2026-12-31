@@ -52,7 +52,7 @@ rate so far, and choosing and syncing wait until it's done.
 | `≠` | different, neither newer |
 | `=` | the same (shown with `f`) |
 | `↗` `↘` `↖` `↙` | moved: the other half is up or down (fainter when probable or partly moved) |
-| `≈` `≈▶` `◀≈` | renamed in its folder: old name left, new name right |
+| `≈` `≈▶` `◀≈` | renamed in its folder: old name left, new name right (fainter: only part of a folder's files are in both) |
 
 - **By content** (the default): files of the same size are read and compared byte by
   byte. `b` switches to **by size and date**: nothing is read, for slow drives and
@@ -120,7 +120,8 @@ Choose rows, check, go:
   a duplicate. `>` and `<` sync it by **moving** instead: `>` moves the right one to
   where the left one is, `<` the left one to where the right one is (the folders it goes
   into made). A moved folder goes as one move; one that only partly moved is copied as
-  before. Undo takes the moves back too, and removes the folders made for them.
+  before. When both are on one line (`≈`), `>` or `<` copies that side's folder across under
+  its own name, beside the other. Undo takes the moves back too, and removes the folders made for them.
 - It's one undo step: `u` undoes the whole sync.
 - Nothing is ever deleted to make two folders match.
 
