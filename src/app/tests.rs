@@ -11077,3 +11077,33 @@ fn setup_says_where_pictures_are_only_blocks() {
     // (the page has the heading the link goes to)
     assert!(include_str!("../../docs/preview.md").contains("\n### Sharp pictures\n"));
 }
+
+#[test]
+fn right_goes_into_a_zip_by_any_name() {
+    use std::io::Write;
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    for name in ["slides.deck", "letter.docx"] {
+        let mut z = zip::ZipWriter::new(std::fs::File::create(r.join(name)).unwrap());
+        z.start_file("images/photo-001.jpg", zip::write::SimpleFileOptions::default()).unwrap();
+        z.write_all(b"x").unwrap();
+        z.finish().unwrap();
+    }
+    app.reload();
+    app.go_to_item(&r.join("slides.deck"));
+    app.on_key(key(KeyCode::Right));
+    assert_eq!(app.cwd, r.join("slides.deck"));
+    assert_eq!(app.entries[0].name, "images");
+    app.on_key(key(KeyCode::Left));
+    assert_eq!((app.cwd.clone(), app.focused().unwrap().name.clone()), (r.clone(), "slides.deck".into()));
+    // a document is read
+    app.go_to_item(&r.join("letter.docx"));
+    app.on_key(key(KeyCode::Right));
+    assert!(app.reading && app.cwd == r);
+    app.reading = false;
+    // what a previewer of the user's shows, too
+    app.go_to_item(&r.join("slides.deck"));
+    app.previewers = Arc::new(vec![toml::from_str("match = [\"*.deck\"]\ncommand = [\"show\", \"{path}\"]").unwrap()]);
+    app.on_key(key(KeyCode::Right));
+    assert!(app.reading && app.cwd == r);
+}

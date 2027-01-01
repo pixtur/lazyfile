@@ -532,8 +532,9 @@ formatted with journaled HFS+ read-only). Copying from it works as usual.
 ### Archives
 
 `Enter` or `→` on a zip, tar or tar.gz goes into it like into a folder (also `.jar`,
-`.nupkg`, `.whl`, `.apk` and other zips; a `.docx` is a zip too but opens with its
-app). Inside, the list frame is orange and the title starts with an archive icon. Going
+`.nupkg`, `.whl`, `.apk` and other zips). Many programs' own files are zips too (`.deck`,
+`.sketch`, …): where the preview lists what's packed in one, `→` goes into it and `Enter` opens
+it with its app. Inside, the list frame is orange and the title starts with an archive icon. Going
 up (`←`) at its top comes back out, onto the archive. The list, the quick filter, the
 sorting, the selection and the history work as in any folder; a folder's size is what
 its files take unpacked. The preview shows files inside (unpacked to a temporary file

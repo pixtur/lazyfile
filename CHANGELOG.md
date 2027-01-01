@@ -28,6 +28,8 @@
 - Ejecting on Linux: the drive stays in the jump list, with the spinner, until the last file is
   written. It vanished when unmounting began, and a stick pulled out then had empty files on
   it. What couldn't be written is an error now, and quitting meanwhile warns first.
+- `→` goes into every file whose preview lists what's packed in it, whatever its name (`.deck`,
+  `.sketch`, …). `Enter` still opens it with its app.
 - macOS: lazyfile as an app (`lazyfile.app`, Apple Silicon), with a terminal of its own: sharp
   pictures, all colors and the icons without setting anything up.
 - The strips of thumbnails (files around a picture, positions in a video, pages of a PDF) also

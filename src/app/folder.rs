@@ -580,14 +580,36 @@ impl App {
         }
     }
 
-    /// Right: into the focused folder, or read the focused file in a wide preview
-    /// (never opens a file).
+    /// The preview shows what's packed in it (a zip under any name, such as a design
+    /// program's file), not a picture, a page or what a previewer makes of it.
+    fn shows_packed(&self, e: &Entry) -> bool {
+        use crate::theme::Kind;
+        if matches!(e.kind, Kind::Image | Kind::Video | Kind::Audio | Kind::Pdf) || crate::docs::reads(&e.path) || crate::archive::detect(&e.path).is_none() {
+            return false;
+        }
+        let mut head = Vec::new();
+        if !self.previewers.is_empty()
+            && let Ok(f) = std::fs::File::open(&e.path)
+        {
+            use std::io::Read;
+            let _ = f.take(4096).read_to_end(&mut head);
+        }
+        !self.previewers.iter().any(|p| p.matches(&e.path, &head))
+    }
+
+    /// Right: into the focused folder or what shows as an archive, or read the focused file
+    /// in a wide preview (never opens a file).
     pub fn go_right(&mut self) {
         if self.unfold() {
             return;
         }
         match self.focused() {
             Some(e) if e.is_dir || is_archive(e) || crate::collection::is_collection(&e.path) => self.open_focused(),
+            // (Enter opens these with their app)
+            Some(e) if self.shows_packed(e) => {
+                let p = e.path.clone();
+                self.load_dir(&p, None);
+            }
             Some(_) => self.reading = true,
             None => {}
         }

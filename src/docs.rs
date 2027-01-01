@@ -20,6 +20,12 @@ const OUT_MAX: usize = 400_000;
 const ROWS_MAX: usize = 300;
 const CELL_MAX: usize = 40;
 
+/// The extensions [`read`] knows.
+pub fn reads(path: &Path) -> bool {
+    const KNOWN: [&str; 15] = ["html", "htm", "xhtml", "rtf", "docx", "docm", "dotx", "odt", "ott", "ods", "odp", "pptx", "xlsx", "xlsm", "epub"];
+    path.extension().is_some_and(|e| KNOWN.iter().any(|k| e.eq_ignore_ascii_case(k)))
+}
+
 /// The file as Markdown, when it is one of the formats read here (by extension).
 /// None for any other file, or one that can't be read (then it previews as before).
 pub fn read(path: &Path, max_bytes: u64) -> Option<Doc> {
