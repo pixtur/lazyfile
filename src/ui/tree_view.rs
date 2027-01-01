@@ -45,21 +45,7 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
         f.render_widget(Paragraph::new(Line::styled("Not found. Esc shows all", fg(OVERLAY0))), body);
     } else if (t.top..t.top + h).contains(&t.row) {
         let y = body.y + (t.row - t.top) as u16;
-        // (on the bright ground of a table in a table as much brighter than that)
-        let level = t.rows[t.row].level();
-        let bar = if level > 1 { blend(LAVENDER, crate::json::ground(level), CURSOR_TINT) } else { cursor_bg() };
-        for x in body.left()..body.right() {
-            let Some(c) = f.buffer_mut().cell_mut((x, y)) else { continue };
-            // (no corners in the bar but those of the tab on an open table)
-            let tab = t.rows[t.row].tab.then(|| crate::json::tab_ground(level + 1));
-            if Some(c.fg) != tab && crate::theme::corners().is_some_and(|k| k.contains(&c.symbol())) {
-                c.set_symbol(" ");
-            }
-            // (what has a ground of its own, a capsule or that tab, keeps it)
-            if matches!(c.bg, Color::Reset | BASE) || crate::json::is_ground(c.bg) && Some(c.bg) != tab {
-                c.set_bg(bar);
-            }
-        }
+        draw_bar(f, Rect { y, height: 1, ..body }, &t.rows[t.row]);
     }
     let (len, top) = (t.rows.len(), t.top);
     for k in 0..h.min(len - top.min(len)) {
@@ -67,6 +53,57 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
     }
     app.hits.preview = body;
     scrollbar(f, &mut app.hits.scrollbars, Rect { y: body.y, height: body.height, ..panel }, crate::app::Scrolls::Tree, [len, h, top], SURFACE1);
+}
+
+/// The cursor's bar: brightens what is below it, so the tables a row is in stay to be seen. What
+/// opens in this row stands in a capsule; what is open is a tab on its table.
+fn draw_bar(f: &mut Frame, area: Rect, row: &crate::json::Row) {
+    let lift = |c: Color| blend(LAVENDER, if c == Color::Reset { BASE } else { c }, CURSOR_TINT);
+    let level = row.level();
+    let buf = f.buffer_mut();
+    // the cells with more in them, without what pads them
+    let mut nested: Vec<(u16, u16)> = Vec::new();
+    if matches!(row.part, crate::json::Part::Entry(_)) && !row.tab {
+        let color = crate::json::nested_color(level);
+        let mut x = area.left();
+        while x < area.right() {
+            let from = x;
+            x += 1;
+            if !matches!(buf[(from, area.y)].symbol(), "▸" | "▾") || buf[(from, area.y)].fg != color {
+                continue;
+            }
+            let mut last = from;
+            while x < area.right() && buf[(x, area.y)].fg == color {
+                if buf[(x, area.y)].symbol() != " " {
+                    last = x;
+                }
+                x += 1;
+            }
+            nested.push((from, last));
+        }
+    }
+    let corners = crate::theme::corners();
+    for x in area.left()..area.right() {
+        let c = &mut buf[(x, area.y)];
+        // (a corner is ground, too)
+        if corners.is_some_and(|k| k.contains(&c.symbol())) {
+            c.set_fg(lift(c.fg));
+        }
+        // (the capsule of a closed list keeps its own)
+        if matches!(c.bg, Color::Reset | BASE) || crate::json::is_ground(c.bg) {
+            c.set_bg(lift(c.bg));
+        }
+    }
+    let capsule = blend(Color::Rgb(255, 255, 255), lift(crate::json::ground(level)), 0.14);
+    for (from, last) in nested {
+        buf.set_style(Rect { x: from, width: last + 1 - from, ..area }, Style::default().bg(capsule));
+        let [left, right] = icons().caps;
+        for (x, end) in [(from - 1, left), (last + 1, right)] {
+            if x < area.right() {
+                buf[(x, area.y)].set_symbol(end).set_fg(capsule);
+            }
+        }
+    }
 }
 
 /// The table in the cell the cursor is on, in the lower part of `body`: as high as its rows,

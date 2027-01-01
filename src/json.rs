@@ -134,7 +134,12 @@ pub fn tab_ground(level: u32) -> Color {
 }
 
 pub fn is_ground(c: Color) -> bool {
-    (1..=4).any(|l| ground(l) == c)
+    (1..=4).any(|l| ground(l) == c || tab_ground(l) == c)
+}
+
+/// The color of a cell with more in it, in a table of the tree.
+pub fn nested_color(level: u32) -> Color {
+    theme::blend(theme::TEAL, ground(level), 0.7)
 }
 
 /// What a filter leaves: the values with the words, and what they are in.

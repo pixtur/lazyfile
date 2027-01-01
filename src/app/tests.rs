@@ -11653,6 +11653,11 @@ fn rows_of_a_table_in_the_tree_open_and_more_of_them_show() {
     let corners = |s: &str| ['\u{1fb41}', '\u{1fb4c}', '\u{1fb52}', '\u{1fb5d}'].map(|c| s.matches(c).count());
     // (two tables in the first one, each with its tab; the last one goes on below the screen)
     assert_eq!(corners(&s), [6, 6, 3, 3], "{s}");
+    // the cursor on a row with more in it: that in a capsule; open, a tab
+    press(&mut app, KeyCode::Down, 2);
+    assert_eq!(tree_at(&app), ".rows[2].groups[1]");
+    assert!(csv_screen(&mut app).contains("\u{e0b6}▸ 2× [deep]\u{e0b4}"));
+    press(&mut app, KeyCode::Up, 2);
     // Enter: into the innermost one; Esc: back here
     press(&mut app, KeyCode::Enter, 1);
     assert_eq!(sheet_rows(&app), ["0", "9"]);
