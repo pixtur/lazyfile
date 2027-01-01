@@ -106,6 +106,7 @@ impl App {
                 rows.push(JumpRow { label: format!("Collection ({n} path{s})"), go: c.clone(), path: c, kind: JumpKind::Collection, key: None });
             }
         }
+        let add_at = rows.len();
         for d in &self.drives {
             if !rows[1..].iter().any(|r| r.path == d.root) {
                 // a drive is a place you work in: back where you last were on it (from on
@@ -118,6 +119,14 @@ impl App {
             if *p != h.origin && !rows.iter().any(|r| r.path == *p) {
                 rows.push(JumpRow::plain(p.clone(), JumpKind::Recent));
             }
+        }
+        // the folder you're in, to add to the bookmarks (not while picking where to send)
+        if h.can_add && h.filter.is_empty() && h.send.is_none() && self.bookmarks.index_of(&h.origin).is_none() {
+            let name = match crate::ui::tilde(&h.origin) {
+                t if t == "~" => t,
+                _ => h.origin.file_name().map_or_else(|| h.origin.display().to_string(), |n| format!("{}/", n.to_string_lossy())),
+            };
+            rows.insert(add_at, JumpRow { path: h.origin.clone(), go: h.origin.clone(), kind: JumpKind::Add, key: None, label: format!("Add {name}") });
         }
         if !h.filter.is_empty() {
             rows.retain(|r| history_match(&r.path, &h.filter) || crate::filter::matches(&r.label, &h.filter).is_some());
@@ -227,7 +236,7 @@ impl App {
     pub(super) fn open_jump(&mut self) {
         let items = self.history_items();
         self.reading = false;
-        self.mode = Mode::History(Box::new(History { cursor: 0, filter: String::new(), items, origin: self.cwd.clone(), send: None, drill: Vec::new() }));
+        self.mode = Mode::History(Box::new(History { cursor: 0, filter: String::new(), items, origin: self.cwd.clone(), send: None, drill: Vec::new(), can_add: self.archive.is_none() && self.cwd.is_dir() }));
     }
 
     /// In the jump list: `root` is no longer a bookmark; the cursor stays on its row, unless
@@ -682,18 +691,7 @@ impl App {
                 return;
             }
             // Insert: bookmark the folder under the cursor (at the end, the next free number)
-            KeyCode::Insert => {
-                match self.jump_focused() {
-                    Some(r) if matches!(r.kind, JumpKind::Bookmark(_)) => self.info(format!("{} is a bookmark already", r.label)),
-                    Some(r) if r.path.is_dir() => {
-                        let i = self.bookmarks.add_numbered(&r.path);
-                        self.jump_cursor_to_bookmark(i);
-                        self.info(format!("{} (Alt+1-9: another number, Del removes it)", self.bookmarked(i)));
-                    }
-                    _ => {}
-                }
-                return;
-            }
+            KeyCode::Insert => return self.jump_add(),
             // F2: the bookmark's own name
             KeyCode::F(2) => {
                 if let Some(JumpRow { kind: JumpKind::Bookmark(i), path, .. }) = self.jump_focused() {
@@ -760,7 +758,7 @@ impl App {
             // beside shows what's in the one under the cursor)
             KeyCode::Right => {
                 let Some(r) = self.jump_focused() else { return };
-                if r.kind == JumpKind::Drilled || !r.path.is_dir() {
+                if matches!(r.kind, JumpKind::Drilled | JumpKind::Add) || !r.path.is_dir() {
                     return;
                 }
                 self.jump_drill(r.path);
@@ -772,7 +770,8 @@ impl App {
                 return self.send_to(r.path);
             }
             // stay here: that is a visit, and where the list was opened is before it
-            KeyCode::Enter => return self.jump_stay(),
+            // (on the row that adds the folder you're in: that)
+            KeyCode::Enter => return if self.jump_focused().is_some_and(|r| r.kind == JumpKind::Add) { self.jump_add() } else { self.jump_stay() },
             KeyCode::Backspace => {
                 h.filter.pop();
                 h.cursor = 0;
@@ -800,6 +799,19 @@ impl App {
         let changed = matches!(&self.mode, Mode::History(h) if h.cursor != before) || matches!(k.code, KeyCode::Char(_) | KeyCode::Backspace | KeyCode::Esc);
         if changed {
             self.history_follow();
+        }
+    }
+
+    /// The folder under the jump list's cursor becomes a bookmark, the cursor on it.
+    fn jump_add(&mut self) {
+        match self.jump_focused() {
+            Some(r) if matches!(r.kind, JumpKind::Bookmark(_)) => self.info(format!("{} is a bookmark already", r.label)),
+            Some(r) if r.path.is_dir() => {
+                let i = self.bookmarks.add_numbered(&r.path);
+                self.jump_cursor_to_bookmark(i);
+                self.info(format!("{} (Alt+1-9: another number, Del removes it)", self.bookmarked(i)));
+            }
+            _ => {}
         }
     }
 

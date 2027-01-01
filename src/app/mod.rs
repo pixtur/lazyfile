@@ -746,6 +746,8 @@ pub struct History {
     pub send: Option<Send>,
     /// `→` went into these folders (the last is shown: it and its subfolders); `←` back.
     pub drill: Vec<Drill>,
+    /// `origin` is a folder that can be a bookmark (a row offers it, until it is one).
+    pub can_add: bool,
 }
 
 /// A folder the jump list went into, and the filter and cursor before (back on `←`).
@@ -799,6 +801,8 @@ pub enum JumpKind {
     Found,
     /// A collection (`collection.rs`), the newest first.
     Collection,
+    /// Below the bookmarks: the folder you're in isn't one; Enter makes it one.
+    Add,
     /// `→` went into this folder: the first row while it is shown.
     Drilled,
     /// A subfolder of the folder gone into.

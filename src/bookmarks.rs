@@ -52,6 +52,9 @@ pub struct Bookmarks {
     /// used last, for the history to take.
     #[serde(skip)]
     pub from_spaces: Vec<PathBuf>,
+    /// No bookmarks file yet, nor spaces: [`Bookmarks::first`] fills it.
+    #[serde(skip)]
+    fresh: bool,
 }
 
 /// The parts of a space the migration reads (the spaces file's format).
@@ -92,8 +95,26 @@ impl Bookmarks {
         if let Some(old) = std::fs::read_to_string(f.with_file_name("spaces.json")).ok().and_then(|s| serde_json::from_str::<OldSpaces>(&s).ok()) {
             b.migrate(old);
             b.save();
+        } else {
+            b.fresh = true;
         }
         b
+    }
+
+    /// The very first time: home (as `~`) and the desktop, so the list isn't empty. Only
+    /// then: removed, they stay away.
+    pub fn first(&mut self, home: Option<PathBuf>, desktop: Option<PathBuf>) {
+        if !std::mem::take(&mut self.fresh) || !self.list.is_empty() {
+            return;
+        }
+        if let Some(h) = home.as_ref().filter(|h| h.is_dir()) {
+            let i = self.add_numbered(h);
+            self.rename(i, Some("~"));
+        }
+        // (without a desktop folder, some systems name home)
+        if let Some(d) = desktop.filter(|d| d.is_dir() && Some(d) != home.as_ref()) {
+            self.add_numbered(&d);
+        }
     }
 
     fn migrate(&mut self, old: OldSpaces) {
@@ -471,5 +492,29 @@ mod tests {
         let b = Bookmarks::load(Some(f.clone()));
         assert!(b.list.is_empty());
         assert!(!f.exists(), "nothing written until something changes");
+    }
+
+    #[test]
+    fn the_first_time_home_and_the_desktop_are_there_and_removed_they_stay_away() {
+        let d = tempfile::tempdir().unwrap();
+        let (home, desktop, f) = (d.path().join("home"), d.path().join("home/Desktop"), d.path().join("state/bookmarks.json"));
+        std::fs::create_dir_all(&desktop).unwrap();
+        let first = |b: &mut Bookmarks| b.first(Some(home.clone()), Some(desktop.clone()));
+        let mut b = Bookmarks::load(Some(f.clone()));
+        first(&mut b);
+        let got: Vec<_> = b.list.iter().map(|b| (b.name(), b.key, b.root.clone())).collect();
+        assert_eq!(got, [("~".into(), Some(1), home.clone()), ("Desktop".into(), Some(2), desktop.clone())]);
+        b.remove(1);
+        b.remove(0);
+        let mut b = Bookmarks::load(Some(f));
+        first(&mut b);
+        assert!(b.list.is_empty());
+        // no desktop folder, or home named as one: home alone
+        for other in [None, Some(d.path().join("none")), Some(home.clone())] {
+            let mut b = Bookmarks::load(Some(d.path().join("other/bookmarks.json")));
+            b.first(Some(home.clone()), other);
+            assert_eq!(b.list.len(), 1);
+            std::fs::remove_dir_all(d.path().join("other")).unwrap();
+        }
     }
 }

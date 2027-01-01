@@ -103,6 +103,7 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     if matches!(app.mode, Mode::History(_)) {
         let own = match app.jump_focused().map(|r| r.kind) {
             Some(crate::app::JumpKind::Bookmark(_)) => Some(("del", "unbookmark")),
+            Some(crate::app::JumpKind::Add) => Some(("enter", "bookmark it")),
             Some(crate::app::JumpKind::Drive) if app.drives.iter().any(|d| !d.internal && app.jump_focused().is_some_and(|r| r.path == d.root)) => Some(("ctrl-e", "eject")),
             _ => None,
         };

@@ -857,7 +857,7 @@ fn config_opens_made_with_the_defaults_and_resets_with_undo() {
     assert!(!p.exists());
     // :config: made, every default in it, and open in quick edit there
     app.open_config();
-    assert_eq!(std::fs::read_to_string(&p).unwrap(), crate::config::DEFAULT);
+    assert_eq!(std::fs::read_to_string(&p).unwrap(), crate::config::default_text());
     let t = Instant::now();
     while !matches!(app.mode, Mode::Edit(_)) && t.elapsed() < Duration::from_secs(5) {
         if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
@@ -882,7 +882,7 @@ fn config_opens_made_with_the_defaults_and_resets_with_undo() {
     std::fs::write(&p, "wrap = false\n").unwrap();
     app.reset_config();
     settle(&mut app);
-    assert_eq!(std::fs::read_to_string(&p).unwrap(), crate::config::DEFAULT);
+    assert_eq!(std::fs::read_to_string(&p).unwrap(), crate::config::default_text());
     app.reset_config();
     assert!(app.message.as_ref().is_some_and(|m| m.0.contains("default already")));
     app.undo_last();
@@ -2573,8 +2573,10 @@ fn history_back_forward_and_list() {
     assert_eq!(app.cwd, a);
     // `: where you are first, then the history, newest first
     backtick(&mut app);
-    assert_eq!(app.history_shown(), [a.clone(), r.clone(), a.join("2024")]);
+    // (the second: the row that bookmarks it)
+    assert_eq!(app.history_shown(), [a.clone(), a.clone(), r.clone(), a.join("2024")]);
     // ↓ shows that folder in the list right away (not a visit)
+    app.on_key(key(KeyCode::Down));
     app.on_key(key(KeyCode::Down));
     assert_eq!(app.cwd, r);
     app.on_key(key(KeyCode::Down));
@@ -2605,6 +2607,7 @@ fn history_back_forward_and_list() {
     assert_eq!(app.cwd, a);
     // Enter stays where the list shows, and that is a visit
     backtick(&mut app);
+    app.on_key(key(KeyCode::Down));
     app.on_key(key(KeyCode::Down));
     app.on_key(key(KeyCode::Enter));
     assert_eq!(app.cwd, r);
@@ -4385,8 +4388,10 @@ fn jump_list_bookmarks_numbers_and_digits() {
     assert!(matches!(app.mode, Mode::History(_)));
     let rows = app.jump_rows();
     assert_eq!((rows[0].kind, &rows[0].path), (JumpKind::Here, &r));
-    assert_eq!((rows[1].kind, &rows[1].path), (JumpKind::Recent, &photos));
+    assert_eq!((rows[1].kind, &rows[1].path), (JumpKind::Add, &r));
+    assert_eq!((rows[2].kind, &rows[2].path), (JumpKind::Recent, &photos));
     // ↓ shows it; Insert bookmarks it, the cursor goes along to its row
+    app.on_key(key(KeyCode::Down));
     app.on_key(key(KeyCode::Down));
     assert_eq!(app.cwd, photos);
     app.on_key(key(KeyCode::Insert));
@@ -4554,6 +4559,7 @@ fn the_cross_of_the_jump_list_closes_it_where_it_was_opened() {
     app.go_to(&r);
     backtick(&mut app);
     app.on_key(key(KeyCode::Down));
+    app.on_key(key(KeyCode::Down));
     assert_eq!(app.cwd, r.join("src"));
     // (with something typed, too: Esc would clear that first)
     type_text(&mut app, "sr");
@@ -4582,6 +4588,7 @@ fn a_click_beside_the_jump_list_closes_it_and_goes_there() {
     app.go_to(&r);
     backtick(&mut app);
     app.on_key(key(KeyCode::Down));
+    app.on_key(key(KeyCode::Down));
     settle(&mut app);
     assert_eq!(app.cwd, dir);
     screen(&mut app);
@@ -4600,6 +4607,7 @@ fn a_click_beside_the_jump_list_closes_it_and_goes_there() {
     // a folder, clicked twice: into it
     app.go_to(&r);
     backtick(&mut app);
+    app.on_key(key(KeyCode::Down));
     app.on_key(key(KeyCode::Down));
     settle(&mut app);
     screen(&mut app);
@@ -10779,4 +10787,34 @@ fn the_first_start_asks_whether_the_icons_show() {
     app.save_session();
     app.ask_icons_at_first();
     assert!(matches!(app.mode, Mode::Normal));
+}
+
+#[test]
+fn the_jump_list_offers_to_bookmark_the_folder_you_are_in() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let adds = |app: &App| app.jump_rows().iter().position(|x| x.kind == JumpKind::Add);
+    app.on_key(ch('`'));
+    assert_eq!(adds(&app), Some(1), "the first row, below where you are");
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 20)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+    assert!(screen.contains("bookmarks ──") && screen.contains("Add root/"), "{screen}");
+    // not while filtering
+    app.on_key(ch('r'));
+    assert_eq!(adds(&app), None);
+    app.on_key(key(KeyCode::Backspace));
+    // Enter adds it, the list stays open on the bookmark, and the offer is gone
+    app.on_key(key(KeyCode::Down));
+    app.on_key(key(KeyCode::Enter));
+    assert!(matches!(app.mode, Mode::History(_)) && adds(&app).is_none());
+    assert_eq!((app.bookmarks.index_of(&r), app.bookmarks.by_key(1)), (Some(0), Some(0)));
+    assert_eq!(app.jump_focused().unwrap().kind, JumpKind::Bookmark(0));
+    // picking where to move to: no offer
+    app.on_key(key(KeyCode::Delete));
+    assert!(adds(&app).is_some());
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(ch('M'));
+    assert!(matches!(&app.mode, Mode::History(h) if h.send.is_some()));
+    assert_eq!(adds(&app), None);
 }

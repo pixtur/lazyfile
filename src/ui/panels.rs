@@ -365,7 +365,7 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
     // the number column only when a bookmark has one (or for the collection's icon)
     let gutter = if rows.iter().any(|r| r.key.is_some() || r.kind == JumpKind::Collection) { 2 } else { 0 };
     let section = |k: JumpKind| match k {
-        JumpKind::Collection | JumpKind::Bookmark(_) => Some("bookmarks"),
+        JumpKind::Collection | JumpKind::Bookmark(_) | JumpKind::Add => Some("bookmarks"),
         JumpKind::Drive => Some("drives"),
         JumpKind::Recent => Some("recent"),
         JumpKind::Found => Some("found"),
@@ -435,7 +435,7 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
         let w = if ejects || star || clears { w - EJECT_W as usize } else { w };
         // the focused row: how many folders → shows (not a drive: its free space matters, and
         // it would move away for it)
-        let more = if marked && !heading && !matches!(r.kind, crate::app::JumpKind::Drive) { subfolders(&r.path, app.show_hidden).filter(|n| *n > 0).map(|n| format!("  → {n} folder{}", if n == 1 { "" } else { "s" })).unwrap_or_default() } else { String::new() };
+        let more = if marked && !heading && !matches!(r.kind, JumpKind::Drive | JumpKind::Add) { subfolders(&r.path, app.show_hidden).filter(|n| *n > 0).map(|n| format!("  → {n} folder{}", if n == 1 { "" } else { "s" })).unwrap_or_default() } else { String::new() };
         let w = w.saturating_sub(more.width());
         // the name ends in `/` when it's the folder's own; a bookmark's own name or a
         // drive's label doesn't
@@ -452,7 +452,7 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
             notes.push((i, x as u16, t.width() as u16 + 2, r.path.clone()));
         }
         let w = w.saturating_sub(note_w);
-        let here: String = if r.kind == JumpKind::Here || (r.path == origin && !typed) {
+        let here: String = if r.kind == JumpKind::Here || (r.path == origin && !typed && r.kind != JumpKind::Add) {
             " here".into()
         } else if i == 0 && typed && !r.path.is_dir() {
             " not found".into()
@@ -469,8 +469,8 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
         // (a drive: its free space, colored as it runs low; read-only: that)
         let parent_full = if let Some(d) = drive {
             if d.read_only { "  read-only".to_string() } else { format!("  {} free", crate::listing::rough_size(d.free)) }
-        } else if r.kind == JumpKind::Collection {
-            // (where its file is kept says nothing)
+        } else if matches!(r.kind, JumpKind::Collection | JumpKind::Add) || r.label == crate::ui::tilde(&r.path) {
+            // (where the collection's file is kept says nothing; the others say it already)
             String::new()
         } else if own {
             format!("  {}", crate::ui::tilde(&r.path))
@@ -503,7 +503,7 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
         if own {
             // (the collection: how many it holds, fainter)
             let (head, count) = name.split_at(if r.kind == JumpKind::Collection { name.find(" (").unwrap_or(name.len()) } else { name.len() });
-            mark(head, bright, &ranges(&r.label), 0, &mut spans);
+            mark(head, if r.kind == JumpKind::Add { dim } else { bright }, &ranges(&r.label), 0, &mut spans);
             mark(count, dim, &ranges(&r.label), head.chars().count(), &mut spans);
             if let Some((t, offer)) = note {
                 // (what can be done: a little brighter than what is)
@@ -597,7 +597,7 @@ const EJECT_MIN: usize = 20;
 
 /// A row of the jump list with a star: a bookmark's (filled), or one to make it one.
 fn has_star(r: &crate::app::JumpRow) -> bool {
-    matches!(r.kind, JumpKind::Bookmark(_) | JumpKind::Recent | JumpKind::Found)
+    matches!(r.kind, JumpKind::Bookmark(_) | JumpKind::Recent | JumpKind::Found | JumpKind::Add)
 }
 
 /// A row of the jump list for a drive lazyfile can eject.

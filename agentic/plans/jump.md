@@ -33,6 +33,7 @@ and move targets. What happened in daily use:
 | Topic | Decision | Why |
 |---|---|---|
 | Bookmarks | A list of folders in an order you choose. A bookmark exists only because you added it; nothing is added by use, nothing is replaced | Stable: no slot management, no surprises |
+| The first bookmarks (2027-01-01) | Without a bookmarks file, home (`~`) and the desktop are added once; a faint row "Add …" offers the folder you're in | An empty list teaches nothing. Still no bookmark comes from use |
 | Numbers | You give a bookmark a number (1…9) or leave it without one. A number never moves unless you move it. Drives get no number by themselves | The digit is worth having only if you can press it without looking |
 | Going to a bookmark | `Shift+1…9`, in both schemes. Plain digits do nothing in the vim scheme (free for counts later) | One key per command (see below). `Shift+digit` already went to a space in the commander scheme; in the vim scheme it used to move, and now it does what the hand expected |
 | Jump popup | `` ` `` (the key above Tab, left of 1; `^` on a German keycap) opens it, in both schemes. Nothing else does | Easy to find blind, next to the digits (`` ` `` `1`); no one types a backtick into a file filter. Ctrl+D is taken (half a page down in vim; word selection in the quick-edit plan). `q` is quit |

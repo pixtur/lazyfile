@@ -15,6 +15,10 @@
   window dragged them one by one).
 - The first start asks whether the icons show, as not every font has them: if not, emoji or
   none. `:icons` asks again.
+- The jump list no longer starts without bookmarks: the first time, your home folder (`~`) and
+  the desktop are there. A faint row below them adds the folder you're in.
+- macOS: `Option+←` `→` in the Terminal app go back and forward (it sends them as other keys).
+- macOS: `transitions` are off by default.
 - macOS: readable in the Terminal app before macOS 26, which has no 24-bit color and showed
   garish blocks: the nearest of its 256 colors are used there. New setting `colors`
   (`"auto"`, `"truecolor"`, `"256"`).

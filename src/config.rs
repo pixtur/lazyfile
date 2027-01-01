@@ -129,7 +129,8 @@ impl Default for Config {
             // the tests press keys faster than anyone: off there (on where tested)
             keyboard_guard_ms: if cfg!(test) { 0 } else { 500 },
             // the tests draw right after a change of folder: off there (on where tested)
-            transitions: !cfg!(test),
+            // (macOS's own Terminal draws them unevenly)
+            transitions: !cfg!(test) && !cfg!(target_os = "macos"),
             transition_ms: 100,
             size_format: "magnitude".into(),
             search_max_entries: 2_000_000,
@@ -238,7 +239,16 @@ pub fn sets(p: &std::path::Path, key: &str) -> bool {
 
 /// The config with every setting at its default, commented: what `:config` starts
 /// from and `:config_reset` writes (the README shows it, a test keeps them alike).
-pub const DEFAULT: &str = include_str!("default_config.toml");
+const DEFAULT: &str = include_str!("default_config.toml");
+
+/// [`DEFAULT`], with what this system has differently.
+pub fn default_text() -> String {
+    if cfg!(target_os = "macos") { for_macos(DEFAULT) } else { DEFAULT.to_string() }
+}
+
+fn for_macos(text: &str) -> String {
+    text.replacen("\ntransitions = true  ", "\ntransitions = false ", 1)
+}
 
 pub fn load() -> (Config, Option<String>) {
     let p = path();
@@ -294,6 +304,13 @@ mod tests {
         assert_eq!(format!("{read:?}"), format!("{want:?}"));
         let page = include_str!("../docs/config.md");
         assert!(page.contains(&format!("```toml\n{DEFAULT}```")), "docs/config.md shows src/default_config.toml");
+    }
+
+    #[test]
+    fn on_macos_the_default_file_has_transitions_off() {
+        let text = super::for_macos(DEFAULT);
+        assert!(!toml::from_str::<Config>(&text).unwrap().transitions);
+        assert_eq!(text.len(), DEFAULT.len(), "the comments stay in line");
     }
 
     #[test]

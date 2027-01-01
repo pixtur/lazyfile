@@ -148,6 +148,7 @@ fn main() -> Result<()> {
     let drive_roots = if cfg.drive_roots.is_empty() { drives::default_roots() } else { cfg.drive_roots.clone() };
     let mount_phones = cfg.mount_phones;
     let mut app = App::new(cfg, start, app::Env::system());
+    app.bookmarks.first(dirs::home_dir(), dirs::desktop_dir());
     // the folder index: read, and walked in the background when stale
     app.start_folder_index();
     if !piped.is_empty() {
@@ -360,6 +361,7 @@ fn draw_frame(terminal: &mut DefaultTerminal, app: &mut App, direct: &mut kitty:
 }
 
 fn run_loop(terminal: &mut DefaultTerminal, app: &mut App, direct: &mut kitty::Direct) -> Result<()> {
+    let words_for_arrows = std::env::var("TERM_PROGRAM").is_ok_and(|t| t == "Apple_Terminal");
     loop {
         // a preview that is cached or prefetched arrives within milliseconds:
         // wait for it briefly instead of drawing an empty panel first
@@ -392,7 +394,7 @@ fn run_loop(terminal: &mut DefaultTerminal, app: &mut App, direct: &mut kitty::D
             keylog(&burst);
             for e in app::paste_runs(burst) {
                 match e {
-                    Event::Key(k) if k.kind != KeyEventKind::Release => app.on_key(k),
+                    Event::Key(k) if k.kind != KeyEventKind::Release => app.on_key(if words_for_arrows { arrow_for_word(k) } else { k }),
                     Event::Mouse(m) => app.on_mouse(m),
                     Event::Paste(t) => app.on_paste(&t),
                     Event::FocusGained => app.focused = true,
@@ -560,6 +562,27 @@ mod start_tests {
         assert_eq!(start_folder("here", Some(&f), here.clone()), here);
         std::fs::remove_dir(&left).unwrap();
         assert_eq!(start_folder("last", Some(&f), here.clone()), here, "gone: here");
+    }
+}
+
+/// macOS's Terminal sends Option+← and → as Alt+b and Alt+f (a word back and forward in a
+/// shell): the arrows again.
+fn arrow_for_word(k: event::KeyEvent) -> event::KeyEvent {
+    let code = match k.code {
+        event::KeyCode::Char('b') if k.modifiers == event::KeyModifiers::ALT => event::KeyCode::Left,
+        event::KeyCode::Char('f') if k.modifiers == event::KeyModifiers::ALT => event::KeyCode::Right,
+        _ => return k,
+    };
+    event::KeyEvent { code, ..k }
+}
+
+#[test]
+fn option_arrows_of_the_macos_terminal_are_arrows() {
+    use event::{KeyCode::*, KeyEvent, KeyModifiers as M};
+    assert_eq!(arrow_for_word(KeyEvent::new(Char('b'), M::ALT)), KeyEvent::new(Left, M::ALT));
+    assert_eq!(arrow_for_word(KeyEvent::new(Char('f'), M::ALT)), KeyEvent::new(Right, M::ALT));
+    for k in [KeyEvent::new(Char('b'), M::NONE), KeyEvent::new(Char('f'), M::CONTROL), KeyEvent::new(Char('d'), M::ALT)] {
+        assert_eq!(arrow_for_word(k), k);
     }
 }
 

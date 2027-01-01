@@ -240,7 +240,7 @@ impl App {
         if !p.exists() {
             let made = p.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|_| {
                 use std::io::Write;
-                std::fs::OpenOptions::new().write(true).create_new(true).open(&p)?.write_all(crate::config::DEFAULT.as_bytes())
+                std::fs::OpenOptions::new().write(true).create_new(true).open(&p)?.write_all(crate::config::default_text().as_bytes())
             });
             if let Err(e) = made {
                 return self.fail(format!("Can't make {}: {e}", p.display()));
@@ -354,10 +354,10 @@ impl App {
     pub(super) fn reset_config(&mut self) {
         let Some(p) = self.config_path.clone() else { return self.fail("No config file here") };
         let Some(expect) = ops::Stamp::of(&p) else { return self.open_config() };
-        if std::fs::read_to_string(&p).is_ok_and(|t| t == crate::config::DEFAULT) {
+        if std::fs::read_to_string(&p).is_ok_and(|t| t == crate::config::default_text()) {
             return self.info("The config file is the default already");
         }
-        self.send(Request::Write { path: p, content: crate::config::DEFAULT.as_bytes().to_vec(), expect });
+        self.send(Request::Write { path: p, content: crate::config::default_text().into_bytes(), expect });
         self.info("Config file reset to the defaults (u undoes); they apply at the next start");
     }
 

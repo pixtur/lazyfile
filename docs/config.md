@@ -29,7 +29,7 @@ image_protocol = "auto"   # "kitty-direct", "kitty", "sixel", "iterm2", "halfblo
 size_format = "magnitude" # or "bytes"
 search_max_entries = 2000000   # paths the search lists at most
 drive_roots = []          # where drives are mounted; empty: /run/media/$USER, /media, /mnt (Windows: the drive letters)
-mount_phones = true       # mount iPhones/iPads plugged in (needs ifuse) and list them as drives
+mount_phones = true       # mount iPhones/iPads plugged in (Linux, needs ifuse) and list them as drives
 start_in = "last"          # started without a folder: "last" (where you left it) or "here" (the shell's folder)
 drive_low_free = 0.15     # free space below this share is drawn peach, below a third of it red
 index = []                # drives that get an index (names or mount points, * for anything)
@@ -51,7 +51,7 @@ size_bars = true          # a bar beside each size, against the folder's biggest
 git = true                # in a git repository: change marks, ignored dimmed, the branch
 permission_marks = true   # after a name: (read-only), (no access), (executable), (set-uid), …
 keyboard_guard_ms = 500   # two different weighty commands this fast (ms): the second is held back; 0: off
-transitions = true        # folders slide in and out; panels ease into place when the layout changes
+transitions = true        # folders slide in and out; panels ease into place when the layout changes (macOS: false)
 transition_ms = 100       # how long going into a folder takes; panels take 1.5 times as long
 
 # Outside programs that preview files (before the built-in previews), e.g. camera RAW:

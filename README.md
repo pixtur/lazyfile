@@ -403,7 +403,11 @@ the active list. No row is focused when it opens: the list still shows where you
   the place to sort into often doesn't exist yet.
 - **`Ctrl+→`** opens the folder under the cursor as the other list
   ([two panels](#two-panels)); yours stays where it was.
-- **Bookmarks** exist only because you added them, and nothing replaces them:
+- **Bookmarks** change only when you change them. The first time, your home folder (`~`) and
+  the desktop are there, as `1` and `2`; removed, they stay away. Nothing else is added by
+  itself, and nothing is replaced:
+  - the faint row **Add …** below them offers the folder you're in, while it isn't a
+    bookmark: `Enter` or a click adds it;
   - `Insert` bookmarks the folder under the cursor (a recent folder, a drive, where you
     are), at the end, with the lowest free number (none once all nine are taken);
   - `Alt+1`…`9` gives the row that number (a folder that isn't a bookmark yet becomes
@@ -484,7 +488,8 @@ drive under its name, with the folders a desktop file manager shows (`DCIM` for 
 `$XDG_RUNTIME_DIR/lazyfile/phones`, and unmounts it when it's unplugged. Eject unmounts it
 until it's plugged in again. A phone that isn't trusted yet says so: unlock it, tap
 "Trust", and it comes up a few seconds later. Phones mounted with `ifuse` by hand are
-listed too. Its folders get sizes like a stick's (counting goes slower over the phone's
+listed too. This works on Linux: on macOS, `ifuse` isn't available without a kernel
+extension, and the phone the Finder shows isn't a folder other programs can open. Its folders get sizes like a stick's (counting goes slower over the phone's
 link). `mount_phones = false` turns this off; without the tools nothing happens.
 Mounting a phone by hand, use `ifuse -s`: without `-s`, ifuse 1.2 can hand out damaged
 files without an error ([ifuse#107](https://github.com/libimobiledevice/ifuse/issues/107)).
@@ -807,7 +812,7 @@ fades. When panels come, go or change size (a second list, Tab, the jump list, r
 file, the selection box), they ease into their new places instead of jumping: a new panel
 grows out of the edge beside it. When a path is too long for the title, going into or out
 of a folder slides the shown part of it, so you see which part stays. `transitions = false`
-turns all of this off;
+turns all of this off (the default on macOS, whose own Terminal draws it unevenly);
 `transition_ms` sets how long going into a folder takes (100 ms); panels take half again
 as long.
 
