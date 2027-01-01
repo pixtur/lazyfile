@@ -36,6 +36,7 @@ jobs:
             target: aarch64-apple-darwin
             bin: lazyfile
             asset: lazyfile-macos-arm64
+            app: true # also as lazyfile.app, with a terminal of its own
           - os: macos-latest
             target: x86_64-apple-darwin
             bin: lazyfile
@@ -66,6 +67,10 @@ jobs:
         run: |
           mkdir dist
           cp "target/${{ matrix.target }}/dist/${{ matrix.bin }}" "dist/${{ matrix.asset }}"
+
+      - name: Build lazyfile.app
+        if: matrix.app
+        run: packaging/macos-app/build.sh aarch64 "dist/${{ matrix.asset }}" app
 
       - name: Sign and notarize (macOS)
         if: matrix.os == 'macos-latest' && github.ref_type == 'tag'
@@ -107,9 +112,23 @@ jobs:
           codesign --force --sign "$identity" --identifier io.github.pixtur.lazyfile \
             --options runtime --timestamp "$binary"
           codesign --verify --strict --verbose=2 "$binary"
+          app=app/lazyfile.app
+          if [[ -d "$app" ]]; then
+            entitlements=packaging/macos-app/entitlements.plist
+            # (what is inside first)
+            codesign --force --sign "$identity" --options runtime --timestamp \
+              --entitlements "$entitlements" "$app/Contents/MacOS/lazyfile_core"
+            codesign --force --sign "$identity" --options runtime --timestamp \
+              --entitlements "$entitlements" "$app"
+            codesign --verify --deep --strict --verbose=2 "$app"
+          fi
 
           # A ticket can't be stapled to a bare binary: macOS asks Apple for it on the first run.
-          ditto -c -k "$binary" "$RUNNER_TEMP/notarize.zip"
+          # (the app gets one below)
+          mkdir "$RUNNER_TEMP/notarize"
+          cp "$binary" "$RUNNER_TEMP/notarize/"
+          if [[ -d "$app" ]]; then ditto "$app" "$RUNNER_TEMP/notarize/lazyfile.app"; fi
+          ditto -c -k "$RUNNER_TEMP/notarize" "$RUNNER_TEMP/notarize.zip"
           notary=(--key "$key" --key-id "$API_KEY_ID" --issuer "$API_ISSUER_ID")
           xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" "${notary[@]}" --wait --timeout 30m \
             --output-format json > "$RUNNER_TEMP/notary.json" || true
@@ -120,6 +139,11 @@ jobs:
             echo "::error::Apple did not accept $binary for notarization."
             exit 1
           fi
+          if [[ -d "$app" ]]; then xcrun stapler staple "$app"; fi
+
+      - name: Open lazyfile.app
+        if: matrix.app
+        run: packaging/macos-app/try.sh app/lazyfile.app
 
       # A bare download loses its executable bit, and Finder then opens it as text.
       - name: Pack (macOS)
@@ -131,6 +155,9 @@ jobs:
           mv "dist/${{ matrix.asset }}" pack/lazyfile
           cp LICENSE pack/
           COPYFILE_DISABLE=1 tar -C pack -czf "dist/${{ matrix.asset }}.tar.gz" lazyfile LICENSE
+          if [[ -d app/lazyfile.app ]]; then
+            ditto -c -k --keepParent app/lazyfile.app "dist/${{ matrix.asset }}-app.zip"
+          fi
 
       - uses: actions/upload-artifact@v7
         with:

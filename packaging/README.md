@@ -7,6 +7,7 @@ Recipes for package managers. Nothing here is published automatically.
 | `aur/lazyfile-fm/` | Arch, built from the release's source tarball |
 | `aur/lazyfile-fm-bin/` | Arch, the release binary (x86_64) |
 | `aur/lazyfile-git/` | Arch, the latest commit on `main` |
+| `macos-app/` | `lazyfile.app` for macOS, made with [Trolley](https://github.com/weedonandscott/trolley) (pinned by checksum); `build.sh` builds it, `try.sh` opens it once |
 | `../flake.nix` | Nix: `nix run github:pixtur/lazyfile`, `nix profile install github:pixtur/lazyfile` |
 
 ## Building locally
@@ -18,7 +19,7 @@ nix build                                       # Nix, from the repository root
 
 ## macOS signing
 
-On a `v*` tag, `release.yml` signs the macOS binaries with a Developer ID and has Apple
+On a `v*` tag, `release.yml` signs the macOS binaries and `lazyfile.app` with a Developer ID and has Apple
 notarize them. It reads these secrets from the GitHub environment `macos-signing`, which
 should allow only `v*` tags:
 

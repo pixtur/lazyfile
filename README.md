@@ -116,7 +116,14 @@ elsewhere it has the links. Then it says where your terminal has its font settin
 
 ### On macOS
 
-Download `lazyfile-macos-arm64.tar.gz` (Apple Silicon) or `lazyfile-macos-x86_64.tar.gz`
+**As an app** (Apple Silicon): download `lazyfile-macos-arm64-app.zip` from the
+[releases page](https://github.com/pixtur/lazyfile/releases), unzip it and move `lazyfile.app`
+to **Applications**. It has a terminal of its own, built on [Ghostty](https://ghostty.org), so
+pictures are sharp and the icons and colors are there without setting anything up. `Cmd` with
+the arrows is `Ctrl` with the arrows, `Cmd+` `+` `-` `0` changes the font size. It opens one
+window; don't quit it with `Cmd+Q` while it copies (that stops the copy; `Shift+Q` asks first).
+
+**In your terminal**: download `lazyfile-macos-arm64.tar.gz` (Apple Silicon) or `lazyfile-macos-x86_64.tar.gz`
 (Intel) from the [releases page](https://github.com/pixtur/lazyfile/releases), then in a
 terminal:
 

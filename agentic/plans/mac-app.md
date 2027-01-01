@@ -1,6 +1,6 @@
 # Plan: lazyfile.app for macOS
 
-Written 2027-01-01. Stage 1 in progress, on the branch `mac-app`.
+Written 2027-01-01. Stage 1 built; part of every release build since.
 
 ## Goal
 
@@ -22,13 +22,14 @@ set, and takes some of the keys.
 
 ## Stages
 
-- [ ] 1. Prototype, not released, ad-hoc signed; built by a workflow on the branch.
+- [x] 1. Prototype, for Apple Silicon: the release workflow builds it beside the two
+      command-line versions.
 - [ ] 2. Tried on a Mac: pictures, videos, PDFs; icons without an installed font; Cmd and Option
       with the arrows, `§`, the mouse; startup time and size; external drives; ffmpeg and
       poppler from Homebrew; the trash and its undo.
-- [ ] 3. Decide: keep it, a small Swift app around SwiftTerm instead, or none.
-- [ ] 4. Release: icon, signing and notarizing, a .dmg, a Homebrew cask, the licenses of all
-      parts included.
+- [x] 3. Decided: keep it.
+- [ ] 4. Release: asking before it quits while it works; an icon; signing and notarizing
+      (written, not run yet: it needs the secrets and a tag); a Homebrew cask.
 
 ## Open questions
 

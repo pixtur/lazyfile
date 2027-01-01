@@ -1,0 +1,49 @@
+# lazyfile.app: lazyfile in a window of its own (agentic/plans/mac-app.md). Built by build.sh.
+[app]
+identifier = "io.github.pixtur.lazyfile.app"
+display_name = "lazyfile"
+slug = "lazyfile"
+version = "0.0.0" # build.sh puts the one of Cargo.toml here
+
+[macos]
+binaries = { aarch64 = "lazyfile", x86_64 = "lazyfile" }
+
+[gui]
+initial_width = 1280
+initial_height = 800
+min_width = 480
+min_height = 300
+
+[fonts]
+families = [
+    { path = "fonts/JetBrainsMonoNerdFont-Regular.ttf" },
+    { path = "fonts/JetBrainsMonoNerdFont-Bold.ttf" },
+    { path = "fonts/JetBrainsMonoNerdFont-Italic.ttf" },
+    { path = "fonts/JetBrainsMonoNerdFont-BoldItalic.ttf" },
+]
+
+[embeds]
+data = ["start.sh", "LICENSE", "LICENSES.txt", "fonts/OFL.txt"]
+
+[ghostty]
+# (started in Contents/MacOS)
+command = "direct:/bin/sh ../Resources/start.sh"
+title = "lazyfile"
+font-size = 13
+background = "181825"
+foreground = "cdd6f4"
+window-padding-balance = true
+# the left Option key is Alt; the right one types characters
+macos-option-as-alt = "left"
+keybind = [
+    "super+==increase_font_size:1",
+    "super+plus=increase_font_size:1",
+    "super+-=decrease_font_size:1",
+    "super+0=reset_font_size",
+    "super+v=paste_from_clipboard",
+    # Cmd+arrows are Ctrl+arrows, which macOS keeps for its desktops
+    "super+arrow_left=csi:1;5D",
+    "super+arrow_right=csi:1;5C",
+    "super+arrow_up=csi:1;5A",
+    "super+arrow_down=csi:1;5B",
+]
