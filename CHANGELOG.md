@@ -17,6 +17,8 @@
   none. `:icons` asks again.
 - The jump list no longer starts without bookmarks: the first time, your home folder (`~`) and
   the desktop are there. A faint row below them adds the folder you're in.
+- `keyboard_layout = "us-iso"`: the US layout on a European Mac keyboard, where the key above
+  `Tab` types `§`: that opens the jump list.
 - macOS: `Option+←` `→` in the Terminal app go back and forward (it sends them as other keys).
 - macOS: `transitions` are off by default.
 - macOS: readable in the Terminal app before macOS 26, which has no 24-bit color and showed

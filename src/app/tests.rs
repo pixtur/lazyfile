@@ -10818,3 +10818,25 @@ fn the_jump_list_offers_to_bookmark_the_folder_you_are_in() {
     assert!(matches!(&app.mode, Mode::History(h) if h.send.is_some()));
     assert_eq!(adds(&app), None);
 }
+
+#[test]
+fn back_and_forward_on_other_arrows_and_the_jump_list_on_an_iso_keyboard() {
+    // as the README has it for macOS
+    let page = include_str!("../../README.md");
+    let at = page.find("unbind = [\"alt-left\"").expect("the example");
+    let text = &page[at..at + page[at..].find("```").unwrap()];
+    let cfg: Config = toml::from_str(&format!("keyboard_layout = \"us-iso\"\n{text}")).unwrap();
+    let (d, mut app) = fixture_with(cfg);
+    assert!(app.keymap.warnings.is_empty(), "{:?}", app.keymap.warnings);
+    let (r, src) = (root(&d), root(&d).join("src"));
+    app.go_to(&src);
+    app.on_key(KeyEvent::new(KeyCode::Left, KeyModifiers::ALT));
+    assert_eq!(app.cwd, src, "no longer there");
+    app.on_key(KeyEvent::new(KeyCode::Left, KeyModifiers::SHIFT));
+    assert_eq!(app.cwd, r);
+    app.on_key(KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT));
+    assert_eq!(app.cwd, src);
+    app.on_key(ch('§'));
+    assert!(matches!(app.mode, Mode::History(_)));
+    assert_eq!(app.cfg.shift_digits()[1], '@');
+}

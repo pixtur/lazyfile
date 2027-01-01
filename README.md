@@ -131,6 +131,17 @@ e.g. `brew install --cask font-jetbrains-mono-nerd-font`, and pick it in Termina
 The Terminal app before macOS 26 has only 256 colors; lazyfile notices and uses the nearest
 ones. If the colors look wrong elsewhere (over SSH, say), set `colors = "256"`.
 
+macOS keeps `Ctrl` with the arrows for itself (switching desktops), so lazyfile never gets
+them in any terminal. Turn those shortcuts off in **System Settings** → **Keyboard** →
+**Keyboard Shortcuts** → **Mission Control**, or give the actions other keys in the config:
+
+```toml
+unbind = ["alt-left", "alt-right"]
+[bindings]
+back = "shift-left"
+forward = "shift-right"
+```
+
 Up to 0.2.0 the download is the bare, unsigned program, which Finder opens as text. Allow
 it to run once:
 
@@ -376,7 +387,7 @@ again and choose overwrite (`Enter`): only what's missing is copied.
 
 `` ` `` (the key above `Tab`, left of `1`) or `Alt+↓` opens the **jump list** in a column on the left;
 the lists move right, one or both of two panels, and the preview stays while there is room (on other layouts the key above `Tab`: `^` with `keyboard_layout = "de"`, `§` with
-`"ch"`, `²` with `"fr"`; on US-International, where `` ` `` is a dead key, press it twice or
+`"ch"`, `²` with `"fr"`; the US layout on a European Mac keyboard has `§` there and `` ` `` beside the left `Shift`: `"us-iso"`; on US-International, where `` ` `` is a dead key, press it twice or
 `` ` `` then Space: the doubled one counts once): your **bookmarks**
 (in your order), the **drives**, and the **recent** folders (the history, newest first; folders you just made lead). It acts on
 the active list. No row is focused when it opens: the list still shows where you are.
