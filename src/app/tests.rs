@@ -11517,7 +11517,7 @@ const PROJECT: &str = r#"{
 /// The way to the value the cursor is on.
 fn tree_at(app: &App) -> String {
     let Mode::Tree(t) = &app.mode else { panic!("not in the tree") };
-    t.node().map(|n| t.json.path(n)).unwrap_or_default()
+    t.at().map(|n| t.json.path(n)).unwrap_or_default()
 }
 
 #[test]
@@ -11530,7 +11530,7 @@ fn a_json_file_is_a_tree_with_tables_in_it() {
     };
     let s = csv_screen(&mut app);
     show(&s);
-    assert!(s.contains("object, 3 keys") && s.contains("items 3x [id, name, size, tags]") && s.contains("▾ settings"), "{s}");
+    assert!(s.contains("object, 3 keys") && s.contains("▾ items") && s.contains("size.w") && s.contains("theme: \"dark\"") && !s.contains("Ø"), "{s}");
     app.on_key(key(KeyCode::Right));
     assert_eq!(tree_at(&app), ".version");
     // ← closes, or goes to what it is in; → opens, or goes in
@@ -11548,11 +11548,18 @@ fn a_json_file_is_a_tree_with_tables_in_it() {
     assert_eq!(tree_at(&app), ".settings.window");
     // a list of similar objects: a table, and back
     app.on_key(key(KeyCode::End));
-    assert_eq!(tree_at(&app), ".items");
+    assert_eq!(tree_at(&app), ".items[2]");
     let s = csv_screen(&mut app);
     show(&s);
-    assert!(s.contains("├─ .items  3 rows") && s.contains("size.w") && s.contains("enter into the table"), "its table below: {s}");
+    assert!(s.contains("enter into the table"), "{s}");
+    // Enter: into it, onto this row; ←: to its start
     app.on_key(key(KeyCode::Enter));
+    assert!(matches!(&app.mode, Mode::Table(s) if s.row == 2));
+    app.on_key(key(KeyCode::Left));
+    app.on_key(key(KeyCode::Left));
+    assert_eq!(tree_at(&app), ".items");
+    app.on_key(key(KeyCode::Enter));
+    app.on_key(key(KeyCode::Home));
     assert_eq!(sheet_rows(&app), ["1", "2", "3"]);
     let s = csv_screen(&mut app);
     show(&s);
@@ -11572,7 +11579,9 @@ fn a_json_file_is_a_tree_with_tables_in_it() {
     // ← in the first column: back
     (0..5).for_each(|_| app.on_key(key(KeyCode::Left)));
     assert_eq!(tree_at(&app), ".items");
-    // → opens it in the tree
+    // → opens its first rows in the tree
+    app.on_key(key(KeyCode::Left));
+    assert!(csv_screen(&mut app).contains("items 3× [id"));
     app.on_key(key(KeyCode::Right));
     app.on_key(key(KeyCode::Right));
     assert_eq!(tree_at(&app), ".items[0]");
@@ -11614,10 +11623,10 @@ fn a_tree_is_filtered_by_keys_and_values() {
     });
     app.on_key(ch('L'));
     let s = csv_screen(&mut app);
-    assert!(s.contains("▾ 0"), "{s}");
+    assert!(s.contains("name   size.w"), "{s}");
     app.on_key(ch('H'));
     let s = csv_screen(&mut app);
-    assert!(s.contains("items 3x [id"), "{s}");
+    assert!(s.contains("items 3× [id"), "{s}");
 }
 
 #[test]
@@ -11653,7 +11662,7 @@ fn a_table_in_a_cell_shows_below_and_is_gone_into() {
     if std::env::var_os("SHOW").is_some() {
         println!("{s}");
     }
-    assert!(s.contains("4x [time, value]") && s.contains(".curves[0].keys  4 rows") && s.contains("Ø 1.5"), "{s}");
+    assert!(s.contains("4× [time, value]") && s.contains(".curves[0].keys  4 rows") && s.contains("Ø 1.5"), "{s}");
     // all of it is copied, not what the cell says
     app.on_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
     assert!(app.edit_clip.starts_with("[{\"time\": 0,"), "{}", app.edit_clip);

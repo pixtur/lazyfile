@@ -657,12 +657,11 @@ fn json(req: &Request, p: &mut Preview) -> bool {
     } else {
         p.facts.extend(j.facts());
         let open = j.first_open();
-        let rows = j.rows(|n| open.contains(&n), None);
+        let rows = j.rows(|n| if open.contains(&n) { crate::json::How::Open } else { crate::json::How::Closed }, None);
         let rows = rows[..rows.len().min(TREE_LINES)].to_vec();
-        let at = j.values_at(&rows);
-        p.body = Body::Text(rows.iter().map(|r| j.line(r, at, 200)).collect());
+        p.body = Body::Text(rows.iter().map(|r| j.line(r, 200)).collect());
         p.line_map = Some(j.lines_of(&rows));
-        j.first = (rows, at);
+        j.first = rows;
     }
     p.json = Some(Arc::new(j));
     true

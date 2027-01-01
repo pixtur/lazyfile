@@ -27,7 +27,7 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
     ];
     f.render_widget(Paragraph::new(Line::from(head)), Rect { height: 1, ..area });
 
-    let (label, text) = match t.node() {
+    let (label, text) = match t.at() {
         // (what is in an object or a list is in the tree)
         Some(n) => (t.json.path_line(n), if t.json.opens(n) { String::new() } else { t.json.value(n) }),
         None => (Span::raw(""), String::new()),
@@ -46,7 +46,7 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
     }
     t.top = t.top.min(t.rows.len().saturating_sub(h));
     let marks = sheet_view::marks(&sheet::words(&t.filter));
-    let shown: Vec<Line> = t.rows.iter().skip(t.top).take(h).map(|r| t.json.line(r, t.values_at, width)).map(|l| marks.as_ref().map_or(l.clone(), |re| preview_view::mark_matches(l, re))).collect();
+    let shown: Vec<Line> = t.rows.iter().skip(t.top).take(h).map(|r| t.json.line(r, width)).map(|l| marks.as_ref().map_or(l.clone(), |re| preview_view::mark_matches(l, re))).collect();
     f.render_widget(Paragraph::new(shown), body);
     if t.rows.is_empty() {
         f.render_widget(Paragraph::new(Line::styled("Not found. Esc shows all", fg(OVERLAY0))), body);
@@ -62,7 +62,7 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
     scrollbar(f, &mut app.hits.scrollbars, Rect { y: body.y, height: body.height, ..panel }, crate::app::Scrolls::Tree, [len, h, top], SURFACE1);
 }
 
-/// The table in the value the cursor is on, in the lower part of `body`: as high as its rows,
+/// The table in the cell the cursor is on, in the lower part of `body`: as high as its rows,
 /// at most half. Returns what is left above it.
 pub(super) fn draw_table_below(f: &mut Frame, body: Rect, panel: Rect, below: Option<&crate::app::tree::Below>, measure: crate::table::Measure, areas: &mut Vec<(Rect, crate::app::OnClick)>) -> Rect {
     use crate::app::OnClick;

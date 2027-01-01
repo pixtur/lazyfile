@@ -215,6 +215,14 @@ impl Sheet {
         }
     }
 
+    /// Onto row `r`, also when a filter hides it.
+    pub(super) fn onto(&mut self, r: usize) {
+        if !self.go_to_row(r) {
+            self.show_all();
+            self.go_to_row(r);
+        }
+    }
+
     /// Onto row `r` of the table, if it is shown.
     fn go_to_row(&mut self, r: usize) -> bool {
         let at = self.view.iter().position(|&v| v as usize == r);

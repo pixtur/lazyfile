@@ -349,10 +349,10 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
             let wraps = app.wrap && table.is_none() && p.json.is_none();
             let total = table.as_ref().map_or(t.len(), |(t, _)| t.len());
             // (a tree: made for the width there is)
-            let tree = p.json.as_ref().filter(|j| table.is_none() && j.first.0.len() == t.len());
+            let tree = p.json.as_ref().filter(|j| table.is_none() && j.first.len() == t.len());
             let line = |n: usize| match (&table, tree) {
                 (Some((t, layout)), _) => t.line(n, layout, &[]),
-                (_, Some(j)) => j.line(&j.first.0[n], j.first.1, body.width as usize),
+                (_, Some(j)) => j.line(&j.first[n], body.width as usize),
                 _ => t[n].clone(),
             };
             // `/` while reading: the text looked for, the match shown; its bar takes the

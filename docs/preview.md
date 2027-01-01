@@ -66,16 +66,18 @@ A click on a cell goes there, one on a column's name sorts by it, one on the ave
 ### JSON
 
 A `.json`, `.jsonl`, `.ndjson`, `.jsonc` or `.geojson` file shows as a tree: the outer levels open,
-closed objects as `{theme, scale, …3 more}`, closed lists as `3x [1, 2, 3]`. The bar on the left
-says how many values are in an entry, compared with the biggest outer one: where the data is.
+closed objects as `{theme, scale, …3 more}`, closed lists as `3× [1, 2, 3]`. The bar on the left
+says how many values are in an entry, compared with the biggest outer one: where the data is. What
+is in an open entry goes on with its bar, so a big one is a solid block.
 Comments and commas too many are let pass.
 
-A list of similar objects is a table, and its columns stand in the brackets: `74x [id, name, size]`.
-So are lists of lists of the same length and objects of similar objects, by an id for instance. Inside
-the file, the table under the cursor shows in the lower part, and `Enter` goes into it. Objects in
-the rows become columns of their own (`size.w`); a longer list in a cell shows as what is in it, and
-when that is a table too, it is the one below. A file that is such a list as a whole, as most
-`.jsonl` are, shows [as a table](#tables) at once.
+A list of similar objects is a table, and its columns stand in the brackets: `74× [id, name, size]`.
+So are lists of lists of the same length and objects of similar objects, by an id for instance;
+entries that are `null` are empty rows. Open, a table stands in the tree with its first 10 rows, on
+a darker ground, and `Enter` goes into all of it. Objects in the rows become columns of their own
+(`size.w`); a longer list in a cell shows as what is in it, and when that is a table too, it shows
+in the lower part while the cursor is on it. A file that is such a list as a whole, as most `.jsonl`
+are, shows [as a table](#tables) at once.
 
 A file with a mistake in it shows as text, and the preview says in which line. The sizes are those
 of tables (50 MB, on slow drives 4 MB). `V` (vim: `v`) shows the file as it is written.
@@ -85,9 +87,9 @@ of tables (50 MB, on slow drives 4 MB). `V` (vim: `v`) shows the file as it is w
 
 | Key | |
 |---|---|
-| `→` (vim: `l`) | open; an open one: to its first entry |
+| `→` (vim: `l`) | open, a table with its first rows; an open one: on to its first line |
 | `←` (vim: `h`) | close; then to what the value is in |
-| `Enter` | into the table shown below; `←` in its first column or `Esc` comes back. Without one: open and close, and in a table show this cell in the tree |
+| `Enter` | into the table, onto the row the cursor is on; `←` in its first column or `Esc` comes back. On anything else: open and close, and in a table show this cell in the tree |
 | `Ctrl+→` `←` (macOS: `Shift+→` `←`; vim: `L` `H`) | open or close everything below |
 | typing (vim: `/` first) | only the values with these words in them or in the keys on the way there: `items lamp`. `Esc` shows all again, the cursor staying where it is |
 | `Ctrl+C` | copy the value |

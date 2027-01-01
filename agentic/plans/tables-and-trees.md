@@ -78,10 +78,10 @@ a file shows as text.
 - **What is a table**: two objects or more that fill at least half of their common columns; by id,
   three that fill 60 %; lists of the same length with plain values. `→` opens it in the
   tree as anything else.
-- **The table under the cursor shows below** (user, 2027-01-01: `→` jumping into one was jarring, and
-  tables in cells were hard to find), `Enter` goes into it. The view with the cursor is always on
-  top. `Enter` on any other cell shows it in the tree.
-- **All values in one column**, whatever their depth, and what is closed right behind its key (user,
-  2027-01-01, on the fence: one column per object is tighter).
+- **Tables stand in the tree with 10 rows** (user, 2027-01-01), without averages, on a darker ground;
+  `→` jumping into one was jarring. `Enter` goes into it. A table in a cell shows in the lower part;
+  the view with the cursor is always on top. `Enter` on any other cell shows it in the tree.
+- **Values right behind their keys** (user, 2027-01-01), at 70 % of their color, colon and quotes at
+  20 %. One column for all of them was tried: too far away from short keys.
 - **The bar counts values**, not bytes, by the biggest outer entry (user, 2027-01-01: "find the
   data").

@@ -149,6 +149,7 @@ pub struct Table {
     stats: Vec<Stat>,
     /// Columns there was no room for.
     pub left_out: usize,
+    bare: bool,
     /// Asked for with every frame.
     found: Mutex<Found>,
 }
@@ -164,10 +165,11 @@ impl Table {
     pub const UNIT: u8 = 0x1f;
 
     /// From rows made in the program (JSON): where each starts in `text` and its line in the
-    /// file, the names of the columns first. `left_out`: columns there was no room for.
-    pub fn from_rows(text: String, rows: impl Iterator<Item = (usize, usize)>, left_out: usize) -> Table {
+    /// file, the names of the columns first. `left_out`: columns there was no room for. `bare`:
+    /// shown without what stands below the names, so that needs no room.
+    pub fn from_rows(text: String, rows: impl Iterator<Item = (usize, usize)>, left_out: usize, bare: bool) -> Table {
         let rows = rows.map(|(start, line)| Row { start: start as u32, line: line as u32 }).collect();
-        let mut t = Table { text, sep: Table::UNIT, rows, columns: Vec::new(), header: true, uneven: None, encoding: None, stats: Vec::new(), found: Mutex::new(None), left_out };
+        let mut t = Table { text, sep: Table::UNIT, rows, columns: Vec::new(), header: true, uneven: None, encoding: None, stats: Vec::new(), found: Mutex::new(None), left_out, bare };
         t.look();
         t
     }
@@ -184,7 +186,7 @@ impl Table {
         if rows.is_empty() {
             return Err("no rows".into());
         }
-        let mut t = Table { text, sep, rows, columns: Vec::new(), header: true, uneven: None, encoding, stats: Vec::new(), found: Mutex::new(None), left_out: 0 };
+        let mut t = Table { text, sep, rows, columns: Vec::new(), header: true, uneven: None, encoding, stats: Vec::new(), found: Mutex::new(None), left_out: 0, bare: false };
         t.look();
         Ok(t)
     }
@@ -250,7 +252,7 @@ impl Table {
                     (_, false, true) => Type::Date,
                     _ => Type::Text,
                 };
-                let width = widths.get(c).copied().unwrap_or(0).max(name.width()).max(kind.name().len());
+                let width = widths.get(c).copied().unwrap_or(0).max(name.width()).max(if self.bare { 0 } else { kind.name().len() });
                 // (can't be told: as the separator says, `;` where the comma is taken)
                 let comma = commas.get(c).is_some_and(|(told, any)| told.unwrap_or(*any && self.sep == b';'));
                 Column { width, full: width, name, kind, comma, places: 0, rounded: false }
@@ -291,6 +293,7 @@ impl Table {
         for &c in &numbers {
             let cells = sample.iter().map(|&i| self.number_cell(c, &self.cell(i, c)).width()).max().unwrap_or(0);
             let below = self.measured(c, &self.stats[c], Measure::Average, false).width().max(self.measured(c, &self.stats[c], Measure::Sum, true).width());
+            let below = if self.bare { 0 } else { below };
             let col = &mut self.columns[c];
             col.width = cells.max(col.name.width()).max(below);
             col.full = col.full.max(col.width);
@@ -531,7 +534,7 @@ impl Table {
         }
         // room left over: for how many cells are empty (of all rows: so the columns stay where
         // they are while the rows are filtered)
-        if out.len() == all {
+        if out.len() == all && !self.bare {
             let mut spare = (width + GAP).saturating_sub(x);
             for (c, w) in out.iter_mut().filter(|(c, _)| shapes.get(*c) != Some(&Shape::Closed)) {
                 let more = self.about(*c, &Look { shapes, stats: None, measure: look.measure }, usize::MAX).width().saturating_sub(*w);
@@ -654,7 +657,7 @@ impl Table {
                 Type::Date => theme::SAPPHIRE,
                 _ if matches!(s, "true" | "false" | "null") => theme::MAUVE,
                 // (JSON: what is in a list or a table of its own)
-                _ if self.sep == Table::UNIT && (s.contains("x [") || s.contains("x {")) && s.starts_with(|c: char| c.is_ascii_digit()) => theme::TEAL,
+                _ if self.sep == Table::UNIT && (s.contains("× [") || s.contains("× {")) && s.starts_with(|c: char| c.is_ascii_digit()) => theme::TEAL,
                 _ => theme::GREEN,
             };
             let text = if col.kind == Type::Number && shapes.get(c) != Some(&Shape::Full) { fit(&self.number_cell(c, s), w, true) } else { fit(&shown(s), w, col.kind == Type::Number) };
