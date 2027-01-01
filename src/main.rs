@@ -323,6 +323,8 @@ fn setup_images(app: &mut App) {
         }
         // Konsole speaks kitty graphics, but not the placeholder form ratatui-image uses
         _ if konsole && picker.protocol_type() == ProtocolType::Halfblocks => app::ImageMode::Direct,
+        // (Ghostty speaks both; placed directly, the strips of thumbnails work too)
+        _ if picker.protocol_type() == ProtocolType::Kitty && std::env::var("TERM_PROGRAM").is_ok_and(|t| t == "ghostty") => app::ImageMode::Direct,
         _ => app::ImageMode::Protocol,
     };
     app.picker = Some(picker);

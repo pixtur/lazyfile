@@ -10,7 +10,7 @@ the same for a document's pages. Decided with the user on 2026-12-29. The pictur
 |---|---|---|
 | Where | One row right below the picture, no space between; also in the search | User, 2026-12-29, after trying it (at first: at the bottom) |
 | Beside the list | Eight smaller ones, no time, no keys; the highlight only once the wheel went somewhere | User, 2026-12-29 |
-| Which terminals | Those where lazyfile places pictures itself (Konsole); others keep the seek bar in the facts | As the picture strip |
+| Which terminals | Those where lazyfile places pictures itself (Konsole, Ghostty); others keep the seek bar in the facts | As the picture strip |
 | Videos | 8 to 20 positions over the whole length, as many as fit; under 3 s the first and the last frame | User. Two frames say whether anything moves |
 | PDFs | The pages around the current one, sliding; all of them when they fit; one page: no row | 300 pages don't fit |
 | Look | Plain cells; pages have their numbers above. No line between facts and picture | User, 2026-12-29: the perforations and the line were too much |

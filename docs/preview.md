@@ -91,8 +91,8 @@ highlighted in the middle. Files without a picture are a card with their name; a
 marks what is selected. `↑` `↓` slide the strip. Hold the key and only the strip runs
 along; the large picture follows when you stop.
 
-- It needs a terminal where lazyfile places pictures itself: Konsole, or another with kitty
-  graphics and `image_protocol = "kitty-direct"` (not tried yet). It shows from 100
+- It needs a terminal where lazyfile places pictures itself: Konsole, Ghostty, or another with
+  kitty graphics and `image_protocol = "kitty-direct"` (not tried yet). It shows from 100
   columns on, in a folder's list, not in a search or an archive.
 - Thumbnails are read in the background, the nearest first: 10 files back and 20 ahead (on
   a phone or a network drive only the next few). They are kept in
