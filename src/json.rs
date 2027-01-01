@@ -60,8 +60,6 @@ pub struct Json {
     nodes: Vec<Node>,
     /// Several values one after the other (`.jsonl`): the first node is a list around them.
     pub many: bool,
-    /// The most values in one of the outer entries: what the bars are measured by.
-    most: usize,
     /// The lines it opens with.
     pub first: Vec<Row>,
     /// The first rows of the tables that stood in the tree so far.
@@ -128,8 +126,7 @@ impl Json {
             Err(why) if !many && why.ends_with(AFTER) => (read(true).map_err(|_| why)?, true),
             Err(why) => return Err(why),
         };
-        let mut j = Json { text, nodes, many, most: 0, first: Vec::new(), samples: Default::default() };
-        j.most = j.children(0).map(|c| j.inside(c)).max().unwrap_or(0);
+        let j = Json { text, nodes, many, first: Vec::new(), samples: Default::default() };
         Ok(j)
     }
 
@@ -548,10 +545,9 @@ impl Json {
         let inside = self.opens(n);
         // (every line has one: what is plain goes on with that of what it is in)
         let part = if r.size_of == 0 { 0 } else { self.inside(r.size_of) };
-        let bar = crate::ui::size_bar(part as u64, self.most as u64, BAR);
+        let bar = crate::ui::size_bar(part as u64, self.inside(0) as u64, BAR);
         let bar = if bar.trim().is_empty() { format!("{:<BAR$}", '▏') } else { bar };
-        let own = inside && r.part == Part::Value;
-        let mut spans = vec![Span::styled(bar, shade(theme::SAPPHIRE, if own { 1.0 } else { 0.5 }))];
+        let mut spans = vec![Span::styled(bar, shade(theme::SAPPHIRE, 0.3))];
         let indent = "  ".repeat(r.depth.min(40) as usize);
         if r.part != Part::Value {
             spans.push(Span::raw(format!(" {indent}  ")));
@@ -570,16 +566,24 @@ impl Json {
         let used: usize = spans.iter().map(|s| s.width()).sum();
         if inside {
             if !r.open {
-                // (the space, and the ends of the capsule)
-                let (count, what) = self.brief(n, width.saturating_sub(used + 3));
-                spans.push(Span::raw(" "));
+                // (the colon, the space, and the ends of the capsule)
+                let (count, what) = self.brief_parts(n, width.saturating_sub(used + 4));
+                spans.push(Span::styled(": ", shade(theme::TEXT, 0.2)));
                 if !count.is_empty() {
-                    let (color, ground) = if self.is_rows(n) { (theme::TEAL, theme::blend(theme::TEAL, theme::BASE, 0.22)) } else { (theme::SUBTEXT, theme::SURFACE0) };
+                    let ground = if self.is_rows(n) { theme::TEAL } else { theme::SUBTEXT };
                     let [left, right] = theme::icons().caps;
                     let end = Style::default().fg(ground);
-                    spans.extend([Span::styled(left, end), Span::styled(count.trim_end().to_string(), Style::default().fg(color).bg(ground)), Span::styled(right, end), Span::raw(" ")]);
+                    spans.extend([Span::styled(left, end), Span::styled(count.trim_end().to_string(), Style::default().fg(theme::MANTLE).bg(ground)), Span::styled(right, end), Span::raw(" ")]);
                 }
-                spans.push(Span::styled(what, faint));
+                spans.extend(what.into_iter().map(|(text, kind)| {
+                    let style = match kind {
+                        Some(Kind::Text) => shade(theme::GREEN, 0.5),
+                        Some(Kind::Number) => shade(theme::PEACH, 0.5),
+                        Some(Kind::Word) => shade(theme::MAUVE, 0.5),
+                        _ => faint,
+                    };
+                    Span::styled(text, style)
+                }));
             }
             return Line::from(spans);
         }
@@ -589,7 +593,8 @@ impl Json {
             Kind::Word => theme::MAUVE,
             // (an empty one, as the others that could hold something)
             k => {
-                spans.push(Span::styled(if k == Kind::Object { " {}" } else { " []" }, faint));
+                spans.push(Span::styled(": ", shade(theme::TEXT, 0.2)));
+                spans.push(Span::styled(if k == Kind::Object { "{}" } else { "[]" }, faint));
                 return Line::from(spans);
             }
         };
@@ -638,6 +643,12 @@ impl Json {
     /// What is in a value, in `room` columns: how many entries (`74× `; of an object only when
     /// they are alike), and `[their keys, …3 more]`, `{its keys}` or `[its values]`.
     pub fn brief(&self, n: u32, room: usize) -> (String, String) {
+        let (count, what) = self.brief_parts(n, room);
+        (count, what.into_iter().map(|p| p.0).collect())
+    }
+
+    /// ... in parts, each plain value with its kind.
+    fn brief_parts(&self, n: u32, room: usize) -> (String, Vec<(String, Option<Kind>)>) {
         let rows = self.is_rows(n);
         let object = self.kind(n) == Kind::Object;
         let count = if rows || !object { format!("{}× ", crate::ui::group_digits(self.count(n) as u64)) } else { String::new() };
@@ -650,30 +661,37 @@ impl Json {
         let more = |left: usize| format!("…{} more", crate::ui::group_digits(left as u64));
         // (a long text is cut, so that it doesn't take the place of the others)
         let each = (room / all.clamp(1, 4)).max(20);
-        let (mut out, mut used) = (String::new(), 0);
+        let (open, close) = if object { ("{", "}") } else { ("[", "]") };
+        let mut out = vec![(open.to_string(), None)];
+        let mut used = 0;
         for (i, c) in self.children(of).enumerate() {
-            let item = match self.kind(c) {
-                _ if keys => crate::table::shown(&self.key(c)).into_owned(),
-                Kind::Object => if self.opens(c) { "{…}" } else { "{}" }.to_string(),
-                Kind::List => if self.opens(c) { "[…]" } else { "[]" }.to_string(),
-                _ => {
-                    let text = crate::table::shown(&self.raw(c).chars().take(room + 1).collect::<String>()).into_owned();
-                    if text.width() > each && text.starts_with('"') { cut(&text, each - 1) + "\"" } else { text }
+            let kind = self.kind(c);
+            let (item, kind) = match kind {
+                _ if keys => (crate::table::shown(&self.key(c)).into_owned(), None),
+                Kind::Object => (if self.opens(c) { "{…}" } else { "{}" }.to_string(), None),
+                Kind::List => (if self.opens(c) { "[…]" } else { "[]" }.to_string(), None),
+                // (their color tells texts; an empty one shows its quotes)
+                Kind::Text if self.raw(c).len() > 2 => {
+                    let text: String = unquoted(self.raw(c)).chars().take(room + 1).collect();
+                    (cut(&crate::table::shown(&text), each), Some(kind))
                 }
+                _ => (self.raw(c).chars().take(room + 1).collect(), Some(kind)),
             };
             let sep = if i > 0 { 2 } else { 0 };
+            if i > 0 {
+                out.push((", ".into(), None));
+            }
             // (room for how many are left, unless this is the last)
             let rest = if i + 1 < all { 2 + more(all - i - 1).width() } else { 0 };
             if used + sep + item.width() + rest > room {
-                out += if i > 0 { ", " } else { "" };
-                out += &more(all - i);
+                out.push((more(all - i), None));
                 break;
             }
-            out += if i > 0 { ", " } else { "" };
-            out += &item;
             used += sep + item.width();
+            out.push((item, kind));
         }
-        (count, if object { format!("{{{out}}}") } else { format!("[{out}]") })
+        out.push((close.to_string(), None));
+        (count, out)
     }
 
     /// A value on one line, as much of it as may show.
@@ -1033,12 +1051,12 @@ mod tests {
                 "▾ settings",
                 "    theme: \"dark\"",
                 "    scale: 1.25",
-                "  ▸ tags \u{e0b6}2×\u{e0b4} [\"a\", \"b\"]",
+                "  ▸ tags: \u{e0b6}2×\u{e0b4} [a, b]",
                 "▾ items",
                 "   id  name         size.w  size.h  tags",
                 "    1  lamp              3       4",
                 "    2  chair \"red\"                  [\"x\", \"y\"]",
-                "  nothing {}",
+                "  nothing: {}",
                 "▾ odd key",
                 "   0  1",
                 "   1  2",
@@ -1105,7 +1123,7 @@ mod tests {
         assert_eq!(brief("b", 18), "6× [1, 2, …4 more]");
         assert_eq!(brief("x", 40), "3× {v}");
         let long = json(r#"[null, "0123456789012345678901234567890", 1, 2]"#);
-        assert_eq!(long.brief(0, 60).1, "[null, \"01234567890123456…\", 1, 2]");
+        assert_eq!(long.brief(0, 60).1, "[null, 0123456789012345678…, 1, 2]");
         let one = json(r#"[{"a": 1, "b": 2}]"#);
         assert_eq!(one.brief(0, 40), ("1× ".into(), "[a, b]".into()));
         // in a table: short lists as they are, long ones and tables by what is in them

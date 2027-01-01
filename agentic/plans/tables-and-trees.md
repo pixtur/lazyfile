@@ -83,5 +83,5 @@ a file shows as text.
   the view with the cursor is always on top. `Enter` on any other cell shows it in the tree.
 - **Values right behind their keys** (user, 2027-01-01), at 70 % of their color, colon and quotes at
   20 %. One column for all of them was tried: too far away from short keys.
-- **The bar counts values**, not bytes, by the biggest outer entry (user, 2027-01-01: "find the
-  data").
+- **The bar counts values**, not bytes, as a share of the whole file (user, 2027-01-01: "find the
+  data"), at 30 % of its color.

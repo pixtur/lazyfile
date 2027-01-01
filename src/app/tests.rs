@@ -11581,7 +11581,7 @@ fn a_json_file_is_a_tree_with_tables_in_it() {
     assert_eq!(tree_at(&app), ".items");
     // → opens its first rows in the tree
     app.on_key(key(KeyCode::Left));
-    assert!(csv_screen(&mut app).contains("items \u{e0b6}3×\u{e0b4} [id"));
+    assert!(csv_screen(&mut app).contains("items: \u{e0b6}3×\u{e0b4} [id"));
     app.on_key(key(KeyCode::Right));
     app.on_key(key(KeyCode::Right));
     assert_eq!(tree_at(&app), ".items[0]");
@@ -11626,7 +11626,7 @@ fn a_tree_is_filtered_by_keys_and_values() {
     assert!(s.contains("name   size.w"), "{s}");
     app.on_key(ch('H'));
     let s = csv_screen(&mut app);
-    assert!(s.contains("items \u{e0b6}3×\u{e0b4} [id"), "{s}");
+    assert!(s.contains("items: \u{e0b6}3×\u{e0b4} [id"), "{s}");
 }
 
 #[test]

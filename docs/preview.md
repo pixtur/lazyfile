@@ -67,7 +67,7 @@ A click on a cell goes there, one on a column's name sorts by it, one on the ave
 
 A `.json`, `.jsonl`, `.ndjson`, `.jsonc` or `.geojson` file shows as a tree: the outer levels open,
 closed objects as `{theme, scale, …3 more}`, closed lists as `3× [1, 2, 3]`. The bar on the left
-says how many values are in an entry, compared with the biggest outer one: where the data is. What
+says how much of all values in the file are in an entry: where the data is. What
 is in an open entry goes on with its bar, so a big one is a solid block.
 Comments and commas too many are let pass.
 
