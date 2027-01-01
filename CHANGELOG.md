@@ -11,6 +11,8 @@
   `S` (or a click on a name) sorts by a column, `Ctrl+←` `→` (macOS: `Shift`) makes it narrower or wider, `Ctrl+C`
   copies the cell and `C` the column. `A` (or a click) shows the sum instead of the average, or
   the range, of the rows shown. `F4` is quick edit there.
+- Inside a table `Space` selects rows: they stay above the others, whatever the filter, and what is
+  the same in all of them is faint. Averages, sums and `C` are of the selected rows then.
 - `F` (vim: `f`, `:full_width`) reads a file over the whole width, without the list.
 - `V` (vim: `v`, `:raw`) switches between the table and the file as it is written; the same for
   Markdown and HTML.

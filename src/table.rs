@@ -523,6 +523,20 @@ impl Table {
         (left.min(col)..=col).find(|&l| self.layout_from(l, width, look).last().is_some_and(|x| x.0 >= col)).unwrap_or(col)
     }
 
+    /// The columns that have the same in all of `rows`.
+    pub fn alike(&self, rows: &[u32]) -> Vec<bool> {
+        let cells = |r: u32| self.cells(r as usize + usize::from(self.header));
+        let at = |v: &[Cow<str>], c: usize| v.get(c).map_or(String::new(), |s| s.trim().to_string());
+        let Some((first, rest)) = rows.split_first() else { return vec![false; self.columns.len()] };
+        let first = cells(*first);
+        let mut same = vec![!rest.is_empty(); self.columns.len()];
+        for &r in rest {
+            let row = cells(r);
+            same.iter_mut().enumerate().for_each(|(c, s)| *s &= at(&row, c) == at(&first, c));
+        }
+        same
+    }
+
     /// One cell as it is in the file, without the spaces around it.
     pub fn cell(&self, n: usize, col: usize) -> String {
         Cells::new(self.row_text(n + usize::from(self.header)), self.sep).nth(col).map_or(String::new(), |c| c.trim().to_string())

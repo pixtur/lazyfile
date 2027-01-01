@@ -49,12 +49,13 @@ column cuts off.
 | Key | |
 |---|---|
 | `↑` `↓` `←` `→` (vim: `h` `j` `k` `l`) | to another cell; `PgUp` `PgDn` a page, `Home` `End` the first and last row, `Ctrl+Home` `End` the first and last column |
-| typing (vim: `/` first) | only the rows with these words, in any column and order; `Esc` shows all again |
+| typing (vim: `/` first) | only the rows with this; several words with `&` between them (`blue&lamp`), in any column and order. `Esc` shows all again |
+| `Space` `Insert` | select the row (or not) and go on. Selected rows stay above the others, whatever the filter, to compare them: what is the same in all of them is faint. The average, the sum and `C` are of these rows alone then. `Esc` (after the filter) drops the selection |
 | `S` (vim: `s`) | sort by this column: up, down, as in the file. Numbers and dates by value, empty cells last |
 | `A` (vim: `a`) | below the names of number columns: the average `μ`, the sum `Σ`, the smallest and largest number. Of the rows shown: filter, and it is the sum of those |
 | `Ctrl+←` `→` (macOS: `Shift+←` `→`; vim: `H` `L`) | the column narrower (down to a mark) or wider (as wide as its cells) |
 | `Ctrl+C` | copy the cell |
-| `C` (vim: `c`) | copy the column: the rows shown, a line each |
+| `C` (vim: `c`) | copy the column: the selected rows, else those shown, a line each |
 | `F` (vim: `f`) | the whole width for the table, without the list |
 | `V` (vim: `v`) | the file as it is written |
 | `F4` | quick edit |

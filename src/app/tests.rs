@@ -11227,7 +11227,7 @@ fn inside_a_table_typing_filters_and_s_sorts() {
     type_text(&mut app, "lamp");
     assert_eq!(sheet_rows(&app), ["big lamp", "lamp"]);
     assert!(csv_screen(&mut app).contains("2 of 3 rows"));
-    type_text(&mut app, " tall");
+    type_text(&mut app, "&tall");
     assert_eq!(sheet_rows(&app), ["lamp"]);
     app.on_paste("x\ny");
     let s = csv_screen(&mut app);
@@ -11392,4 +11392,60 @@ fn f_gives_the_file_the_whole_width_until_back_in_the_list() {
     assert!(app.reading && !csv_screen(&mut app).contains("alpha.txt"));
     app.on_key(KeyEvent::new(KeyCode::Char('R'), KeyModifiers::SHIFT));
     assert!(csv_screen(&mut app).contains("alpha.txt"), "renaming is done in the list");
+}
+
+#[test]
+fn selected_rows_of_a_table_stay_above_and_count_alone() {
+    let (_d, mut app) = reading_csv("item,color,price\nlamp,blue,10\nchair,red,20\nsofa,blue,40\ntable,green,80\n", "commander");
+    app.on_key(key(KeyCode::Right));
+    let picked = |app: &App| match &app.mode {
+        Mode::Table(s) => s.picked.clone(),
+        _ => panic!("not in the table"),
+    };
+    // Space selects and goes on, also while filtering
+    app.on_key(ch(' '));
+    type_text(&mut app, "sofa");
+    app.on_key(ch(' '));
+    assert_eq!(picked(&app), [0, 2]);
+    let s = csv_screen(&mut app);
+    if std::env::var_os("SHOW").is_some() {
+        println!("{s}");
+    }
+    assert!(s.contains("lamp") && !s.contains("chair") && s.contains("2 selected") && s.contains("μ 25"), "{s}");
+    // sorting sorts them, too; C copies them alone
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(KeyEvent::new(KeyCode::End, KeyModifiers::CONTROL));
+    let shift = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::SHIFT);
+    app.on_key(shift('S'));
+    app.on_key(shift('S'));
+    assert_eq!(picked(&app), [2, 0]);
+    app.on_key(shift('C'));
+    assert_eq!(app.edit_clip, "40\n10");
+    // `&` between words
+    type_text(&mut app, "blue&la");
+    assert_eq!(sheet_rows(&app), ["lamp"]);
+    // what is the same is faint, what differs isn't
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(130, 24)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let b = term.backend().buffer();
+    let color = |word: &str| {
+        let i = (0..b.content.len()).find(|&i| (word.chars().enumerate()).all(|(k, c)| b.content.get(i + k).is_some_and(|x| x.symbol() == c.to_string()))).unwrap();
+        b.content[i].fg
+    };
+    assert_eq!((color("blue"), color("sofa")), (crate::theme::OVERLAY0, crate::theme::TEXT));
+    // Esc: the filter, the selection, out
+    app.on_key(key(KeyCode::Esc));
+    assert_eq!(picked(&app).len(), 2);
+    app.on_key(key(KeyCode::Esc));
+    assert!(picked(&app).is_empty());
+    app.on_key(key(KeyCode::Esc));
+    assert!(matches!(app.mode, Mode::Normal));
+    // many of them: at most half of the room
+    app.on_key(key(KeyCode::Right));
+    app.on_key(key(KeyCode::Home));
+    (0..4).for_each(|_| app.on_key(ch(' ')));
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(130, 14)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let s: String = term.backend().buffer().content.iter().map(|c| c.symbol()).collect();
+    assert!(s.contains("more selected"), "{s}");
 }

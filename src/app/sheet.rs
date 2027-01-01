@@ -22,6 +22,10 @@ pub struct Sheet {
     pub view: Arc<Vec<u32>>,
     /// What the numbers of those come to (None: all rows are shown).
     pub stats: Option<Arc<Vec<Stat>>>,
+    /// The selected rows, in the order of the table: they stay above the others, whatever the
+    /// filter.
+    pub picked: Vec<u32>,
+    picked_stats: Vec<Stat>,
     /// The cursor: which of the rows shown, which column.
     pub row: usize,
     pub col: usize,
@@ -49,7 +53,7 @@ impl Sheet {
         let crate::preview::Body::Table(t) = &preview.body else { return None };
         let order = Arc::new((0..t.len() as u32).collect::<Vec<_>>());
         let shapes = vec![Shape::Fitting; t.columns.len()];
-        Some(Sheet { view: order.clone(), order, shapes, preview, filter: TextInput::new(""), typing: false, sort: None, stats: None, row: 0, col: 0, top: 0, left: 0, follow: true, working: false, asked: 0, g_pending: false })
+        Some(Sheet { view: order.clone(), order, shapes, preview, filter: TextInput::new(""), typing: false, sort: None, stats: None, picked: Vec::new(), picked_stats: Vec::new(), row: 0, col: 0, top: 0, left: 0, follow: true, working: false, asked: 0, g_pending: false })
     }
 
     pub fn table(&self) -> &Table {
@@ -65,11 +69,40 @@ impl Sheet {
     }
 
     pub fn look(&self, measure: Measure) -> Look<'_> {
-        Look { shapes: &self.shapes, stats: self.stats.as_ref().map(|s| s.as_slice()), measure }
+        let stats = if self.picked.is_empty() { self.stats.as_ref().map(|s| s.as_slice()) } else { Some(self.picked_stats.as_slice()) };
+        Look { shapes: &self.shapes, stats, measure }
     }
 
-    fn words(&self) -> Vec<String> {
-        self.filter.text().split_whitespace().map(str::to_lowercase).collect()
+    /// What is looked for: words, with a space or (as Space selects) a `&` between them.
+    pub fn words(&self) -> Vec<String> {
+        self.filter.text().split(|c: char| c.is_whitespace() || c == '&').filter(|w| !w.is_empty()).map(str::to_lowercase).collect()
+    }
+
+    /// The cursor's row selected, or no longer; on to the next.
+    fn pick(&mut self) {
+        let Some(r) = self.table_row().map(|r| r as u32) else { return };
+        match self.picked.iter().position(|&p| p == r) {
+            Some(at) => {
+                self.picked.remove(at);
+                self.top = self.top.saturating_sub(1);
+            }
+            None => {
+                self.picked.push(r);
+                // (one row more above: the others stay where they are)
+                self.top += 1;
+            }
+        }
+        self.picked_again();
+        self.step(1);
+    }
+
+    /// The selected rows in the order of the table, and what their numbers come to.
+    fn picked_again(&mut self) {
+        if self.picked.len() > 1 {
+            let set: HashSet<u32> = self.picked.iter().copied().collect();
+            self.picked = self.order.iter().copied().filter(|r| set.contains(r)).collect();
+        }
+        self.picked_stats = self.table().stats_of(Some(&self.picked));
     }
 
     /// Onto row `r` of the table, if it is shown.
@@ -94,6 +127,7 @@ impl Sheet {
         }
         let on = self.table_row();
         (self.order, self.view, self.stats, self.working) = (rows.order, rows.view, rows.stats, false);
+        self.picked_again();
         // (the same row under the cursor, if it is still there)
         if !on.is_some_and(|r| self.go_to_row(r)) {
             (self.row, self.top) = (0, 0);
@@ -238,6 +272,7 @@ impl App {
                 'g' if g => (KeyCode::Home, false),
                 'g' => return s.g_pending = true,
                 '/' => return s.typing = true,
+                ' ' => (k.code, false),
                 's' => (KeyCode::Char('S'), true),
                 'c' => (KeyCode::Char('C'), true),
                 'a' => (KeyCode::Char('A'), true),
@@ -280,7 +315,12 @@ impl App {
                 s.filter.set("");
                 self.sheet_rows(false);
             }
+            KeyCode::Esc if !s.picked.is_empty() => {
+                s.picked.clear();
+                self.info("Nothing selected");
+            }
             KeyCode::Esc => self.leave_sheet(),
+            KeyCode::Char(' ') | KeyCode::Insert if plain && !typing => s.pick(),
             KeyCode::Char(_) if !plain && !(ctrl && matches!(code, KeyCode::Char('u' | 'w'))) => {}
             KeyCode::Char(_) | KeyCode::Backspace => {
                 let was = s.words();
@@ -334,14 +374,15 @@ impl App {
         self.sheet_rows(false);
     }
 
-    /// The cell under the cursor onto the clipboard, or its column: the rows shown, a line
-    /// each.
+    /// The cell under the cursor onto the clipboard, or its column: the selected rows, else
+    /// those shown, a line each.
     fn copy_from_sheet(&mut self, column: bool) {
         let Mode::Table(s) = &self.mode else { return };
         let (t, col) = (s.table(), s.col);
         let (text, what) = if column {
-            let n = s.view.len();
-            let cells: Vec<String> = s.view.iter().map(|&r| t.cell(r as usize, col).replace("\r\n", " ").replace(['\n', '\r'], " ")).collect();
+            let rows = if s.picked.is_empty() { &s.view[..] } else { &s.picked[..] };
+            let n = rows.len();
+            let cells: Vec<String> = rows.iter().map(|&r| t.cell(r as usize, col).replace("\r\n", " ").replace(['\n', '\r'], " ")).collect();
             (cells.join("\n"), format!("{} cell{} of {}", crate::ui::group_digits(n as u64), if n == 1 { "" } else { "s" }, t.columns[col].name))
         } else {
             let Some(r) = s.table_row() else { return };

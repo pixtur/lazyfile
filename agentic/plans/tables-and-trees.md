@@ -40,6 +40,10 @@ and its shape, find a row or a key, copy a value.
 - **`V`: raw or rendered**, one switch for all files that have both (CSV, Markdown, HTML); it stays
   until switched back, and the facts say so.
 
+- **Selected rows stay on top** (user, 2027-01-01), at most half the room, and the selection comes
+  first as everywhere: sums and copying are of it. `Space` selects as in the list, also while
+  filtering (pick one, filter for the next), so words are joined with `&`.
+
 ## Stages
 
 - [x] 1. CSV and TSV as a table: separator found (`,` `;` tab), quoted cells, header kept in
