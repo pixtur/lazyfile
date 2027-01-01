@@ -88,8 +88,6 @@ pub struct Row {
     pub open: bool,
     /// Which entry of its parent.
     at: u32,
-    /// Whose size the bar on the left shows: its own, or that of what it is in.
-    size_of: u32,
     pub part: Part,
 }
 
@@ -156,6 +154,18 @@ impl Json {
             b'"' => Kind::Text,
             b'-' | b'0'..=b'9' => Kind::Number,
             _ => Kind::Word,
+        }
+    }
+
+    /// How many values a line stands for that no other line shows: none for a plain value or
+    /// one that is open, as what is in it follows.
+    fn behind(&self, r: &Row) -> usize {
+        match r.part {
+            Part::Value if r.open || !self.opens(r.node) => 0,
+            Part::Value => self.inside(r.node),
+            Part::Names => 0,
+            Part::Entry(_) => self.inside(self.shown_at(r)),
+            Part::More => self.inside(r.node) - 1 - self.children(r.node).take(TABLE_ROWS).map(|c| self.inside(c)).sum::<usize>(),
         }
     }
 
@@ -463,7 +473,6 @@ impl Json {
     /// The lines of the tree. Of what is in `found.path` only what was found shows.
     pub fn rows(&self, open: impl Fn(u32) -> How, found: Option<&Found>) -> Vec<Row> {
         struct Level {
-            node: u32,
             end: u32,
             pad: u8,
             at: u32,
@@ -471,7 +480,7 @@ impl Json {
         }
         let level = |n: u32| {
             let pad = if self.kind(n) == Kind::List { self.count(n).saturating_sub(1).to_string().len() } else { 0 };
-            Level { node: n, end: self.nodes[n as usize].next, pad: pad as u8, at: 0, only_found: found.is_some_and(|f| f.path.contains(&n)) }
+            Level { end: self.nodes[n as usize].next, pad: pad as u8, at: 0, only_found: found.is_some_and(|f| f.path.contains(&n)) }
         };
         let mut out = Vec::new();
         let mut stack = vec![level(0)];
@@ -491,7 +500,7 @@ impl Json {
                 continue;
             }
             let how = if self.opens(n) { open(n) } else { How::Closed };
-            let row = Row { node: n, depth: 0, pad, open: how != How::Closed, at, size_of: if self.opens(n) { n } else { top.node }, part: Part::Value };
+            let row = Row { node: n, depth: 0, pad, open: how != How::Closed, at, part: Part::Value };
             let row = Row { depth: (stack.len() - 1) as u16, ..row };
             out.push(row);
             // a table: its first rows, unless only what was found in it is to show
@@ -561,9 +570,9 @@ impl Json {
         let faint = Style::default().fg(theme::OVERLAY0);
         let n = r.node;
         let inside = self.opens(n);
-        // (every line has one: what is plain goes on with that of what it is in)
-        let part = if r.size_of == 0 { 0 } else { self.inside(r.size_of) };
-        let bar = crate::ui::size_bar(part as u64, self.inside(0) as u64, BAR);
+        // (every line has one; the root of the share, so that a twentieth is still to be seen)
+        let share = (self.behind(r) as f64 / self.inside(0) as f64).sqrt();
+        let bar = crate::ui::size_bar((share * 1000.0) as u64, 1000, BAR);
         let bar = if bar.trim().is_empty() { format!("{:<BAR$}", '▏') } else { bar };
         let mut spans = vec![Span::styled(bar, shade(theme::SAPPHIRE, 0.3))];
         let indent = "  ".repeat(r.depth.min(40) as usize);
@@ -686,7 +695,17 @@ impl Json {
         for (i, c) in self.children(of).enumerate() {
             let kind = self.kind(c);
             let (item, kind) = match kind {
-                _ if keys => (crate::table::shown(&self.key(c)).into_owned(), None),
+                // (how much is in its lists and objects; the rows of a table differ in that)
+                _ if keys => {
+                    let key = crate::table::shown(&self.key(c)).into_owned();
+                    let n = crate::ui::group_digits(self.count(c) as u64);
+                    let inside = match kind {
+                        Kind::List if first.is_none() => format!("[{n}]"),
+                        Kind::Object if first.is_none() => format!("{{{n}}}"),
+                        _ => String::new(),
+                    };
+                    (key + &inside, None)
+                }
                 Kind::Object => (if self.opens(c) { "{…}" } else { "{}" }.to_string(), None),
                 Kind::List => (if self.opens(c) { "[…]" } else { "[]" }.to_string(), None),
                 // (their color tells texts; an empty one shows its quotes)
@@ -809,7 +828,8 @@ impl<'a> Made<'a> {
                 let whole = plain.then(|| compact(raw)).filter(|s| s.len() <= PLAIN_CELL);
                 Cow::Owned(whole.unwrap_or_else(|| {
                     let (count, what) = j.brief(n, PLAIN_CELL);
-                    count + &what
+                    // (as in the tree: there is more to see)
+                    format!("▸ {count}{what}")
                 }))
             }
             _ => Cow::Borrowed(raw),
@@ -1138,6 +1158,14 @@ mod tests {
         assert_eq!(brief("a", 40), "{one, two, three}");
         assert_eq!(brief("a", 15), "{one, …2 more}");
         assert_eq!(brief("a", 3), "{…3 more}");
+        // the bars: what is behind a line, each value once
+        let rows = (0..14).map(|i| format!("{{\"id\": {i}, \"in\": [{}]}}", vec!["{\"a\": 1, \"b\": 2}"; i % 3].join(", "))).collect::<Vec<_>>().join(", ");
+        let bars = json(&format!(r#"{{"one": 1, "rows": [{rows}], "shut": {{"x": [1, 2]}}}}"#));
+        let n = bars.children(0).nth(1).unwrap();
+        let behind: Vec<usize> = bars.rows(|c| if c == n { How::Open } else { How::Closed }, None).iter().map(|r| bars.behind(r)).collect();
+        assert_eq!(behind, [0, 0, 0, 3, 6, 9, 3, 6, 9, 3, 6, 9, 3, 24, 4]);
+        let inner = json(r#"{"o": {"a": 1, "list": [1, 2, 3], "object": {"x": 1}, "none": []}}"#);
+        assert_eq!(inner.brief(1, 60).1, "{a, list[3], object{1}, none[0]}");
         assert_eq!(brief("b", 40), "6× [1, 2, 3, 4, 5, 6]");
         assert_eq!(brief("b", 18), "6× [1, 2, …4 more]");
         assert_eq!(brief("x", 40), "3× {v}");
@@ -1148,8 +1176,8 @@ mod tests {
         // in a table: short lists as they are, long ones and tables by what is in them
         let long = (0..40).map(|i| i.to_string()).collect::<Vec<_>>().join(", ");
         let t = json(&format!(r#"[{{"l": ["a"], "k": [{{"t": 1}}, {{"t": 2}}]}}, {{"l": [{long}], "k": []}}]"#)).table(0);
-        assert_eq!((t.cell(0, 0), t.cell(0, 1), t.cell(1, 1)), ("[\"a\"]".into(), "2× [t]".into(), "[]".into()));
-        assert!(t.cell(1, 0).starts_with("40× [0, 1, ") && t.cell(1, 0).ends_with(" more]"));
+        assert_eq!((t.cell(0, 0), t.cell(0, 1), t.cell(1, 1)), ("[\"a\"]".into(), "▸ 2× [t]".into(), "[]".into()));
+        assert!(t.cell(1, 0).starts_with("▸ 40× [0, 1, ") && t.cell(1, 0).ends_with(" more]"));
     }
 
     #[test]

@@ -87,4 +87,6 @@ a file shows as text.
 - **Values right behind their keys** (user, 2027-01-01), at 70 % of their color, colon and quotes at
   20 %. One column for all of them was tried: too far away from short keys.
 - **The bar counts values**, not bytes, as a share of the whole file (user, 2027-01-01: "find the
-  data"), at 30 % of its color.
+  data"), at 30 % of its color. Of what is behind a line and not
+  shown by others, so open entries have none and rows of a table their own; by the square root, or
+  nearly all would be hairlines.

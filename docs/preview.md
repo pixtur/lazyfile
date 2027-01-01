@@ -67,9 +67,10 @@ A click on a cell goes there, one on a column's name sorts by it, one on the ave
 ### JSON
 
 A `.json`, `.jsonl`, `.ndjson`, `.jsonc` or `.geojson` file shows as a tree: the outer levels open,
-closed objects as `{theme, scale, …3 more}`, closed lists as `3× [1, 2, 3]`. The bar on the left
-says how much of all values in the file are in an entry: where the data is. What
-is in an open entry goes on with its bar, so a big one is a solid block.
+closed objects as `{theme, scale, tags[4], …3 more}` (4 entries in `tags`), closed lists as
+`3× [1, 2, 3]`. The bar on the left says how much of the file is behind each line and not to be seen:
+where the data is. Opening an entry passes its bar on to the lines in it. The bars grow with the
+square root, so that small parts show: a quarter of the file is half a bar.
 Comments and commas too many are let pass.
 
 A list of similar objects is a table, and its columns stand in the brackets: `74× [id, name, size]`.
@@ -77,7 +78,7 @@ So are lists of lists of the same length and objects of similar objects, by an i
 entries that are `null` are empty rows. A list with only one object in it is a table of one row, unless
 that has more than 16 columns. Open, a table stands in the tree with its first 10 rows, on
 a darker ground, and `Enter` goes into all of it. Objects in the rows become columns of their own
-(`size.w`); a longer list in a cell shows as what is in it, and when that is a table too, it shows
+(`size.w`); a longer list in a cell shows as what is in it, after a `▸`, and when that is a table too, it shows
 in the lower part while the cursor is on it. A file that is such a list as a whole, as most `.jsonl`
 are, shows [as a table](#tables) at once.
 

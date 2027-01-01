@@ -657,7 +657,7 @@ impl Table {
                 Type::Date => theme::SAPPHIRE,
                 _ if matches!(s, "true" | "false" | "null") => theme::MAUVE,
                 // (JSON: what is in a list or a table of its own)
-                _ if self.sep == Table::UNIT && (s.contains("× [") || s.contains("× {")) && s.starts_with(|c: char| c.is_ascii_digit()) => theme::TEAL,
+                _ if self.sep == Table::UNIT && s.starts_with("▸ ") => theme::TEAL,
                 _ => theme::GREEN,
             };
             let text = if col.kind == Type::Number && shapes.get(c) != Some(&Shape::Full) { fit(&self.number_cell(c, s), w, true) } else { fit(&shown(s), w, col.kind == Type::Number) };
