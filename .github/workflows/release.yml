@@ -3,8 +3,8 @@
 # - "Run workflow" (Actions tab) → test build; binaries are kept as workflow artifacts.
 #
 # macOS: tag builds are signed with the Developer ID and notarized. The secrets for that live
-# in the macos-signing environment, which only v* tags may use (packaging/README.md); other
-# runs, or a tag without the secrets, keep the linker's ad-hoc signature.
+# in the macos-signing environment, which only v* tags may use (packaging/README.md); a tag
+# without them fails. Other runs keep the linker's ad-hoc signature.
 name: Release
 
 on:
