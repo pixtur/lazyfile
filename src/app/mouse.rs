@@ -108,6 +108,7 @@ impl App {
             }
             OnClick::Jump => self.open_jump(),
             OnClick::Cell(row, col) => self.click_sheet(row, col),
+            OnClick::Measure => self.next_measure(),
             OnClick::Undo => self.undo_last(),
             OnClick::Redo => self.redo_last(),
             OnClick::UndoList => self.toggle_undo_list(),
@@ -605,6 +606,9 @@ impl App {
         if let Mode::Edit(ed) = &mut self.mode {
             ed.paste(t);
             return;
+        }
+        if matches!(self.mode, Mode::Table(_)) {
+            return self.paste_in_sheet(t);
         }
         if let Mode::Input { input, .. } = &mut self.mode {
             input.insert_str(t);

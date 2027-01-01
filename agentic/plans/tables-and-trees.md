@@ -32,6 +32,14 @@ and its shape, find a row or a key, copy a value.
 - **Leaving keeps the view**: sorting, filter and widths are there when the same file is gone into
   again. Outside, the preview always shows the file as it is.
 
+- **Rounded for the eye only** (user, 2027-01-01): about five digits, by the size of nine in ten
+  numbers of the column, never below two decimals (money). The cell line, copying, sorting and a
+  column made wide have the number as written. A tiny one shows as `1.2e-7`, never as 0.
+- **Below the names stands a measure, not "number"** (user, 2027-01-01): `μ`, `Σ` or the range, of
+  the rows shown. One that doesn't fit is shortened (`6.18M`) or left out, never cut.
+- **`V`: raw or rendered**, one switch for all files that have both (CSV, Markdown, HTML); it stays
+  until switched back, and the facts say so.
+
 ## Stages
 
 - [x] 1. CSV and TSV as a table: separator found (`,` `;` tab), quoted cells, header kept in

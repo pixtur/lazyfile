@@ -4,11 +4,15 @@
 
 - CSV and TSV files show as a table in the preview: columns lined up, their names staying above
   the rows, long cells cut with `…`. It says how many rows and columns there are, and below each
-  name its type and how many cells are empty. Separator and encoding are found by themselves.
+  name the average of its numbers and how many cells are empty. Numbers with many decimals are
+  rounded to about five digits. Separator and encoding are found by themselves.
   Up to 50 MB (`table_max_bytes`); bigger files show as text, as before.
 - `→` once more goes into the table: a cell cursor, the whole cell below, typing filters the rows,
   `S` (or a click on a name) sorts by a column, `Shift+←` `→` makes it narrower or wider, `Ctrl+C`
-  copies the cell and `C` the column. `F4` is quick edit there.
+  copies the cell and `C` the column. `A` (or a click) shows the sum instead of the average, or
+  the range, of the rows shown. `F4` is quick edit there.
+- `V` (vim: `v`, `:raw`) switches between the table and the file as it is written; the same for
+  Markdown and HTML.
 
 ## [0.2.1] - 2027-01-01
 

@@ -754,7 +754,7 @@ pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
         match app.preview.as_ref().and_then(|p| p.pages.map(|_| crate::theme::kind_of(&p.path.to_string_lossy(), false))) {
             Some(crate::theme::Kind::Video) => &[("↑↓", "other file"), ("shift-↑↓", "seek"), ("enter", "open")],
             Some(_) => &[("↑↓", "other file"), ("shift-↑↓", "turn pages"), ("enter", "open")],
-            None if matches!(app.preview.as_ref().map(|p| &p.body), Some(crate::preview::Body::Table(_))) => &[("↑↓", "other file"), ("shift-↑↓", "scroll"), ("→", "into the table"), ("/", "find"), ("enter", "open"), ("f4", "edit"), ("E", "$EDITOR")],
+            None if matches!(app.preview.as_ref().map(|p| &p.body), Some(crate::preview::Body::Table(_))) => &[("↑↓", "other file"), ("shift-↑↓", "scroll"), ("→", "into the table"), ("/", "find"), ("V", "raw"), ("enter", "open"), ("f4", "edit"), ("E", "$EDITOR")],
             None if app.cfg.external_editor() => &[("↑↓", "other file"), ("shift-↑↓", "scroll"), ("→ E", "$EDITOR"), ("enter", "open"), ("alt-z", "wrap")],
             None => &[("↑↓", "other file"), ("shift-↑↓", "scroll"), ("→", "edit"), ("enter", "open"), ("E", "$EDITOR"), ("alt-z", "wrap")],
         }
@@ -767,11 +767,11 @@ pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
         }
     } else if let Mode::Table(s) = &app.mode {
         if app.cfg.vim_keys() && !s.typing {
-            &[("h j k l", "move"), ("/", "filter"), ("s", "sort"), ("H L", "narrower / wider"), ("ctrl-c", "copy cell"), ("c", "copy column"), ("f4", "edit"), ("esc", "back")]
+            &[("h j k l", "move"), ("/", "filter"), ("s", "sort"), ("a", "average, sum, range"), ("H L", "narrower / wider"), ("ctrl-c", "copy cell"), ("c", "copy column"), ("v", "raw"), ("f4", "edit"), ("esc", "back")]
         } else if app.cfg.vim_keys() {
             &[("type", "filter"), ("enter", "done"), ("esc", "clear")]
         } else {
-            &[("type", "filter"), ("↑↓ ← →", "move"), ("S", "sort"), ("shift-←→", "narrower / wider"), ("ctrl-c", "copy cell"), ("C", "copy column"), ("f4", "edit"), ("esc", "back")]
+            &[("type", "filter"), ("↑↓ ← →", "move"), ("S", "sort"), ("A", "average, sum, range"), ("shift-←→", "narrower / wider"), ("ctrl-c", "copy cell"), ("C", "copy column"), ("V", "raw"), ("f4", "edit"), ("esc", "back")]
         }
     } else if let Mode::Edit(_) = app.mode {
         &[("ctrl-s", "save"), ("esc", "done"), ("shift-↑↓ alt-shift-←→ ctrl-l", "select"), ("ctrl-c/x/v", "copy"), ("ctrl-z/y", "undo/redo"), ("ctrl-f", "find"), ("alt-↑↓", "move line"), ("alt-z", "wrap")]

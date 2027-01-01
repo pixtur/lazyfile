@@ -72,17 +72,17 @@ pub(super) fn draw_sheet(f: &mut Frame, area: Rect, panel: Rect, app: &mut App) 
         return;
     }
     if s.follow {
-        s.left = t.left_for(s.left, s.col, width, &s.shapes);
+        s.left = t.left_for(s.left, s.col, width, &s.look(app.measure));
         s.top = s.top.clamp((s.row + 1).saturating_sub(h), s.row);
     }
     s.top = s.top.min(s.view.len().saturating_sub(h));
-    let layout = t.layout_from(s.left, width, &s.shapes);
-    f.render_widget(Paragraph::new(t.head(&layout, width).to_vec()), Rect { y: area.y + 2, height: 2, ..area });
+    let layout = t.layout_from(s.left, width, &s.look(app.measure));
+    f.render_widget(Paragraph::new(t.head(&layout, width, &s.look(app.measure)).to_vec()), Rect { y: area.y + 2, height: 2, ..area });
     let words: Vec<String> = s.filter.text().split_whitespace().map(regex::escape).collect();
     let re = (!words.is_empty()).then(|| regex::RegexBuilder::new(&words.join("|")).case_insensitive(true).build().ok()).flatten();
     let shown: Vec<Line> = (s.view.iter().skip(s.top).take(h))
         .map(|&r| {
-            let l = t.line(r as usize, &layout);
+            let l = t.line(r as usize, &layout, &s.shapes);
             re.as_ref().map_or(l.clone(), |re| preview_view::mark_matches(l, re))
         })
         .collect();

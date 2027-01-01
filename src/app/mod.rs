@@ -973,6 +973,8 @@ pub enum OnClick {
     CloseJump,
     /// A table: this row (none: the column's name) and column.
     Cell(Option<usize>, usize),
+    /// A table: below the names, the average, the sum or the range.
+    Measure,
     Undo,
     Redo,
     /// The undo popup, opened to look (or closed again).
@@ -1063,7 +1065,7 @@ pub fn is_trash_folder(p: &Path) -> bool {
 }
 
 /// What a preview was asked for: path, mtime, pixel size, PDF page.
-type PreviewKey = (PathBuf, Option<std::time::SystemTime>, (u32, u32), u32);
+type PreviewKey = (PathBuf, Option<std::time::SystemTime>, (u32, u32), u32, bool);
 
 /// A jump list row matches what's typed by its folder's name, never by the folders it is
 /// in: a match there may not show, as `~` stands for home (typing a `/` makes it a path).
@@ -1453,6 +1455,12 @@ pub struct App {
     pub read_find: Option<ReadFind>,
     /// The table gone into last, as it was left.
     sheet_kept: Option<Box<sheet::Sheet>>,
+    /// What stands below the names of number columns.
+    pub measure: crate::table::Measure,
+    /// CSV, Markdown and HTML files as they are written.
+    pub raw: bool,
+    /// Switched just now: the source line to have on top once the preview comes.
+    raw_top: Option<(PathBuf, usize)>,
     /// Two panels: the other list (the target), where M and C send things.
     pub panel: Option<Panel>,
     /// The shown folder is inside this archive (a virtual folder).
@@ -1596,6 +1604,9 @@ impl App {
             read_on: None,
             read_find: None,
             sheet_kept: None,
+            measure: Default::default(),
+            raw: false,
+            raw_top: None,
             panel: None,
             archive: None,
             active_left: true,

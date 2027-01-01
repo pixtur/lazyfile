@@ -95,6 +95,7 @@ pub const ACTIONS: &[Action] = &[
     a("invert", "I", "i", "Invert the sort"),
     a("reload", "ctrl-r", "", "Reload"),
     a("wrap", "alt-z", "w", "Long lines wrap in the preview"),
+    a("raw", "V", "v", "The preview raw: CSV, Markdown and HTML as they are written, not as a table or a page"),
     a("two_panels", "tab", "", "Two panels (the focused folder on the right); with two: switch lists"),
     a("panel", "ctrl-left", "", "Two panels; with two: the folder goes left (the focused one, or the other list's)"),
     // (named when it swapped the lists; kept so configs keep working)
@@ -302,7 +303,7 @@ fn area_of(name: &str) -> Option<Area> {
         "zip" | "zip_each" | "extract" => Archives,
         "two_panels" | "panel" | "swap_panel" | "swap_sides" | "compare" => TwoPanels,
         "index_drive" => Drives,
-        "hidden" | "sort" | "invert" | "reload" | "wrap" => View,
+        "hidden" | "sort" | "invert" | "reload" | "wrap" | "raw" => View,
         "command_line" | "help" | "tutorial" | "config" | "config_reset" | "setup" | "icons" | "quit" => App,
         _ => return None,
     })
@@ -321,7 +322,7 @@ fn when_of(name: &str) -> &'static [When] {
         "swap_sides" => &[TwoPanels],
         "compare" => &[TwoPanels, TwoSelected],
         "snapshot" => &[OnFolder, Selected],
-        "wrap" => &[Reading],
+        "wrap" | "raw" => &[Reading],
         "uncollect" | "drop_collection" => &[InCollection],
         "collect" | "collect_add" => &[Selected],
         "collect_copies" => &[HasCopies],
@@ -699,6 +700,6 @@ mod command_list {
         let picked = fits(&Context { selected: 3, ..Default::default() });
         assert!(picked.contains(&"trash") && picked.contains(&"rename") && !picked.contains(&"copy"), "{picked:?}");
         let reading = fits(&Context { reading: true, ..Default::default() });
-        assert_eq!(reading, ["wrap"]);
+        assert_eq!(reading, ["wrap", "raw"]);
     }
 }

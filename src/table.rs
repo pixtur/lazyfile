@@ -21,6 +21,8 @@ const NARROW: usize = 10;
 /// ... and when they don't fit even so, as wide as this.
 const ROOMY: usize = 16;
 /// The separators looked for, the likeliest first.
+/// Digits a rounded number has, the 0 before the point among them.
+const DIGITS: i32 = 5;
 const SEPARATORS: [u8; 4] = *b",;\t|";
 
 /// A file shown as a table, by its name.
@@ -51,7 +53,7 @@ pub enum Type {
 impl Type {
     fn name(self) -> &'static str {
         match self {
-            Type::Number => "num",
+            Type::Number => "number",
             Type::Date => "date",
             Type::Text => "text",
             Type::Empty => "empty",
@@ -63,20 +65,63 @@ impl Type {
 pub struct Column {
     pub name: String,
     pub kind: Type,
-    pub empty: usize,
-    /// As wide as its widest cell (of the sample), its name or its type.
+    /// As wide as its widest cell (of the sample) as shown, its name or what is below it.
     width: usize,
+    /// ... with its numbers not rounded.
+    full: usize,
+    /// Numbers: a comma starts the decimals, not a point.
+    comma: bool,
+    /// Numbers: the decimals shown, so that the points stand below each other.
+    places: usize,
+    /// Numbers: some have more decimals than that.
+    rounded: bool,
 }
 
-impl Column {
-    /// Its type, and how many cells are empty.
-    fn about(&self) -> String {
-        match self.empty {
-            0 => self.kind.name().into(),
-            _ if self.kind == Type::Empty => self.kind.name().into(),
-            n => format!("{}, {n} empty", self.kind.name()),
+/// What stands below the names of number columns.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub enum Measure {
+    #[default]
+    Average,
+    Sum,
+    Range,
+}
+
+impl Measure {
+    pub fn next(self) -> Measure {
+        match self {
+            Measure::Average => Measure::Sum,
+            Measure::Sum => Measure::Range,
+            Measure::Range => Measure::Average,
         }
     }
+
+    pub fn says(self) -> &'static str {
+        match self {
+            Measure::Average => "μ: the average of each number column",
+            Measure::Sum => "Σ: the sum of each number column",
+            Measure::Range => "Smallest – largest of each number column",
+        }
+    }
+}
+
+/// The numbers of one column, over some rows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stat {
+    pub count: usize,
+    /// Rows without anything in it.
+    pub empty: usize,
+    pub sum: f64,
+    pub min: f64,
+    pub max: f64,
+}
+
+/// How a table is looked at.
+pub struct Look<'a> {
+    /// What was made wider or closed by hand.
+    pub shapes: &'a [Shape],
+    /// The rows shown, a [`Stat`] per column; None: all rows.
+    pub stats: Option<&'a [Stat]>,
+    pub measure: Measure,
 }
 
 #[derive(Clone, Copy)]
@@ -100,6 +145,8 @@ pub struct Table {
     /// Rows with more or fewer cells than the first, and the line of the first such one.
     uneven: Option<(usize, usize)>,
     encoding: Option<&'static str>,
+    /// Over all rows, one per column.
+    stats: Vec<Stat>,
     /// Asked for with every frame.
     found: Mutex<Found>,
 }
@@ -123,7 +170,7 @@ impl Table {
         if rows.is_empty() {
             return Err("no rows".into());
         }
-        let mut t = Table { text, sep, rows, columns: Vec::new(), header: true, uneven: None, encoding, found: Mutex::new(None) };
+        let mut t = Table { text, sep, rows, columns: Vec::new(), header: true, uneven: None, encoding, stats: Vec::new(), found: Mutex::new(None) };
         t.look();
         Ok(t)
     }
@@ -137,6 +184,8 @@ impl Table {
         // (number, date: still possible; any cell filled)
         let mut seen: Vec<(bool, bool, usize)> = Vec::new();
         let mut widths: Vec<usize> = Vec::new();
+        // (a decimal comma: the first number that tells; any comma)
+        let mut commas: Vec<(Option<bool>, bool)> = Vec::new();
         let (mut uneven, mut uneven_at) = (0, 0);
         let every = (n / SAMPLE).max(1);
         for i in 0..n {
@@ -147,6 +196,7 @@ impl Table {
                 if c >= seen.len() {
                     seen.push((true, true, 0));
                     widths.push(0);
+                    commas.push((None, false));
                 }
                 let s = cell.trim();
                 if s.is_empty() {
@@ -157,6 +207,9 @@ impl Table {
                     let date = is_date(s);
                     seen[c].0 &= !date && is_number(s);
                     seen[c].1 &= date;
+                    if seen[c].0 && commas[c].0.is_none() {
+                        commas[c] = (decimal_comma(s), commas[c].1 || s.contains(','));
+                    }
                 }
                 if sampled {
                     widths[c] = widths[c].max(shown(s).width());
@@ -181,9 +234,145 @@ impl Table {
                     (_, false, true) => Type::Date,
                     _ => Type::Text,
                 };
-                Column { width: widths.get(c).copied().unwrap_or(0).max(name.width()).max(kind.name().len()), name, kind, empty: n - filled }
+                let width = widths.get(c).copied().unwrap_or(0).max(name.width()).max(kind.name().len());
+                // (can't be told: as the separator says, `;` where the comma is taken)
+                let comma = commas.get(c).is_some_and(|(told, any)| told.unwrap_or(*any && self.sep == b';'));
+                Column { width, full: width, name, kind, comma, places: 0, rounded: false }
             })
             .collect();
+        self.look_at_numbers(every);
+    }
+
+    /// The number columns: how many of their decimals mean something, and the
+    /// sums.
+    fn look_at_numbers(&mut self, every: usize) {
+        let numbers: Vec<usize> = (0..self.columns.len()).filter(|&c| self.columns[c].kind == Type::Number).collect();
+        // (from the rows that decide the widths)
+        let mut samples: Vec<(Vec<f64>, usize)> = vec![(Vec::new(), 0); self.columns.len()];
+        let sample: Vec<usize> = (0..self.len()).filter(|i| *i < SAMPLE || i.is_multiple_of(every)).collect();
+        for &i in &sample {
+            for (c, cell) in Cells::new(self.row_text(i + usize::from(self.header)), self.sep).enumerate() {
+                let comma = self.columns[c].comma;
+                if self.columns[c].kind == Type::Number
+                    && let Some(v) = number(cell.trim(), comma)
+                {
+                    samples[c].0.push(v.abs());
+                    samples[c].1 = samples[c].1.max(Decimal::of(cell.trim(), comma).map_or(0, |d| d.part.len()));
+                }
+            }
+        }
+        for &c in &numbers {
+            let (values, most) = &mut samples[c];
+            values.retain(|v| *v > 0.0);
+            values.sort_by(f64::total_cmp);
+            // (what most of them are like: a few far bigger ones don't take the decimals)
+            let usual = values.get(values.len() * 9 / 10).copied().unwrap_or(0.0);
+            // (two are money, or as good as none: they stay)
+            self.columns[c].places = (*most).min(meaning(usual).max(2));
+            self.columns[c].rounded = *most > self.columns[c].places;
+        }
+        self.stats = self.stats_of(None);
+        for &c in &numbers {
+            let cells = sample.iter().map(|&i| self.number_cell(c, &self.cell(i, c)).width()).max().unwrap_or(0);
+            let below = self.measured(c, &self.stats[c], Measure::Average, false).width().max(self.measured(c, &self.stats[c], Measure::Sum, true).width());
+            let col = &mut self.columns[c];
+            col.width = cells.max(col.name.width()).max(below);
+            col.full = col.full.max(col.width);
+        }
+    }
+
+    /// The numbers of each column over `rows` (None: all).
+    pub fn stats_of(&self, rows: Option<&[u32]>) -> Vec<Stat> {
+        let none = Stat { count: 0, empty: 0, sum: 0.0, min: f64::INFINITY, max: f64::NEG_INFINITY };
+        let mut stats = vec![none; self.columns.len()];
+        let mut add = |r: usize| {
+            let mut last = 0;
+            for (c, cell) in Cells::new(self.row_text(r + usize::from(self.header)), self.sep).enumerate() {
+                let (s, t) = (cell.trim(), &mut stats[c]);
+                last = c + 1;
+                if s.is_empty() {
+                    t.empty += 1;
+                } else if self.columns[c].kind == Type::Number
+                    && let Some(v) = number(s, self.columns[c].comma)
+                {
+                    *t = Stat { count: t.count + 1, empty: t.empty, sum: t.sum + v, min: t.min.min(v), max: t.max.max(v) };
+                }
+            }
+            stats[last..].iter_mut().for_each(|t| t.empty += 1);
+        };
+        match rows {
+            Some(rows) => rows.iter().for_each(|&r| add(r as usize)),
+            None => (0..self.len()).for_each(add),
+        }
+        stats
+    }
+
+    /// Column `c`'s average, sum or range as it stands below its name; `brief`: big numbers as
+    /// 6.18M.
+    fn measured(&self, c: usize, s: &Stat, m: Measure, brief: bool) -> String {
+        if s.count == 0 {
+            return String::new();
+        }
+        let col = &self.columns[c];
+        let text = |v: f64, more: bool| {
+            let (v, unit) = match v.abs() {
+                a if brief && a >= 1e12 => (v / 1e12, "T"),
+                a if brief && a >= 1e9 => (v / 1e9, "G"),
+                a if brief && a >= 1e6 => (v / 1e6, "M"),
+                a if brief && a >= 1e4 => (v / 1e3, "k"),
+                _ => (v, ""),
+            };
+            let places = match unit {
+                // (an average has decimals of its own, a sum no more than its numbers)
+                "" => if more { meaning(v.abs()).max(col.places.min(2)) } else { col.places },
+                _ => 2usize.saturating_sub(v.abs().log10() as usize),
+            };
+            let mut s = format!("{v:.places$}");
+            if s.contains('.') {
+                s.truncate(s.trim_end_matches('0').trim_end_matches('.').len());
+            }
+            if col.comma { s.replace('.', ",") + unit } else { s + unit }
+        };
+        match m {
+            Measure::Average => format!("μ {}", text(s.sum / s.count as f64, true)),
+            Measure::Sum => format!("Σ {}", text(s.sum, false)),
+            Measure::Range => format!("{} – {}", text(s.min, false), text(s.max, false)),
+        }
+    }
+
+    /// What stands below a column's name, as much as fits in `w`: what its numbers come to, or
+    /// its type, and how many cells are empty.
+    fn about(&self, c: usize, look: &Look, w: usize) -> String {
+        let col = &self.columns[c];
+        let s = look.stats.unwrap_or(&self.stats)[c];
+        let (long, short) = match col.kind {
+            Type::Number => (self.measured(c, &s, look.measure, false), self.measured(c, &s, look.measure, true)),
+            k => (k.name().to_string(), k.name().to_string()),
+        };
+        let empty = if s.empty > 0 && col.kind != Type::Empty { format!("{}{} empty", if long.is_empty() { "" } else { ", " }, s.empty) } else { String::new() };
+        // (a number cut off would be another one: rather none)
+        [format!("{long}{empty}"), long, short].into_iter().find(|t| t.width() <= w).unwrap_or_default()
+    }
+
+    /// A cell of a number column: rounded to what means something there, the points below each
+    /// other. The rest (`n/a`, 2e-9) as it is.
+    fn number_cell(&self, c: usize, s: &str) -> String {
+        let col = &self.columns[c];
+        let Some(d) = Decimal::of(s, col.comma).filter(|_| col.places > 0 || col.rounded) else { return s.to_string() };
+        let point = if col.comma { ',' } else { '.' };
+        let (whole, part) = d.rounded(col.places);
+        // (not nothing: as 1.2e-7)
+        let nothing = |s: &str| !s.contains(|c: char| ('1'..='9').contains(&c));
+        if d.part.len() > col.places
+            && nothing(&whole)
+            && nothing(&part)
+            && let Some(v) = number(s, col.comma).filter(|v| *v != 0.0)
+        {
+            return format!("{v:.1e}").replace('.', &point.to_string());
+        }
+        let pad = if part.is_empty() { col.places + usize::from(col.places > 0) } else { col.places - part.len() };
+        let point = if part.is_empty() { String::new() } else { point.to_string() };
+        format!("{whole}{point}{part}{}{}", d.after, " ".repeat(pad))
     }
 
     /// The first row names the columns, unless a number or date in it stands above more of
@@ -261,6 +450,10 @@ impl Table {
             _ => "its own",
         };
         facts.push(("Separator".into(), sep.into()));
+        let rounded = self.columns.iter().filter(|c| c.rounded).count();
+        if rounded > 0 {
+            facts.push(("Rounded".into(), format!("{}, in full inside the table", many(rounded, "column"))));
+        }
         if !self.header {
             facts.push(("Header".into(), "none, columns numbered".into()));
         }
@@ -273,18 +466,13 @@ impl Table {
         facts
     }
 
-    /// The columns that fit in `width`, each with its width: as wide as they need to be, the
-    /// widest cut first; when they don't all fit even so, the first ones.
-    pub fn layout(&self, width: usize) -> Vec<(usize, usize)> {
-        self.layout_from(0, width, &[])
-    }
-
-    /// The same from column `left` on; `shapes`: what was made wider or closed by hand.
-    pub fn layout_from(&self, left: usize, width: usize, shapes: &[Shape]) -> Vec<(usize, usize)> {
-        let all = self.columns.len();
+    /// The columns from `left` on that fit in `width`, each with its width: as wide as they need
+    /// to be, the widest cut first; when they don't all fit even so, the first ones.
+    pub fn layout_from(&self, left: usize, width: usize, look: &Look) -> Vec<(usize, usize)> {
+        let (all, shapes) = (self.columns.len(), look.shapes);
         let wide = |c: usize, cap: usize| match shapes.get(c) {
             Some(Shape::Closed) => 1,
-            Some(Shape::Full) => self.columns[c].width,
+            Some(Shape::Full) => self.columns[c].full,
             _ => self.columns[c].width.min(cap),
         };
         let needs = |cap: usize| (0..all).map(|c| wide(c, cap)).sum::<usize>() + GAP * all.saturating_sub(1);
@@ -311,11 +499,12 @@ impl Table {
             out.push((c, w.min(width.saturating_sub(more)).max(1)));
             x += w + GAP;
         }
-        // room left over: for how many cells are empty
+        // room left over: for how many cells are empty (of all rows: so the columns stay where
+        // they are while the rows are filtered)
         if out.len() == all {
             let mut spare = (width + GAP).saturating_sub(x);
             for (c, w) in out.iter_mut().filter(|(c, _)| shapes.get(*c) != Some(&Shape::Closed)) {
-                let more = self.columns[*c].about().width().saturating_sub(*w);
+                let more = self.about(*c, &Look { shapes, stats: None, measure: look.measure }, usize::MAX).width().saturating_sub(*w);
                 if more <= spare {
                     *w += more;
                     spare -= more;
@@ -326,12 +515,12 @@ impl Table {
     }
 
     /// The first column to show so that `col` is on screen, moving as little as possible.
-    pub fn left_for(&self, left: usize, col: usize, width: usize, shapes: &[Shape]) -> usize {
+    pub fn left_for(&self, left: usize, col: usize, width: usize, look: &Look) -> usize {
         // (all of them fit: from the first)
-        if self.layout_from(0, width, shapes).len() == self.columns.len() {
+        if self.layout_from(0, width, look).len() == self.columns.len() {
             return 0;
         }
-        (left.min(col)..=col).find(|&l| self.layout_from(l, width, shapes).last().is_some_and(|x| x.0 >= col)).unwrap_or(col)
+        (left.min(col)..=col).find(|&l| self.layout_from(l, width, look).last().is_some_and(|x| x.0 >= col)).unwrap_or(col)
     }
 
     /// One cell as it is in the file, without the spaces around it.
@@ -349,7 +538,7 @@ impl Table {
         let turned = |o: std::cmp::Ordering| if down { o.reverse() } else { o };
         let mut rows: Vec<u32> = match self.columns[col].kind {
             Type::Number => {
-                let comma = self.decimal_comma(&filled);
+                let comma = self.columns[col].comma;
                 // (what stands for "no value" after the numbers)
                 let mut v: Vec<(Option<f64>, u32)> = filled.iter().map(|(r, s)| (number(s, comma), *r)).collect();
                 v.sort_by(|a, b| match (a.0, b.0) {
@@ -376,22 +565,6 @@ impl Table {
         rows
     }
 
-    /// Whether the numbers of a column have a decimal comma: one in a place where it can't
-    /// group thousands; can't be told: as the separator says (`;` where the comma is taken).
-    fn decimal_comma(&self, cells: &[(u32, String)]) -> bool {
-        for (_, s) in cells {
-            match (s.rfind('.'), s.rfind(',')) {
-                (Some(p), Some(c)) => return c > p,
-                (Some(p), None) if s.matches('.').count() > 1 => return p > 0,
-                (None, Some(_)) if s.matches(',').count() > 1 => return false,
-                (Some(p), None) if s[p + 1..].bytes().take_while(u8::is_ascii_digit).count() != 3 => return false,
-                (None, Some(c)) if s[c + 1..].bytes().take_while(u8::is_ascii_digit).count() != 3 => return true,
-                _ => {}
-            }
-        }
-        self.sep == b';' && cells.iter().any(|(_, s)| s.contains(','))
-    }
-
     /// Of `order`, the rows that have all `words` (any case).
     pub fn matching(&self, words: &[String], order: &[u32]) -> Vec<u32> {
         let mut hits = vec![0usize; self.len()];
@@ -401,8 +574,8 @@ impl Table {
         order.iter().copied().filter(|&r| hits[r as usize] == words.len()).collect()
     }
 
-    /// The names of the columns, and below each its type and how many cells are empty.
-    pub fn head(&self, layout: &[(usize, usize)], width: usize) -> [Line<'static>; 2] {
+    /// The names of the columns, and below each what its numbers come to, or its type.
+    pub fn head(&self, layout: &[(usize, usize)], width: usize, look: &Look) -> [Line<'static>; 2] {
         let name = Style::default().fg(theme::LAVENDER).add_modifier(Modifier::BOLD);
         let faint = Style::default().fg(theme::OVERLAY0);
         let (mut names, mut kinds) = (Vec::new(), Vec::new());
@@ -410,7 +583,7 @@ impl Table {
         for &(c, w) in layout {
             let col = &self.columns[c];
             let right = col.kind == Type::Number;
-            let kind = Some(col.about()).filter(|k| k.width() <= w).unwrap_or_else(|| col.kind.name().into());
+            let kind = self.about(c, look, w);
             names.push(Span::styled(fit(&col.name, w, right), name));
             kinds.push(Span::styled(fit(&kind, w, right), faint));
             names.push(Span::raw(" ".repeat(GAP)));
@@ -426,14 +599,15 @@ impl Table {
     }
 
     /// Row `n` as shown.
-    pub fn line(&self, n: usize, layout: &[(usize, usize)]) -> Line<'static> {
+    pub fn line(&self, n: usize, layout: &[(usize, usize)], shapes: &[Shape]) -> Line<'static> {
         let cells = self.cells(n + usize::from(self.header));
         let mut spans = Vec::with_capacity(layout.len() * 2);
         for &(c, w) in layout {
             let col = &self.columns[c];
             let s = cells.get(c).map_or("", |s| s.trim());
             let color = if col.kind == Type::Number { theme::TEXT } else { theme::SUBTEXT };
-            spans.push(Span::styled(fit(&shown(s), w, col.kind == Type::Number), Style::default().fg(color)));
+            let text = if col.kind == Type::Number && shapes.get(c) != Some(&Shape::Full) { fit(&self.number_cell(c, s), w, true) } else { fit(&shown(s), w, col.kind == Type::Number) };
+            spans.push(Span::styled(text, Style::default().fg(color)));
             spans.push(Span::raw(" ".repeat(GAP)));
         }
         spans.pop();
@@ -638,6 +812,71 @@ fn is_number(s: &str) -> bool {
     }
 }
 
+/// So many decimals of a number of this size mean something: 0.9999, 12.345, 123456.
+fn meaning(v: f64) -> usize {
+    if v <= 0.0 || !v.is_finite() {
+        return 0;
+    }
+    let size = v.log10().floor() as i32;
+    if size < 0 { (DIGITS - 2 - size) as usize } else { (DIGITS - 1 - size).max(0) as usize }
+}
+
+/// Whether this number has a decimal comma (or a point), where it can be told: the mark is in a
+/// place where it can't group thousands, or the other one does that.
+fn decimal_comma(s: &str) -> Option<bool> {
+    let after = |at: usize| s[at + 1..].bytes().take_while(u8::is_ascii_digit).count();
+    match (s.rfind('.'), s.rfind(',')) {
+        (Some(p), Some(c)) => Some(c > p),
+        (Some(p), None) if s.find('.') != Some(p) => Some(true),
+        (None, Some(c)) if s.find(',') != Some(c) => Some(false),
+        (Some(p), None) if after(p) != 3 => Some(false),
+        (None, Some(c)) if after(c) != 3 => Some(true),
+        _ => None,
+    }
+}
+
+/// A number as it is written: what is before the point, after it, and a `%`.
+struct Decimal<'a> {
+    whole: &'a str,
+    part: &'a str,
+    after: &'a str,
+}
+
+impl<'a> Decimal<'a> {
+    /// None: not written so (1e-5), or no number.
+    fn of(s: &'a str, comma: bool) -> Option<Self> {
+        if !is_number(s) || s.contains(['e', 'E']) {
+            return None;
+        }
+        let body = s.trim_end_matches('%').trim_end();
+        let (whole, part) = body.split_once(if comma { ',' } else { '.' }).unwrap_or((body, ""));
+        Some(Decimal { whole, part, after: &s[body.len()..] })
+    }
+
+    /// With at most `places` decimals. (Digit by digit: as it is written, signs and all.)
+    fn rounded(&self, places: usize) -> (String, String) {
+        if self.part.len() <= places {
+            return (self.whole.into(), self.part.into());
+        }
+        let mut digits: Vec<u8> = self.whole.bytes().chain(self.part.bytes().take(places)).collect();
+        let mut carry = self.part.as_bytes()[places] >= b'5';
+        for d in digits.iter_mut().rev().filter(|d| d.is_ascii_digit()) {
+            if !carry {
+                break;
+            }
+            carry = *d == b'9';
+            *d = if carry { b'0' } else { *d + 1 };
+        }
+        if carry {
+            let at = digits.iter().position(u8::is_ascii_digit).unwrap_or(digits.len());
+            digits.insert(at, b'1');
+        }
+        let text = String::from_utf8_lossy(&digits).into_owned();
+        let (whole, part) = text.split_at(text.len() - places);
+        (whole.into(), part.into())
+    }
+}
+
 /// What [`is_number`] takes, as a number.
 fn number(s: &str, comma: bool) -> Option<f64> {
     if !is_number(s) {
@@ -682,6 +921,8 @@ fn is_date(s: &str) -> bool {
 mod tests {
     use super::*;
 
+    const LOOK: Look = Look { shapes: &[], stats: None, measure: Measure::Average };
+
     fn table(s: &str) -> Table {
         Table::parse(s.into(), None, false).unwrap()
     }
@@ -691,8 +932,8 @@ mod tests {
     }
 
     fn rows(t: &Table, width: usize) -> Vec<String> {
-        let l = t.layout(width);
-        t.head(&l, width).iter().map(text).chain((0..t.len()).map(|n| text(&t.line(n, &l)))).collect()
+        let l = t.layout_from(0, width, &LOOK);
+        t.head(&l, width, &LOOK).iter().map(text).chain((0..t.len()).map(|n| text(&t.line(n, &l, &[])))).collect()
     }
 
     #[test]
@@ -701,15 +942,15 @@ mod tests {
         assert_eq!(
             rows(&t, 60),
             [
-                "name               price  added", //
-                "text        num, 1 empty  date",
-                "lamp                12.5  2026-01-02",
-                "chair, red                2026-01-03",
+                "name                  price  added", //
+                "text        μ 12.5, 1 empty  date",
+                "lamp                   12.5  2026-01-02",
+                "chair, red                   2026-01-03",
             ]
         );
         // (no room for how many are empty: the type alone)
-        assert_eq!(rows(&t, 30)[1], "text          num  date");
-        assert_eq!(t.columns.iter().map(|c| (c.kind, c.empty)).collect::<Vec<_>>(), [(Type::Text, 0), (Type::Number, 1), (Type::Date, 0)]);
+        assert_eq!(rows(&t, 32)[1], "text        μ 12.5  date");
+        assert_eq!(t.columns.iter().zip(&t.stats).map(|(c, s)| (c.kind, s.empty)).collect::<Vec<_>>(), [(Type::Text, 0), (Type::Number, 1), (Type::Date, 0)]);
         assert_eq!(t.facts()[0].1, "2 rows × 3 columns");
     }
 
@@ -766,7 +1007,7 @@ mod tests {
         assert_eq!(fit("日本語", 5, false), "日本…");
         assert_eq!(fit("日本語", 4, false).width(), 4);
         for w in 0..30 {
-            many.layout(w);
+            many.layout_from(0, w, &LOOK);
         }
     }
 
@@ -794,6 +1035,48 @@ mod tests {
     }
 
     #[test]
+    fn numbers_are_rounded_to_what_means_something() {
+        let column = |cells: &[&str]| {
+            let t = table(&format!("n;x\n{};a\n", cells.join(";a\n")));
+            cells.iter().map(|c| t.number_cell(0, c)).collect::<Vec<_>>()
+        };
+        assert_eq!(column(&["0.123456789", "0.99996", "1", "0.5"]), ["0.1235", "1.0000", "1     ", "0.5   "]);
+        assert_eq!(column(&["123.456789", "7.0001", "-99.99999"]), ["123.46", "7.00", "-100.00"]);
+        // money stays, and whole numbers
+        assert_eq!(column(&["123456.78", "0.99"]), ["123456.78", "0.99"]);
+        assert_eq!(column(&["1234567", "1"]), ["1234567", "1"]);
+        // small ones keep their digits, and one far smaller isn't nothing
+        assert_eq!(column(&["0.00123456", "0.00234567"]), ["0.001235", "0.002346"]);
+        assert_eq!(column(&["0.51234", "0.00000012", "0.0"]), ["0.5123", "1.2e-7", "0.0   "]);
+        // as they are written: commas, groups, percent, others
+        assert_eq!(column(&["1.234,5678", "12,3 %", "n/a", "1e-9"]), ["1.234,57", "12,3 % ", "n/a", "1e-9"]);
+        // (a few big ones don't take the decimals of the rest)
+        let mut many = vec!["0.123456"; 30];
+        many.push("5000000.123456");
+        assert_eq!(column(&many)[0], "0.1235");
+    }
+
+    #[test]
+    fn below_the_names_is_what_the_numbers_come_to() {
+        let t = table("n,t\n1,a\n2,b\n,c\n4,d\n");
+        let below = |rows: Option<&[u32]>, measure, w| {
+            let stats = rows.map(|r| t.stats_of(Some(r)));
+            t.about(0, &Look { shapes: &[], stats: stats.as_deref(), measure }, w)
+        };
+        assert_eq!(below(None, Measure::Average, 40), "μ 2.3333, 1 empty");
+        assert_eq!(below(None, Measure::Average, 10), "μ 2.3333");
+        assert_eq!(below(None, Measure::Average, 5), "", "no number cut in the middle");
+        assert_eq!(below(None, Measure::Sum, 40), "Σ 7, 1 empty");
+        assert_eq!(below(None, Measure::Range, 8), "1 – 4");
+        assert_eq!(below(Some(&[1, 3]), Measure::Sum, 40), "Σ 6");
+        assert_eq!(below(Some(&[2]), Measure::Sum, 40), "1 empty");
+        // big ones short where there isn't room
+        let big = table("n;t\n4000000,25;a\n2180000,5;b\n");
+        let sum = |w| big.about(0, &Look { measure: Measure::Sum, ..LOOK }, w);
+        assert_eq!((sum(20), sum(10)), ("Σ 6180000,75".into(), "Σ 6,18M".into()));
+    }
+
+    #[test]
     fn rows_are_sorted_by_value() {
         let by = |s: &str, down| {
             let t = table(s);
@@ -812,13 +1095,13 @@ mod tests {
     #[test]
     fn a_column_is_closed_or_made_wide() {
         let t = table("id,note,more\n1,a long note about nothing in particular,another long one that is cut\n");
-        let w = |shapes: &[Shape]| t.layout_from(0, 50, shapes).iter().map(|l| l.1).collect::<Vec<_>>();
+        let w = |shapes: &[Shape]| t.layout_from(0, 50, &Look { shapes, ..LOOK }).iter().map(|l| l.1).collect::<Vec<_>>();
         assert!(w(&[])[1] < 39);
         assert_eq!(w(&[Shape::Fitting, Shape::Fitting, Shape::Closed])[1..], [39, 1]);
         assert_eq!(w(&[Shape::Closed, Shape::Full, Shape::Closed]), [1, 39, 1]);
         // the column asked for is on screen
         let many = table(&format!("{}\n{}\n", ["column-name"; 9].join(","), ["some-long-text"; 9].join(",")));
-        assert_eq!([many.left_for(0, 0, 40, &[]), many.left_for(0, 8, 40, &[]), many.left_for(7, 3, 40, &[]), many.left_for(3, 4, 40, &[])], [0, 7, 3, 3]);
+        assert_eq!([many.left_for(0, 0, 40, &LOOK), many.left_for(0, 8, 40, &LOOK), many.left_for(7, 3, 40, &LOOK), many.left_for(3, 4, 40, &LOOK)], [0, 7, 3, 3]);
     }
 
     #[test]
@@ -849,8 +1132,11 @@ mod tests {
             println!("sort: {} {what} in {:?}", t.order(Some((c, false))).len(), at.elapsed());
         }
         let at = std::time::Instant::now();
-        let l = t.layout(150);
-        (0..60).for_each(|n| drop(t.line(t.len() / 2 + n, &l)));
+        let at2 = std::time::Instant::now();
+        t.stats_of(None);
+        println!("sums: {:?}", at2.elapsed());
+        let l = t.layout_from(0, 150, &LOOK);
+        (0..60).for_each(|n| drop(t.line(t.len() / 2 + n, &l, &[])));
         println!("a screen: {:?}", at.elapsed());
     }
 }

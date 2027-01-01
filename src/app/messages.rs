@@ -699,6 +699,7 @@ impl App {
                 self.wrap = !self.wrap;
                 self.info(if self.wrap { "Long lines wrap" } else { "Long lines run on (scroll sideways in quick edit)" });
             }
+            KeyCode::Char('V') if !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => self.toggle_raw(),
             KeyCode::Left | KeyCode::Esc => self.reading = false,
             // what only hands the file out (drag, the clipboard, its paths, its app, the
             // editor): done as in the list, still reading
@@ -917,6 +918,7 @@ impl App {
                 _ => crate::preview::Encode::No,
             },
             enlarge: self.cfg.preview_enlarge,
+            raw: self.raw && crate::preview::has_raw(&e.path),
             page: if self.paged(e) { self.preview_offset(&e.path) as u32 } else { 0 },
             previewers: self.previewers.clone(),
         }
@@ -937,7 +939,7 @@ impl App {
             self.stats_asked = Some(e.path.clone());
         }
         let main = self.preview_request(&e);
-        let key = (e.path.clone(), e.modified, self.preview_px, main.page);
+        let key = (e.path.clone(), e.modified, self.preview_px, main.page, main.raw);
         if self.preview_asked.as_ref() == Some(&key) {
             return;
         }
@@ -1381,6 +1383,9 @@ impl App {
                         if self.images.len() > 6 {
                             self.images.remove(0);
                         }
+                    }
+                    if let Some((_, top)) = self.raw_top.take().filter(|(path, _)| *path == p.path) {
+                        self.preview_scroll = Some((p.path.clone(), p.shown_line(top), 0));
                     }
                     self.preview = Some(p);
                     self.preview_waiting = false;

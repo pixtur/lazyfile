@@ -1,7 +1,7 @@
 //! Inside a table (`→` while reading a CSV file): a cell cursor, a filter, sorting, columns
 //! made narrower or wider, copying.
 use super::*;
-use crate::table::{Shape, Table};
+use crate::table::{Look, Measure, Shape, Stat, Table};
 
 /// Up to this many rows are sorted and filtered at once; more in a worker, the rows before
 /// staying until it is done.
@@ -20,6 +20,8 @@ pub struct Sheet {
     /// All rows, sorted, and those shown.
     order: Arc<Vec<u32>>,
     pub view: Arc<Vec<u32>>,
+    /// What the numbers of those come to (None: all rows are shown).
+    pub stats: Option<Arc<Vec<Stat>>>,
     /// The cursor: which of the rows shown, which column.
     pub row: usize,
     pub col: usize,
@@ -39,6 +41,7 @@ pub struct Rows {
     asked: u64,
     order: Arc<Vec<u32>>,
     view: Arc<Vec<u32>>,
+    stats: Option<Arc<Vec<Stat>>>,
 }
 
 impl Sheet {
@@ -46,7 +49,7 @@ impl Sheet {
         let crate::preview::Body::Table(t) = &preview.body else { return None };
         let order = Arc::new((0..t.len() as u32).collect::<Vec<_>>());
         let shapes = vec![Shape::Fitting; t.columns.len()];
-        Some(Sheet { view: order.clone(), order, shapes, preview, filter: TextInput::new(""), typing: false, sort: None, row: 0, col: 0, top: 0, left: 0, follow: true, working: false, asked: 0, g_pending: false })
+        Some(Sheet { view: order.clone(), order, shapes, preview, filter: TextInput::new(""), typing: false, sort: None, stats: None, row: 0, col: 0, top: 0, left: 0, follow: true, working: false, asked: 0, g_pending: false })
     }
 
     pub fn table(&self) -> &Table {
@@ -59,6 +62,10 @@ impl Sheet {
     /// The row of the table the cursor is on.
     pub fn table_row(&self) -> Option<usize> {
         self.view.get(self.row).map(|&r| r as usize)
+    }
+
+    pub fn look(&self, measure: Measure) -> Look<'_> {
+        Look { shapes: &self.shapes, stats: self.stats.as_ref().map(|s| s.as_slice()), measure }
     }
 
     fn words(&self) -> Vec<String> {
@@ -75,12 +82,18 @@ impl Sheet {
         at.is_some()
     }
 
+    /// No filter.
+    fn show_all(&mut self) {
+        self.filter.set("");
+        (self.view, self.stats) = (self.order.clone(), None);
+    }
+
     fn take(&mut self, rows: Rows) {
         if rows.asked != self.asked {
             return;
         }
         let on = self.table_row();
-        (self.order, self.view, self.working) = (rows.order, rows.view, false);
+        (self.order, self.view, self.stats, self.working) = (rows.order, rows.view, rows.stats, false);
         // (the same row under the cursor, if it is still there)
         if !on.is_some_and(|r| self.go_to_row(r)) {
             (self.row, self.top) = (0, 0);
@@ -111,8 +124,7 @@ impl App {
         if !same || found.is_some() {
             let row = found.or(hit).unwrap_or(offset);
             if !s.go_to_row(row) {
-                s.filter.set("");
-                s.view = s.order.clone();
+                s.show_all();
                 s.go_to_row(row);
             }
             s.top = s.row.min(offset);
@@ -147,8 +159,7 @@ impl App {
         match row {
             Some(r) => {
                 if !s.go_to_row(r) {
-                    s.filter.set("");
-                    s.view = s.order.clone();
+                    s.show_all();
                     s.go_to_row(r);
                 }
             }
@@ -178,7 +189,8 @@ impl App {
             let crate::preview::Body::Table(t) = &preview.body else { return None };
             let order = if sort { Arc::new(t.order(by)) } else { order };
             let view = if words.is_empty() { order.clone() } else { Arc::new(t.matching(&words, &order)) };
-            Some(Rows { asked, order, view })
+            let stats = (!words.is_empty()).then(|| Arc::new(t.stats_of(Some(&view))));
+            Some(Rows { asked, order, view, stats })
         };
         if s.table().len() <= AT_ONCE {
             if let Some(rows) = make() {
@@ -227,7 +239,9 @@ impl App {
                 '/' => return s.typing = true,
                 's' => (KeyCode::Char('S'), true),
                 'c' => (KeyCode::Char('C'), true),
-                'S' | 'C' => (k.code, true),
+                'a' => (KeyCode::Char('A'), true),
+                'v' => (KeyCode::Char('V'), true),
+                'S' | 'C' | 'A' | 'V' => (k.code, true),
                 _ => return,
             },
             c => (c, shift),
@@ -251,6 +265,8 @@ impl App {
             KeyCode::Char('c') if ctrl => self.copy_from_sheet(false),
             KeyCode::Char('C') if plain && !typing => self.copy_from_sheet(true),
             KeyCode::Char('S') if plain && !typing => self.sort_sheet(),
+            KeyCode::Char('A') if plain && !typing => self.next_measure(),
+            KeyCode::Char('V') if plain && !typing => self.toggle_raw(),
             KeyCode::F(4) => {
                 self.leave_sheet();
                 self.start_edit();
@@ -272,6 +288,36 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    /// Below the names of number columns: the average, the sum, the range.
+    pub(super) fn next_measure(&mut self) {
+        self.measure = self.measure.next();
+        self.info(self.measure.says());
+    }
+
+    /// A CSV file as a table or as it is written, Markdown and HTML as a page or as written;
+    /// it stays so for the files after it. The same place stays on top.
+    pub(super) fn toggle_raw(&mut self) {
+        if matches!(self.mode, Mode::Table(_)) {
+            self.leave_sheet();
+        }
+        let Some(e) = self.preview_entry().filter(|e| !e.is_dir && crate::preview::has_raw(&e.path)) else {
+            return self.info("Only CSV, Markdown and HTML files have a raw view");
+        };
+        let top = self.source_line(&e.path, self.preview_offset(&e.path));
+        self.raw = !self.raw;
+        self.read_find = None;
+        self.raw_top = Some((e.path, top));
+        self.ask_preview();
+        self.info(if self.raw { "Raw: files as they are written" } else { "CSV files as tables, Markdown and HTML as pages" });
+    }
+
+    /// Pasted text is looked for.
+    pub(super) fn paste_in_sheet(&mut self, t: &str) {
+        let Mode::Table(s) = &mut self.mode else { return };
+        s.filter.insert_str(&t.replace(char::is_control, " "));
+        self.sheet_rows(false);
     }
 
     /// The cell under the cursor onto the clipboard, or its column: the rows shown, a line

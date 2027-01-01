@@ -11142,7 +11142,7 @@ fn a_csv_file_shows_as_a_table_that_scrolls_under_its_header() {
     if std::env::var_os("SHOW").is_some() {
         println!("{}", s.join("\n"));
     }
-    assert!(has(&s, "200 rows × 4 columns") && has(&s, "semicolon") && has(&s, "text, 20 empty"), "{}", s.join("\n"));
+    assert!(has(&s, "200 rows × 4 columns") && has(&s, "semicolon") && has(&s, "μ 704"), "{}", s.join("\n"));
     assert!(has(&s, "item-001") && !has(&s, "item-200"));
     // reading: to the end, the names still there
     app.on_key(key(KeyCode::Right));
@@ -11151,7 +11151,7 @@ fn a_csv_file_shows_as_a_table_that_scrolls_under_its_header() {
     if std::env::var_os("SHOW").is_some() {
         println!("{}", s.join("\n"));
     }
-    assert!(has(&s, "item-200") && !has(&s, "item-001") && has(&s, "price"), "{}", s.join("\n"));
+    assert!(has(&s, "item-200") && !has(&s, "item-001") && has(&s, "price") && has(&s, "text, 20 empty"), "{}", s.join("\n"));
     // one up moves it at once, and / finds in rows not shown
     app.on_key(KeyEvent::new(KeyCode::Up, KeyModifiers::SHIFT));
     assert!(!has(&screen(&mut app), "item-200"));
@@ -11227,9 +11227,9 @@ fn inside_a_table_typing_filters_and_s_sorts() {
     type_text(&mut app, "lamp");
     assert_eq!(sheet_rows(&app), ["big lamp", "lamp"]);
     assert!(csv_screen(&mut app).contains("2 of 3 rows"));
-    type_text(&mut app, " TALL");
+    type_text(&mut app, " tall");
     assert_eq!(sheet_rows(&app), ["lamp"]);
-    type_text(&mut app, "x");
+    app.on_paste("x\ny");
     let s = csv_screen(&mut app);
     assert!(s.contains("No row has this. Esc shows all 3"), "{s}");
     // Esc: first the filter, then out; in again as it was left
@@ -11241,6 +11241,49 @@ fn inside_a_table_typing_filters_and_s_sorts() {
     assert_eq!(sheet_rows(&app), ["big lamp", "lamp", "chair"]);
     app.on_key(shift('S'));
     assert_eq!(sheet_rows(&app), ["lamp", "chair", "big lamp"], "as in the file again");
+}
+
+#[test]
+fn a_sums_up_the_rows_shown_and_v_shows_the_file_as_it_is() {
+    let (_d, mut app) = reading_csv("item,score\nlamp,0.123456789\nchair,0.5\nbig lamp,0.25\n", "commander");
+    let shift = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::SHIFT);
+    let s = csv_screen(&mut app);
+    assert!(s.contains("0.1235") && !s.contains("0.12345") && s.contains("1 column, in full inside"), "{s}");
+    app.on_key(key(KeyCode::Right));
+    app.on_key(key(KeyCode::Right));
+    let s = csv_screen(&mut app);
+    if std::env::var_os("SHOW").is_some() {
+        println!("{s}");
+    }
+    assert!(s.contains("μ 0.2912") && s.contains("score  0.123456789"), "{s}");
+    app.on_key(shift('A'));
+    assert!(csv_screen(&mut app).contains("Σ 0.8735"));
+    type_text(&mut app, "lamp");
+    assert!(csv_screen(&mut app).contains("Σ 0.3735"));
+    // made wide: not rounded
+    app.on_key(KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT));
+    assert_eq!(csv_screen(&mut app).matches("0.123456789").count(), 2);
+    // a click on it: the next one
+    let r = app.hits.areas.iter().find(|(_, c)| *c == OnClick::Measure).unwrap().0;
+    app.on_mouse(MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: r.x, row: r.y, modifiers: KeyModifiers::NONE });
+    assert_eq!(app.measure, crate::table::Measure::Range);
+    // V: the file as it is written, still reading; again: the table
+    let wait = |app: &mut App, table: bool| {
+        let end = Instant::now() + Duration::from_secs(10);
+        while app.preview.as_ref().is_none_or(|p| matches!(p.body, crate::preview::Body::Table(_)) != table) {
+            assert!(Instant::now() < end, "the preview never came");
+            if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+                app.on_msg(m);
+            }
+        }
+    };
+    app.on_key(shift('V'));
+    wait(&mut app, false);
+    let s = csv_screen(&mut app);
+    assert!(app.reading && s.contains("lamp,0.123456789") && s.contains("raw (:raw switches)"), "{s}");
+    app.on_key(shift('V'));
+    wait(&mut app, true);
+    assert!(app.reading && csv_screen(&mut app).contains("0.1235"));
 }
 
 #[test]

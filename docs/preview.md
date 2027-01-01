@@ -24,10 +24,14 @@ the hits of a search, doesn't flash: the next three files the way you go are pre
 ### Tables
 
 A `.csv` or `.tsv` file shows as a table. The names of the columns stay above the rows; below each
-name is its type (number, date or text) and, where there is room, how many cells are empty. Numbers stand right. Columns
+name is what its numbers come to (`μ` the average, see `A` below) or its type (date or text) and,
+where there is room, how many cells are empty. Numbers stand right. Columns
 are as wide as they need to be; when that is too much, the widest are cut with `…`, and when there
 are too many, `+12 ›` says how many are left out (`→` widens the preview).
 
+- Numbers with many decimals are rounded to about five digits, as many as mean something for most
+  numbers of the column: 0.1235, 12.346. Two decimals always stay. Inside the table the line below
+  has the whole number; copying and sorting use it, and a column made wide shows it.
 - The separator (`,` `;` tab `|`) is found from the first rows, and so is whether the first row has
   the names; without names the columns are numbered.
 - Files that aren't UTF-8 are read as UTF-16 or Windows-1252, as Excel writes them.
@@ -36,7 +40,8 @@ are too many, `+12 ›` says how many are left out (`→` widens the preview).
   external disks and network drives those over 4 MB; so do files that can't be read as a table.
   The preview says so.
 
-`/` finds in all rows while reading.
+`/` finds in all rows while reading. `V` (vim: `v`) shows the file as it is written, and the table
+again; the files after it, too. Markdown and HTML files have both views as well.
 
 `→` once more goes into the table, onto a cell. Below the table is its whole text, however much the
 column cuts off.
@@ -46,13 +51,15 @@ column cuts off.
 | `↑` `↓` `←` `→` (vim: `h` `j` `k` `l`) | to another cell; `PgUp` `PgDn` a page, `Home` `End` the first and last row, `Ctrl+←` `→` the first and last column |
 | typing (vim: `/` first) | only the rows with these words, in any column and order; `Esc` shows all again |
 | `S` (vim: `s`) | sort by this column: up, down, as in the file. Numbers and dates by value, empty cells last |
+| `A` (vim: `a`) | below the names of number columns: the average `μ`, the sum `Σ`, the smallest and largest number. Of the rows shown: filter, and it is the sum of those |
 | `Shift+←` `→` (vim: `H` `L`) | the column narrower (down to a mark) or wider (as wide as its cells) |
 | `Ctrl+C` | copy the cell |
 | `C` (vim: `c`) | copy the column: the rows shown, a line each |
-| `F4` | quick edit, which shows the file as it is |
+| `V` (vim: `v`) | the file as it is written |
+| `F4` | quick edit |
 | `Esc` | back to reading; sorting and widths are still there when you go in again |
 
-A click on a cell goes there, one on a column's name sorts by it.
+A click on a cell goes there, one on a column's name sorts by it, one on the average shows the sum.
 
 ### Sharp pictures
 

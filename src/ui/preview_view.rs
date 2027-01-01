@@ -328,20 +328,21 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
             };
             // a table: its columns' names stay above the rows, which are made as they show
             // (and never wrap)
+            let look = crate::table::Look { shapes: &[], stats: None, measure: app.measure };
             let table = match text {
-                crate::preview::Body::Table(t) => Some((t, t.layout(body.width as usize))),
+                crate::preview::Body::Table(t) => Some((t, t.layout_from(0, body.width as usize, &look))),
                 _ => None,
             };
             let body = match &table {
                 Some((t, layout)) if body.height > 3 => {
-                    f.render_widget(Paragraph::new(t.head(layout, body.width as usize).to_vec()), Rect { height: 2, ..body });
+                    f.render_widget(Paragraph::new(t.head(layout, body.width as usize, &look).to_vec()), Rect { height: 2, ..body });
                     Rect { y: body.y + 2, height: body.height - 2, ..body }
                 }
                 _ => body,
             };
             let wraps = app.wrap && table.is_none();
             let total = table.as_ref().map_or(t.len(), |(t, _)| t.len());
-            let line = |n: usize| table.as_ref().map_or_else(|| t[n].clone(), |(t, layout)| t.line(n, layout));
+            let line = |n: usize| table.as_ref().map_or_else(|| t[n].clone(), |(t, layout)| t.line(n, layout, &[]));
             // `/` while reading: the text looked for, the match shown; its bar takes the
             // last row
             let find = app.read_find.as_ref().filter(|_| app.reading).map(|f| (f.input.text(), f.typing, f.current.as_ref().filter(|(q, _)| *q == e.path).map(|c| c.1)));
@@ -511,7 +512,8 @@ pub(super) fn table_places(layout: &[(usize, usize)], x: u16) -> Vec<(usize, u16
 /// by it, one on a cell goes there. `row`: the row of the table on a line.
 pub(super) fn table_clicks(areas: &mut Vec<(Rect, crate::app::OnClick)>, layout: &[(usize, usize)], area: Rect, row: impl Fn(usize) -> Option<usize>) {
     for (c, x, w) in table_places(layout, area.x) {
-        areas.push((Rect { x, y: area.y, width: w, height: 2 }.intersection(area), crate::app::OnClick::Cell(None, c)));
+        areas.push((Rect { x, y: area.y, width: w, height: 1 }.intersection(area), crate::app::OnClick::Cell(None, c)));
+        areas.push((Rect { x, y: area.y + 1, width: w, height: 1 }.intersection(area), crate::app::OnClick::Measure));
         for k in 0..area.height.saturating_sub(2) {
             let Some(r) = row(k as usize) else { break };
             areas.push((Rect { x, y: area.y + 2 + k, width: w, height: 1 }.intersection(area), crate::app::OnClick::Cell(Some(r), c)));

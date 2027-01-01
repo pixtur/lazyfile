@@ -1458,6 +1458,7 @@ impl App {
                     self.open_external(&p);
                 }
             }
+            'V' => self.toggle_raw(),
             'Q' => self.request_quit(),
             'M' => self.move_or_copy(true),
             'C' => self.move_or_copy(false),

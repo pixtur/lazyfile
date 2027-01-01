@@ -93,6 +93,8 @@ pub struct Request {
     /// Small images are enlarged to fill `max_px`, at most this many times
     /// (`preview_enlarge`: 1 never, 0 without a limit).
     pub enlarge: u32,
+    /// A file that [`has_raw`] as it is written, not as a table or a page.
+    pub raw: bool,
     /// The page of a PDF (0-based).
     pub page: u32,
     /// Outside programs from the config, tried before the built-in previews.
@@ -111,7 +113,7 @@ pub struct Job {
 impl Request {
     /// Asks for the same preview.
     fn same(&self, o: &Request) -> bool {
-        self.path == o.path && self.page == o.page && self.modified == o.modified && self.max_px == o.max_px && self.encode == o.encode
+        self.path == o.path && self.raw == o.raw && self.page == o.page && self.modified == o.modified && self.max_px == o.max_px && self.encode == o.encode
     }
 }
 
@@ -247,6 +249,7 @@ struct Cache {
 
 struct Made {
     preview: Arc<Preview>,
+    raw: bool,
     /// The pixel size it was made for.
     px: (u32, u32),
     /// The [`round`] it was made in.
@@ -255,10 +258,10 @@ struct Made {
 
 impl Cache {
     fn get(&self, r: &Request) -> Option<Arc<Preview>> {
-        self.map.get(&(r.path.clone(), r.page)).filter(|m| m.round == round() && m.preview.modified == r.modified && m.px == r.max_px && (m.preview.encoded.is_some() || r.encode == Encode::No || !matches!(m.preview.body, Body::Image(_)))).map(|m| m.preview.clone())
+        self.map.get(&(r.path.clone(), r.page)).filter(|m| m.raw == r.raw && m.round == round() && m.preview.modified == r.modified && m.px == r.max_px && (m.preview.encoded.is_some() || r.encode == Encode::No || !matches!(m.preview.body, Body::Image(_)))).map(|m| m.preview.clone())
     }
     fn put(&mut self, r: &Request, p: Arc<Preview>, round: u32) {
-        self.map.insert((r.path.clone(), r.page), Made { preview: p, px: r.max_px, round });
+        self.map.insert((r.path.clone(), r.page), Made { preview: p, raw: r.raw, px: r.max_px, round });
         let key = (r.path.clone(), r.page);
         self.order.retain(|x| *x != key);
         self.order.push(key);
@@ -356,7 +359,9 @@ fn make(req: &Request) -> Preview {
     }
     // documents (HTML, Word, OpenDocument, PowerPoint, Excel, EPUB, RTF): read as
     // Markdown, shown as Markdown is
-    if let Some(doc) = crate::docs::read(&req.path, req.max_bytes) {
+    if !req.raw
+        && let Some(doc) = crate::docs::read(&req.path, req.max_bytes)
+    {
         p.facts.extend(doc.facts);
         let (lines, _) = crate::markdown::render(&doc.markdown, 5000);
         p.body = Body::Text(lines);
@@ -369,7 +374,9 @@ fn make(req: &Request) -> Preview {
         archive(&req.path, format, &mut p);
         return p;
     }
-    if crate::table::is_table(&req.path) && table(req, &mut p) {
+    if req.raw {
+        p.facts.push(("View".into(), "raw (:raw switches)".into()));
+    } else if crate::table::is_table(&req.path) && table(req, &mut p) {
         return p;
     }
     match req.kind {
@@ -379,7 +386,7 @@ fn make(req: &Request) -> Preview {
             media_facts(&req.path, &mut p);
         }
         Kind::Pdf => pdf(&req.path, req.page, &mut p),
-        _ => text(&req.path, req.max_bytes, &mut p),
+        _ => text(&req.path, req.max_bytes, !req.raw, &mut p),
     }
     finish(req, p)
 }
@@ -612,7 +619,17 @@ fn table(req: &Request, p: &mut Preview) -> bool {
     }
 }
 
-fn text(path: &Path, max: u64, p: &mut Preview) {
+fn is_markdown(path: &Path) -> bool {
+    path.extension().is_some_and(|e| ["md", "markdown", "mdown", "mkd"].iter().any(|k| e.eq_ignore_ascii_case(k)))
+}
+
+/// A text file that shows as something else than its lines: a table or a page.
+pub fn has_raw(path: &Path) -> bool {
+    crate::table::is_table(path) || is_markdown(path) || path.extension().is_some_and(|e| ["html", "htm", "xhtml"].iter().any(|k| e.eq_ignore_ascii_case(k)))
+}
+
+/// `page`: Markdown rendered.
+fn text(path: &Path, max: u64, page: bool, p: &mut Preview) {
     let Ok(f) = std::fs::File::open(path) else {
         p.facts.push(("Error".into(), "can't open".into()));
         return;
@@ -632,8 +649,7 @@ fn text(path: &Path, max: u64, p: &mut Preview) {
     let line_count = s.lines().count();
     p.facts.push(("Lines".into(), if buf.len() as u64 >= max { format!("{line_count}+") } else { line_count.to_string() }));
     // Markdown reads like a page (the source is what quick edit shows)
-    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    if matches!(ext.as_str(), "md" | "markdown" | "mdown" | "mkd") {
+    if page && is_markdown(path) {
         let (lines, map) = crate::markdown::render(&s, 5000);
         p.body = Body::Text(lines);
         p.line_map = Some(map);
@@ -1226,7 +1242,7 @@ pub(crate) mod tests {
 
     /// A request nothing is read for, and a maker that takes 60 ms and counts how many run.
     fn asked(name: &str) -> Request {
-        Request { path: name.into(), modified: None, is_dir: false, kind: Kind::Video, max_bytes: 0, table_bytes: 1 << 20, max_px: (1, 1), encode: Encode::No, enlarge: 1, page: 0, previewers: Default::default() }
+        Request { path: name.into(), modified: None, is_dir: false, kind: Kind::Video, max_bytes: 0, table_bytes: 1 << 20, max_px: (1, 1), encode: Encode::No, enlarge: 1, raw: false, page: 0, previewers: Default::default() }
     }
 
     static RUN: Mutex<Vec<(PathBuf, usize)>> = Mutex::new(Vec::new());
@@ -1418,7 +1434,7 @@ pub(crate) mod tests {
 
     fn req(path: &Path, is_dir: bool) -> Request {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        Request { path: path.to_path_buf(), modified: None, is_dir, kind: theme::kind_of(&name, is_dir), max_bytes: 4096, table_bytes: 1 << 20, max_px: (0, 0), encode: Encode::Png, enlarge: 1, page: 0, previewers: Default::default() }
+        Request { path: path.to_path_buf(), modified: None, is_dir, kind: theme::kind_of(&name, is_dir), max_bytes: 4096, table_bytes: 1 << 20, max_px: (0, 0), encode: Encode::Png, enlarge: 1, raw: false, page: 0, previewers: Default::default() }
     }
 
     #[test]
