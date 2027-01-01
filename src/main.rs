@@ -29,6 +29,8 @@ mod media;
 mod missing;
 mod thumbs;
 mod listing;
+#[cfg(any(target_os = "macos", all(test, unix)))]
+mod mac_trash;
 mod ops;
 mod pack;
 #[cfg(target_os = "linux")]

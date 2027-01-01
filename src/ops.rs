@@ -410,6 +410,9 @@ pub struct SystemTrash {
     /// Folders of their own for big jobs on exFAT and FAT drives.
     #[cfg(target_os = "linux")]
     pub(crate) jobs: std::sync::Mutex<crate::job_trash::Jobs>,
+    /// Where the items are that went to the trash.
+    #[cfg(target_os = "macos")]
+    log: std::sync::Mutex<crate::mac_trash::Log>,
 }
 
 /// Where an item is in the system trash.
@@ -449,6 +452,30 @@ impl SystemTrash {
     }
 }
 
+#[cfg(target_os = "macos")]
+impl TrashBin for SystemTrash {
+    fn start(&self) {
+        self.log.lock().unwrap().start();
+    }
+
+    fn trash(&self, p: &Path) -> Result<()> {
+        if let Some(at) = crate::mac_trash::to_trash(p)? {
+            // (it is in the trash, noted in the file or not: undo works until lazyfile quits)
+            let _ = self.log.lock().unwrap().add(p, at);
+        }
+        Ok(())
+    }
+
+    fn remember(&self, originals: &[&Path]) {
+        self.log.lock().unwrap().remember(originals);
+    }
+
+    fn restore(&self, original: &Path) -> Result<()> {
+        self.log.lock().unwrap().restore(original, crate::mac_trash::put_back)
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
 impl TrashBin for SystemTrash {
     #[cfg(any(windows, all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))))]
     fn start(&self) {
@@ -518,7 +545,7 @@ impl TrashBin for SystemTrash {
 
     #[cfg(not(any(windows, all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))))]
     fn restore(&self, original: &Path) -> Result<()> {
-        bail!("restoring from the trash isn't supported here: put back {} in Finder", original.display())
+        bail!("restoring from the trash isn't supported here: put back {} by hand", original.display())
     }
 }
 

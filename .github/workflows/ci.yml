@@ -36,6 +36,10 @@ jobs:
       - name: Test
         run: cargo test --locked
 
+      - name: Test with the real Trash (macOS)
+        if: runner.os == 'macOS'
+        run: cargo test --locked the_real_trash -- --ignored
+
   nix:
     name: nix build
     runs-on: ubuntu-latest

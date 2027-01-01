@@ -25,7 +25,7 @@ set, and takes some of the keys.
 - [ ] 1. Prototype, not released, ad-hoc signed; built by a workflow on the branch.
 - [ ] 2. Tried on a Mac: pictures, videos, PDFs; icons without an installed font; Cmd and Option
       with the arrows, `§`, the mouse; startup time and size; external drives; ffmpeg and
-      poppler from Homebrew; the trash (macOS asks once to allow controlling Finder).
+      poppler from Homebrew; the trash and its undo.
 - [ ] 3. Decide: keep it, a small Swift app around SwiftTerm instead, or none.
 - [ ] 4. Release: icon, signing and notarizing, a .dmg, a Homebrew cask, the licenses of all
       parts included.

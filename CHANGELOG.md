@@ -28,6 +28,10 @@
 - Ejecting on Linux: the drive stays in the jump list, with the spinner, until the last file is
   written. It vanished when unmounting began, and a stick pulled out then had empty files on
   it. What couldn't be written is an error now, and quitting meanwhile warns first.
+- macOS: what went to the trash comes back with undo, also the files an overwrite replaced. Until
+  now lazyfile could only ask you to put them back in the Finder. Trashing no longer needs
+  permission to control the Finder, and makes no sound; the Finder's own "Put Back" may be
+  missing for these files.
 - `:setup` in the Terminal app of macOS says that it shows pictures only as blocks, and where
   the terminals are listed that show them sharp.
 - `Ctrl+F` in the jump list searches in the folder the list beside shows.

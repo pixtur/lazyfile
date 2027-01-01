@@ -1304,6 +1304,8 @@ dependencies = [
  "libc",
  "notify",
  "nucleo-matcher",
+ "objc2",
+ "objc2-foundation",
  "ratatui",
  "ratatui-image",
  "regex",
