@@ -141,6 +141,11 @@ pub fn is_ground(c: Color) -> bool {
     (1..=4).any(|l| ground(l) == c || tab_ground(l) == c)
 }
 
+/// The ground of a table's names: as its tab. The outermost ones have none, and stay dark.
+fn names_ground(level: u32) -> Color {
+    if level > 1 { tab_ground(level) } else { ground(level) }
+}
+
 /// The color of a cell with more in it, in a table of the tree.
 pub fn nested_color(level: u32) -> Color {
     theme::blend(theme::TEAL, ground(level), 0.7)
@@ -740,14 +745,14 @@ impl Json {
         for (x, c) in cells.iter_mut().enumerate().skip(first) {
             if c.1.bg.is_none() {
                 let level = level_at(x);
-                c.1 = c.1.patch(if r.part == Part::Names && level == r.level() { Style::default().bg(tab_ground(level)) } else { on(level) });
+                c.1 = c.1.patch(if r.part == Part::Names && level == r.level() { Style::default().bg(names_ground(level)) } else { on(level) });
             }
         }
         if let Some([top_left, top_right, low_left, low_right]) = theme::corners() {
             let level = r.level();
             let mut corner = |x: usize, sign: &str, level: u32, around: u32| {
                 if let Some(c) = cells.get_mut(x) {
-                    let own = if r.part == Part::Names { tab_ground(level) } else { ground(level) };
+                    let own = if r.part == Part::Names { names_ground(level) } else { ground(level) };
                     *c = (sign.into(), on(around).fg(own));
                 }
             };

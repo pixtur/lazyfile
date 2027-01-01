@@ -11691,6 +11691,9 @@ fn rows_of_a_table_in_the_tree_open_and_more_of_them_show() {
     // the names on the way to what is open are bold
     let bold: String = (0..24).flat_map(|y| (44..128).map(move |x| (x, y))).filter(|&p| b[p].modifier.contains(ratatui::style::Modifier::BOLD) && b[p].symbol().chars().all(char::is_alphabetic)).map(|p| b[p].symbol()).collect();
     assert!(bold.contains("rowsgroupsidlistlistdeep"), "{bold}");
+    // the outermost names on the ground of their rows, those in it on the one of their tab
+    assert_eq!(b[(120, 2)].bg, b[(120, 3)].bg);
+    assert_ne!(b[(120, 6)].bg, b[(120, 12)].bg);
     let last = (0..24).filter_map(|y| (b[(120, y)].bg != ratatui::style::Color::Reset).then_some(b[(120, y)].bg)).collect::<HashSet<_>>();
     assert!(last.len() >= 4, "three grounds and the cursor: {last:?}");
     let s = csv_screen(&mut app);
