@@ -11541,7 +11541,7 @@ fn a_json_file_is_a_tree_with_tables_in_it() {
     let s = csv_screen(&mut app);
     show(&s);
     assert_eq!(tree_at(&app), ".settings.window.place.y");
-    assert!(s.contains(".settings.window.place.y  20"), "{s}");
+    assert!(s.contains("project.json  .settings.window.place.y ") && s.contains("─ 30 values · type to find"), "{s}");
     app.on_key(KeyEvent::new(KeyCode::Char('C'), KeyModifiers::SHIFT));
     assert_eq!(app.edit_clip, ".settings.window.place.y");
     (0..3).for_each(|_| app.on_key(key(KeyCode::Left)));
@@ -11552,10 +11552,12 @@ fn a_json_file_is_a_tree_with_tables_in_it() {
     let s = csv_screen(&mut app);
     show(&s);
     assert!(s.contains("enter into the table"), "{s}");
-    // Enter: into it, onto this row; ←: to its start
+    // Enter: into it, onto this row; Esc: back; ←: to its start
     app.on_key(key(KeyCode::Enter));
     assert!(matches!(&app.mode, Mode::Table(s) if s.row == 2));
     app.on_key(key(KeyCode::Left));
+    assert!(matches!(app.mode, Mode::Table(_)), "← stays in it");
+    app.on_key(key(KeyCode::Esc));
     app.on_key(key(KeyCode::Left));
     assert_eq!(tree_at(&app), ".items");
     app.on_key(key(KeyCode::Enter));
@@ -11563,7 +11565,7 @@ fn a_json_file_is_a_tree_with_tables_in_it() {
     assert_eq!(sheet_rows(&app), ["1", "2", "3"]);
     let s = csv_screen(&mut app);
     show(&s);
-    assert!(s.contains("size.w") && s.contains("Ø 9.3333") && s.contains(".items  3 rows"), "{s}");
+    assert!(s.contains("size.w") && s.contains("Ø 9.3333") && s.contains("project.json  .items[0].id ") && s.contains("─ 3 rows"), "{s}");
     type_text(&mut app, "lamp");
     (0..4).for_each(|_| app.on_key(key(KeyCode::Right)));
     // Enter: this cell in the tree; the table as it was when gone into again
@@ -11576,8 +11578,8 @@ fn a_json_file_is_a_tree_with_tables_in_it() {
     app.on_key(key(KeyCode::Enter));
     assert_eq!(sheet_rows(&app), ["1"]);
     app.on_key(key(KeyCode::Esc));
-    // ← in the first column: back
-    (0..5).for_each(|_| app.on_key(key(KeyCode::Left)));
+    // Esc: the filter, then back
+    app.on_key(key(KeyCode::Esc));
     assert_eq!(tree_at(&app), ".items");
     // → opens its first rows in the tree
     app.on_key(key(KeyCode::Left));
@@ -11590,6 +11592,39 @@ fn a_json_file_is_a_tree_with_tables_in_it() {
     // as it was left
     app.on_key(key(KeyCode::Right));
     assert_eq!(tree_at(&app), ".items[0]");
+}
+
+#[test]
+fn q_quits_from_inside_a_file() {
+    for (keys, quit) in [("commander", 'Q'), ("vim", 'q'), ("vim", 'Q')] {
+        for (name, text) in [("project.json", PROJECT), ("list.csv", LAMPS)] {
+            let (_d, mut app) = reading_file(name, text, keys);
+            app.on_key(key(KeyCode::Right));
+            assert!(matches!(app.mode, Mode::Tree(_) | Mode::Table(_)));
+            app.on_key(ch(quit));
+            assert!(app.quit, "{keys} {name}");
+        }
+    }
+    // (typed into the filter it is a letter; while something is copied it asks)
+    let (_d, mut app) = reading_file("project.json", PROJECT, "vim");
+    app.on_key(ch('/'));
+    app.on_key(ch('q'));
+    assert!(!app.quit);
+    app.on_key(key(KeyCode::Esc));
+    app.pending = 1;
+    app.on_key(ch('q'));
+    assert!(!app.quit && matches!(app.mode, Mode::QuitBusy));
+}
+
+#[test]
+fn a_value_its_line_cuts_off_shows_whole_below_the_tree() {
+    let text = format!("{{\"short\": \"a\", \"long\": \"{} end\"}}", "word ".repeat(30));
+    let (_d, mut app) = reading_file("x.json", &text, "commander");
+    app.on_key(key(KeyCode::Right));
+    assert!(!csv_screen(&mut app).contains("word end"));
+    app.on_key(key(KeyCode::Down));
+    let s = csv_screen(&mut app);
+    assert!(s.contains("word  end"), "{s}");
 }
 
 #[test]
@@ -11672,12 +11707,10 @@ fn a_table_in_a_cell_shows_below_and_is_gone_into() {
     assert_eq!(sheet_rows(&app), ["0", "1", "2", "3"]);
     let Mode::Table(s) = &app.mode else { panic!() };
     assert_eq!((s.row, s.col), (2, 1));
-    // out with ←: the table it is in, then the tree
-    app.on_key(key(KeyCode::Left));
-    app.on_key(key(KeyCode::Left));
+    // out with Esc: the table it is in, then the tree
+    app.on_key(key(KeyCode::Esc));
     assert_eq!(sheet_rows(&app), ["rise", "fall"]);
-    app.on_key(key(KeyCode::Left));
-    app.on_key(key(KeyCode::Left));
+    app.on_key(key(KeyCode::Esc));
     assert_eq!(tree_at(&app), ".curves");
     // from deep inside to the tree at once
     app.on_key(key(KeyCode::Enter));

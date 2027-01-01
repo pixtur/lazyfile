@@ -80,7 +80,10 @@ a file shows as text.
   tree as anything else.
 - **Tables stand in the tree with 10 rows** (user, 2027-01-01), without averages, on a darker ground;
   `→` jumping into one was jarring. `Enter` goes into it. A table in a cell shows in the lower part;
-  the view with the cursor is always on top. `Enter` on any other cell shows it in the tree.
+  the view with the cursor is always on top.
+- **Only `Esc` leaves a table** (user, 2027-01-01): `←` in the first column did too for a while.
+- **The frame says what the file is** (user, 2027-01-01), as the list's does: name and way in the top
+  rule, counts and filter in the bottom one. The lines go to the data. `Enter` on any other cell shows it in the tree.
 - **Values right behind their keys** (user, 2027-01-01), at 70 % of their color, colon and quotes at
   20 %. One column for all of them was tried: too far away from short keys.
 - **The bar counts values**, not bytes, as a share of the whole file (user, 2027-01-01: "find the

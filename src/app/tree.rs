@@ -462,7 +462,8 @@ impl App {
                 'c' => (KeyCode::Char('C'), false),
                 'v' => (KeyCode::Char('V'), false),
                 'f' => (KeyCode::Char('F'), false),
-                'C' | 'V' | 'F' => (k.code, false),
+                'q' => (KeyCode::Char('Q'), false),
+                'C' | 'V' | 'F' | 'Q' => (k.code, false),
                 _ => return,
             },
             c => (c, ctrl || mac && k.modifiers.contains(KeyModifiers::SHIFT)),
@@ -514,6 +515,9 @@ impl App {
             KeyCode::Char('C') if plain && !typing => self.copy_from_tree(true),
             KeyCode::Char('F') if plain && !typing => self.toggle_full(),
             KeyCode::Char('V') if plain && !typing => self.toggle_raw(),
+            KeyCode::F(10) => self.quit_from_inside(),
+            KeyCode::Char('q') if ctrl => self.quit_from_inside(),
+            KeyCode::Char('Q') if plain && !typing => self.quit_from_inside(),
             KeyCode::F(4) => {
                 self.leave_inside();
                 self.start_edit();
@@ -534,6 +538,14 @@ impl App {
             }
             _ => {}
         }
+    }
+
+    /// Quits; while something is still being copied that asks first, over the file being read.
+    pub(super) fn quit_from_inside(&mut self) {
+        if self.pending > 0 {
+            self.leave_inside();
+        }
+        self.request_quit();
     }
 
     pub(super) fn paste_in_tree(&mut self, s: &str) {

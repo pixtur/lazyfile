@@ -28,12 +28,10 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
     }
     app.look_below();
     if matches!(app.mode, Mode::Table(_)) {
-        f.render_widget(panel_block(LAVENDER), panel);
         sheet_view::draw_sheet(f, area, panel, app);
         return;
     }
     if matches!(app.mode, Mode::Tree(_)) {
-        f.render_widget(panel_block(LAVENDER), panel);
         tree_view::draw_tree(f, area, panel, app);
         return;
     }

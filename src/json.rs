@@ -630,6 +630,7 @@ impl Json {
         for mut s in line.spans {
             s.style = line.style.patch(s.style);
             s.style.fg = s.style.fg.map(|c| theme::blend(c, theme::MANTLE, strength));
+            s.style = s.style.remove_modifier(Modifier::BOLD);
             spans.push(s);
         }
         let used: usize = spans.iter().map(|s| s.width()).sum();
@@ -699,11 +700,6 @@ impl Json {
         let raw = self.raw(n);
         let end = raw.char_indices().nth(2000).map_or(raw.len(), |x| x.0);
         if self.kind(n) == Kind::Text { self.value(n) } else { compact(&raw[..end]) }
-    }
-
-    /// The path in the line below the tree.
-    pub fn path_line(&self, n: u32) -> Span<'static> {
-        Span::styled(format!("{}  ", self.path(n)), Style::default().fg(theme::LAVENDER).add_modifier(Modifier::BOLD))
     }
 
     /// What the preview says about it.

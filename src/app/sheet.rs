@@ -417,7 +417,8 @@ impl App {
                 'a' => (KeyCode::Char('A'), true),
                 'v' => (KeyCode::Char('V'), true),
                 'f' => (KeyCode::Char('F'), true),
-                'S' | 'C' | 'A' | 'V' | 'F' => (k.code, true),
+                'q' => (KeyCode::Char('Q'), false),
+                'S' | 'C' | 'A' | 'V' | 'F' | 'Q' => (k.code, true),
                 _ => return,
             },
             c => (c, ctrl || mac && k.modifiers.contains(KeyModifiers::SHIFT)),
@@ -436,8 +437,6 @@ impl App {
             // as wide as its cells, as fits, closed
             KeyCode::Left if size => s.shapes[s.col] = if s.shapes[s.col] == Shape::Full { Shape::Fitting } else { Shape::Closed },
             KeyCode::Right if size => s.shapes[s.col] = if s.shapes[s.col] == Shape::Closed { Shape::Fitting } else { Shape::Full },
-            // (out again, where it was gone into from)
-            KeyCode::Left if s.col == 0 && (s.back.is_some() || s.outer.is_some()) => self.leave_sheet(),
             KeyCode::Left => s.col = s.col.saturating_sub(1),
             KeyCode::Right => s.col = (s.col + 1).min(last),
             KeyCode::Char('c') if ctrl => self.copy_from_sheet(false),
@@ -446,6 +445,9 @@ impl App {
             KeyCode::Char('A') if plain && !typing => self.next_measure(),
             KeyCode::Char('F') if plain && !typing => self.toggle_full(),
             KeyCode::Char('V') if plain && !typing => self.toggle_raw(),
+            KeyCode::F(10) => self.quit_from_inside(),
+            KeyCode::Char('q') if ctrl => self.quit_from_inside(),
+            KeyCode::Char('Q') if plain && !typing => self.quit_from_inside(),
             KeyCode::F(4) => {
                 self.leave_inside();
                 self.start_edit();

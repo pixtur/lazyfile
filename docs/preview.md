@@ -59,7 +59,8 @@ column cuts off.
 | `F` (vim: `f`) | the whole width for the table, without the list |
 | `V` (vim: `v`) | the file as it is written |
 | `F4` | quick edit |
-| `Esc` | back to reading; sorting and widths are still there when you go in again |
+| `Q` (vim: `q`) | quit lazyfile |
+| `Esc` | back to reading, or to the table or tree it was opened from; sorting and widths are still there when you go in again |
 
 A click on a cell goes there, one on a column's name sorts by it, one on the average shows the sum.
 
@@ -82,19 +83,20 @@ are, shows [as a table](#tables) at once.
 A file with a mistake in it shows as text, and the preview says in which line. The sizes are those
 of tables (50 MB, on slow drives 4 MB). `V` (vim: `v`) shows the file as it is written.
 
-`→` once more (or `/`) goes into the tree. Below it are the way to the value under the cursor, as
-`jq` writes it, and the whole value.
+`→` once more (or `/`) goes into the tree. The top line of the frame has the way to the value under
+the cursor, as `jq` writes it, the bottom line how many values there are and the filter. A value too
+long for its line shows whole below the tree.
 
 | Key | |
 |---|---|
 | `→` (vim: `l`) | open, a table with its first rows; an open one: on to its first line |
 | `←` (vim: `h`) | close; then to what the value is in |
-| `Enter` | into the table, onto the row the cursor is on; `←` in its first column or `Esc` comes back. On anything else: open and close, and in a table show this cell in the tree |
+| `Enter` | into the table, onto the row the cursor is on; `Esc` comes back. On anything else: open and close, and in a table show this cell in the tree |
 | `Ctrl+→` `←` (macOS: `Shift+→` `←`; vim: `L` `H`) | open or close everything below |
 | typing (vim: `/` first) | only the values with these words in them or in the keys on the way there: `items lamp`. `Esc` shows all again, the cursor staying where it is |
 | `Ctrl+C` | copy the value |
 | `C` (vim: `c`) | copy the way to it: `.items[3].name` |
-| `F` `V` `F4` `Esc` | as in a table |
+| `F` `V` `F4` `Q` `Esc` | as in a table |
 
 ### Sharp pictures
 

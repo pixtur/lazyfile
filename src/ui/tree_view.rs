@@ -13,29 +13,19 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
         return;
     }
     let width = area.width as usize;
-    let name = t.preview.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let kind = kind_of(&name, false);
     let about = match &t.found {
-        Some(found) => format!("  {} found", group_digits(found.hits.len() as u64)),
-        None => format!("  {} values", group_digits(t.json.len() as u64 - 1)),
+        Some(found) => format!("{} found", group_digits(found.hits.len() as u64)),
+        None => format!("{} values", group_digits(t.json.len() as u64 - 1)),
     };
-    let head = vec![
-        Span::styled(format!("{} ", file_icon(&name, kind)), fg(crate::theme::file_color(&name, kind))),
-        Span::styled(trunc(&name, width.saturating_sub(about.width() + 14)), fg(LAVENDER).bold()),
-        Span::styled(about, fg(SUBTEXT)),
-        Span::styled(if t.working { "  working…" } else { "" }, fg(YELLOW)),
-    ];
-    f.render_widget(Paragraph::new(Line::from(head)), Rect { height: 1, ..area });
-
-    let (label, text) = match t.at() {
-        // (what is in an object or a list is in the tree)
-        Some(n) => (t.json.path_line(n), if t.json.opens(n) { String::new() } else { t.json.value(n) }),
-        None => (Span::raw(""), String::new()),
-    };
+    let way = t.at().map_or(String::new(), |n| t.json.path(n));
     let hint = if app.cfg.vim_keys() { "/ finds keys and values" } else { "type to find keys and values" };
-    let low = sheet_view::draw_below(f, area, label, &text, (&t.filter, t.typing, hint), Vec::new());
+    let working = (if t.working { "working…" } else { "" }.to_string(), YELLOW, 1);
+    sheet_view::draw_frame(f, panel, &t.preview.path, &way, &about, (&t.filter, t.typing, hint), vec![working]);
 
-    let body = Rect { y: area.y + 2, height: area.height.saturating_sub(2 + low), ..area };
+    // a value its line cuts off: whole at the bottom
+    let cut = t.rows.get(t.row).filter(|r| !t.json.opens(t.json.shown_at(r)) && t.json.line(r, width + 2).width() > t.json.line(r, width).width());
+    let low = cut.map_or(0, |r| sheet_view::draw_below(f, area, Span::raw(""), &t.json.value(r.node)));
+    let body = Rect { height: area.height.saturating_sub(low), ..area };
     let body = draw_table_below(f, body, panel, below, app.measure, &mut app.hits.areas);
     let h = body.height as usize;
     if h == 0 {
