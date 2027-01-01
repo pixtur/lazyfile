@@ -11617,6 +11617,35 @@ fn q_quits_from_inside_a_file() {
 }
 
 #[test]
+fn what_is_open_in_a_row_has_a_ground_of_its_own() {
+    let long = (0..14).map(|i| format!(r#""key-{i}": {i}"#)).collect::<Vec<_>>().join(", ");
+    let row = |i: usize| format!(r#"{{"id": "row-{i}", "first": {{{long}}}, "list": [{{"deep": 1}}, {{"deep": 2}}]}}"#);
+    let (_d, mut app) = reading_file("x.json", &format!(r#"{{"rows": [{}, {}]}}"#, row(0), row(1)), "commander");
+    (0..3).for_each(|_| app.on_key(key(KeyCode::Right)));
+    assert_eq!(tree_at(&app), ".rows[0]");
+    // (the cursor's bar out of the way)
+    app.on_key(key(KeyCode::End));
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(130, 24)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let b = term.backend().buffer();
+    let s = csv_screen(&mut app);
+    if std::env::var_os("SHOW").is_some() {
+        println!("{s}");
+    }
+    let at = |what: &str| (0..24).find(|&y| (44..130).map(|x| b[(x, y)].symbol()).collect::<String>().contains(what)).unwrap_or_else(|| panic!("{what}: {s}"));
+    let (top, next) = (at("row-0"), at("row-1"));
+    // brighter than the rows, right below them; the empty line after it is as they are
+    assert_ne!(b[(120, top + 1)].bg, b[(120, next + 1)].bg);
+    assert_eq!(b[(120, next - 1)].bg, crate::json::ground(1));
+    assert_eq!(b[(120, next - 2)].bg, crate::json::ground(2));
+    assert_eq!(b[(120, top + 1)].bg, crate::json::ground(2));
+    // both open cells are tabs on it, on the same ground
+    let tabs: Vec<_> = (44..130).filter(|&x| b[(x, top)].symbol() == "▾").collect();
+    assert_eq!(tabs.len(), 2, "{s}");
+    assert!(tabs.iter().all(|&x| b[(x, top)].bg == crate::json::ground(2) && b[(x - 1, top)].symbol() == "\u{1fb41}"), "{s}");
+}
+
+#[test]
 fn a_closed_list_with_one_entry_has_no_count() {
     let (_d, mut app) = reading_file("x.json", r#"{"one": ["only"], "two": ["a", "b"], "row": [{"id": 1, "name": "x"}]}"#, "commander");
     app.on_key(key(KeyCode::Right));

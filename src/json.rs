@@ -90,13 +90,15 @@ pub struct Row {
     /// The table this is a line of.
     pub table: u32,
     pub depth: u16,
-    /// The depths at which a table begins that this is in, a bit each: the ground gets brighter.
+    /// The depths at which a table, or what is open in a row of one, begins that this is in, a bit each: the ground gets brighter.
     grounds: u64,
+    /// The innermost of them begins with this line.
+    starts: bool,
     /// Those of them that end with this line.
     ends: u64,
     /// Of the names of a table: the columns in which something is open, a bit each.
     opened: u64,
-    /// A row whose only list shows as a table below it.
+    /// A row whose only list shows as a table below it, not as lines.
     pub tab: bool,
     /// In a list: how wide the last number is.
     pad: u8,
@@ -110,6 +112,13 @@ impl Row {
     /// How many tables this is in.
     pub fn level(&self) -> u32 {
         self.grounds.count_ones()
+    }
+
+    /// The ground of the open cells of this row: that of what is below them, the names of a
+    /// table or the first line (unless that is as bright as this row).
+    fn below(&self) -> Color {
+        let level = self.level();
+        if self.tab || ground(level + 1) == ground(level) { tab_ground(level + 1) } else { ground(level + 1) }
     }
 }
 
@@ -563,8 +572,18 @@ impl Json {
             if rows > TABLE_ROWS {
                 _ = self.sample(n, rows);
             }
-            out.push(Row { node: n, table: n, depth, grounds, ends: 0, opened: 0, tab: false, pad: 0, open: false, at: 0, part: Part::Names });
+            out.push(Row { node: n, table: n, depth, grounds, starts: false, ends: 0, opened: 0, tab: false, pad: 0, open: false, at: 0, part: Part::Names });
             Level { what: What::Table(n, rows), next: n + 1, at: 0, pad: 0, only_found: false, depth, grounds }
+        };
+        // an empty line after what began at `from`, on the ground of the table around it; those
+        // that end together have one for all, around the outermost of them
+        let pad_after = |out: &mut Vec<Row>, depth: u16, grounds: u64, from: u16| {
+            let around = grounds & !(1 << from.min(DEEPEST));
+            let Some(last) = out.last().copied().filter(|_| around != 0) else { return };
+            if last.part == Part::Pad {
+                out.pop();
+            }
+            out.push(Row { node: last.node, table: last.table, depth, grounds: around, starts: false, ends: 0, opened: 0, tab: false, pad: 0, open: false, at: 0, part: Part::Pad });
         };
         let mut out = Vec::new();
         if found.is_some_and(|f| f.hits.is_empty()) {
@@ -579,12 +598,13 @@ impl Json {
                 What::Some(nodes) => match nodes.next() {
                     Some(n) => n,
                     None => {
+                        pad_after(&mut out, depth, grounds, depth - 1);
                         stack.pop();
                         continue;
                     }
                 },
                 What::Table(t, rows) if (at as usize) < self.count(*t) => {
-                    let row = Row { node: n, table: *t, depth, grounds, ends: 0, opened: 0, tab: false, pad: 0, open: false, at, part: Part::More(at) };
+                    let row = Row { node: n, table: *t, depth, grounds, starts: false, ends: 0, opened: 0, tab: false, pad: 0, open: false, at, part: Part::More(at) };
                     if at as usize >= *rows {
                         out.push(row);
                         stack.pop();
@@ -598,21 +618,13 @@ impl Json {
                     match nested[..] {
                         [] => {}
                         [x] if tab => stack.push(table(x, depth + 1, grounds, &mut out)),
-                        _ => stack.push(Level { what: What::Some(nested.into_iter()), next: 0, at: 0, pad: 0, only_found: false, depth: depth + 1, grounds }),
+                        // (one further in: on a ground of their own, with an edge)
+                        _ => stack.push(Level { what: What::Some(nested.into_iter()), next: 0, at: 0, pad: 0, only_found: false, depth: depth + 2, grounds: grounds | 1 << (depth + 1).min(DEEPEST) }),
                     }
                     continue;
                 }
-                What::Table(t, _) => {
-                    // (on the ground of the table around it; tables that end together have one
-                    // for all, around the outermost of them)
-                    let around = grounds & !(1 << depth.min(DEEPEST));
-                    if around != 0 {
-                        let node = out.last().map_or(0, |r: &Row| r.node);
-                        if out.last().is_some_and(|r| r.part == Part::Pad) {
-                            out.pop();
-                        }
-                        out.push(Row { node, table: *t, depth, grounds: around, ends: 0, opened: 0, tab: false, pad: 0, open: false, at, part: Part::Pad });
-                    }
+                What::Table(..) => {
+                    pad_after(&mut out, depth, grounds, depth);
                     stack.pop();
                     continue;
                 }
@@ -626,7 +638,7 @@ impl Json {
                 continue;
             }
             let how = if self.opens(n) { open(n) } else { How::Closed };
-            out.push(Row { node: n, table: n, depth, grounds, ends: 0, opened: 0, tab: false, pad: top.pad, open: how != How::Closed, at, part: Part::Value });
+            out.push(Row { node: n, table: n, depth, grounds, starts: false, ends: 0, opened: 0, tab: false, pad: top.pad, open: how != How::Closed, at, part: Part::Value });
             // a table: its first rows, unless only what was found in it is to show
             if how == How::Open && self.is_rows(n) && !in_path(n) {
                 stack.push(table(n, depth + 1, grounds, &mut out));
@@ -637,6 +649,7 @@ impl Json {
         for i in 0..out.len() {
             let goes_on = out.get(i + 1).map_or(0, |r| r.grounds);
             out[i].ends = out[i].grounds & !goes_on;
+            out[i].starts = out[i].grounds & !i.checked_sub(1).map_or(0, |i| out[i].grounds) != 0;
             let row = out[i];
             if let (Part::Entry(at), true) = (row.part, row.open)
                 && let Some(names) = out[..i].iter().rposition(|r| r.part == Part::Names && r.table == row.table)
@@ -756,8 +769,8 @@ impl Json {
                     *c = (sign.into(), on(around).fg(own));
                 }
             };
-            let from = first + 2 * r.depth.min(DEEPEST) as usize;
-            if r.part == Part::Names {
+            if r.starts {
+                let from = first + 2 * r.grounds.ilog2() as usize;
                 corner(from, top_left, level, level - 1);
                 corner(width - 1, top_right, level, level - 1);
             }
@@ -769,14 +782,18 @@ impl Json {
                 }
                 corner(width - 1, low_right, level, level - r.ends.count_ones());
             }
-            if r.tab {
-                // the cell with the list, as a tab on the table below
-                let is_tab = |c: &(String, Style)| c.1.bg == Some(tab_ground(level + 1));
-                if let (Some(a), Some(b)) = (cells.iter().position(is_tab), cells.iter().rposition(is_tab)) {
-                    for (x, sign) in [(a - 1, top_left), (b + 1, top_right)] {
-                        if let Some(c) = cells.get_mut(x) {
-                            *c = (sign.into(), on(level).fg(tab_ground(level + 1)));
-                        }
+            if r.open && r.part != Part::Value {
+                // each open cell, as a tab on what is below
+                let tab = r.below();
+                let is_tab: Vec<bool> = cells.iter().map(|c| c.1.bg == Some(tab)).collect();
+                for x in 1..width {
+                    let sign = match (is_tab[x - 1], is_tab[x]) {
+                        (false, true) => Some((x - 1, top_left)),
+                        (true, false) => Some((x, top_right)),
+                        _ => None,
+                    };
+                    if let Some((x, sign)) = sign {
+                        cells[x] = (sign.into(), on(level).fg(tab));
                     }
                 }
             }
@@ -907,14 +924,9 @@ impl Json {
                 let text = format!("▾ {rest}");
                 let used = text.trim_end().len();
                 s.style = s.style.fg(OPEN_COLOR).add_modifier(Modifier::BOLD);
-                if r.tab {
-                    let below = tab_ground(r.level() + 1);
-                    spans.push(Span::styled(text[..used].to_string(), s.style.bg(below)));
-                    s.style = Style::default();
-                    s.content = text[used..].to_string().into();
-                } else {
-                    s.content = text.into();
-                }
+                spans.push(Span::styled(text[..used].to_string(), s.style.bg(r.below())));
+                s.style = Style::default();
+                s.content = text[used..].to_string().into();
             }
             spans.push(s);
         }
