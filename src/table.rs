@@ -15,15 +15,28 @@ use crate::theme;
 /// over the rest.
 const SAMPLE: usize = 1000;
 /// Between two columns.
-const GAP: usize = 2;
-/// A column isn't made narrower than this to fit more of them (unless its cells are).
+pub const GAP: usize = 2;
+/// A column isn't made narrower than this to fit all of them (unless its cells are).
 const NARROW: usize = 10;
+/// ... and when they don't fit even so, as wide as this.
+const ROOMY: usize = 16;
 /// The separators looked for, the likeliest first.
 const SEPARATORS: [u8; 4] = *b",;\t|";
 
 /// A file shown as a table, by its name.
 pub fn is_table(path: &Path) -> bool {
     path.extension().is_some_and(|e| ["csv", "tsv"].iter().any(|k| e.eq_ignore_ascii_case(k)))
+}
+
+/// How wide a column is shown.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Shape {
+    /// Cut when there isn't room for all columns.
+    Fitting,
+    /// As wide as its cells.
+    Full,
+    /// Only a mark.
+    Closed,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -263,40 +276,129 @@ impl Table {
     /// The columns that fit in `width`, each with its width: as wide as they need to be, the
     /// widest cut first; when they don't all fit even so, the first ones.
     pub fn layout(&self, width: usize) -> Vec<(usize, usize)> {
+        self.layout_from(0, width, &[])
+    }
+
+    /// The same from column `left` on; `shapes`: what was made wider or closed by hand.
+    pub fn layout_from(&self, left: usize, width: usize, shapes: &[Shape]) -> Vec<(usize, usize)> {
         let all = self.columns.len();
-        let needs = |cap: usize| self.columns.iter().map(|c| c.width.min(cap)).sum::<usize>() + GAP * all.saturating_sub(1);
+        let wide = |c: usize, cap: usize| match shapes.get(c) {
+            Some(Shape::Closed) => 1,
+            Some(Shape::Full) => self.columns[c].width,
+            _ => self.columns[c].width.min(cap),
+        };
+        let needs = |cap: usize| (0..all).map(|c| wide(c, cap)).sum::<usize>() + GAP * all.saturating_sub(1);
         let (mut lo, mut hi) = (NARROW, self.columns.iter().map(|c| c.width).max().unwrap_or(0).max(NARROW));
-        if needs(NARROW) <= width {
+        let fits = needs(NARROW) <= width;
+        if fits {
             while lo < hi {
                 let mid = (lo + hi).div_ceil(2);
                 if needs(mid) <= width { lo = mid } else { hi = mid - 1 }
             }
+        } else {
+            lo = ROOMY;
         }
         let mut out = Vec::new();
         let mut x = 0;
-        for (c, col) in self.columns.iter().enumerate() {
-            let w = col.width.min(lo);
+        for c in left..all {
+            let w = wide(c, lo);
             // (room for how many are left out)
             let rest = all - c - 1;
-            let more = if rest > 0 && needs(lo) > width { GAP + more_label(rest).width() } else { 0 };
+            let more = if rest > 0 && !fits { GAP + more_label(rest).width() } else { 0 };
             if x + w + more > width && !out.is_empty() {
                 break;
             }
-            out.push((c, w.min(width)));
+            out.push((c, w.min(width.saturating_sub(more)).max(1)));
             x += w + GAP;
         }
         // room left over: for how many cells are empty
         if out.len() == all {
-            let mut left = (width + GAP).saturating_sub(x);
-            for (c, w) in &mut out {
+            let mut spare = (width + GAP).saturating_sub(x);
+            for (c, w) in out.iter_mut().filter(|(c, _)| shapes.get(*c) != Some(&Shape::Closed)) {
                 let more = self.columns[*c].about().width().saturating_sub(*w);
-                if more <= left {
+                if more <= spare {
                     *w += more;
-                    left -= more;
+                    spare -= more;
                 }
             }
         }
         out
+    }
+
+    /// The first column to show so that `col` is on screen, moving as little as possible.
+    pub fn left_for(&self, left: usize, col: usize, width: usize, shapes: &[Shape]) -> usize {
+        // (all of them fit: from the first)
+        if self.layout_from(0, width, shapes).len() == self.columns.len() {
+            return 0;
+        }
+        (left.min(col)..=col).find(|&l| self.layout_from(l, width, shapes).last().is_some_and(|x| x.0 >= col)).unwrap_or(col)
+    }
+
+    /// One cell as it is in the file, without the spaces around it.
+    pub fn cell(&self, n: usize, col: usize) -> String {
+        Cells::new(self.row_text(n + usize::from(self.header)), self.sep).nth(col).map_or(String::new(), |c| c.trim().to_string())
+    }
+
+    /// All rows by a column: numbers and dates by value, text as names are sorted; empty
+    /// cells last either way. None: as in the file.
+    pub fn order(&self, by: Option<(usize, bool)>) -> Vec<u32> {
+        let n = self.len() as u32;
+        let Some((col, down)) = by else { return (0..n).collect() };
+        let mut filled: Vec<(u32, String)> = (0..n).map(|r| (r, self.cell(r as usize, col))).collect();
+        let empty: Vec<u32> = filled.extract_if(.., |(_, s)| s.is_empty()).map(|x| x.0).collect();
+        let turned = |o: std::cmp::Ordering| if down { o.reverse() } else { o };
+        let mut rows: Vec<u32> = match self.columns[col].kind {
+            Type::Number => {
+                let comma = self.decimal_comma(&filled);
+                // (what stands for "no value" after the numbers)
+                let mut v: Vec<(Option<f64>, u32)> = filled.iter().map(|(r, s)| (number(s, comma), *r)).collect();
+                v.sort_by(|a, b| match (a.0, b.0) {
+                    (Some(x), Some(y)) => turned(x.total_cmp(&y)),
+                    (x, y) => y.is_some().cmp(&x.is_some()),
+                });
+                v.into_iter().map(|x| x.1).collect()
+            }
+            Type::Date => {
+                let day_first = !filled.iter().any(|(_, s)| s.contains('/')) || filled.iter().any(|(_, s)| s.split('/').next().and_then(|d| d.parse::<u32>().ok()).is_some_and(|d| d > 12));
+                let mut v: Vec<_> = filled.iter().map(|(r, s)| (date(s, day_first), *r)).collect();
+                v.sort_by(|a, b| match (&a.0, &b.0) {
+                    (Some(x), Some(y)) => turned(x.cmp(y)),
+                    (x, y) => y.is_some().cmp(&x.is_some()),
+                });
+                v.into_iter().map(|x| x.1).collect()
+            }
+            _ => {
+                filled.sort_by(|a, b| turned(crate::listing::natural_cmp(&a.1, &b.1)));
+                filled.into_iter().map(|x| x.0).collect()
+            }
+        };
+        rows.extend(empty);
+        rows
+    }
+
+    /// Whether the numbers of a column have a decimal comma: one in a place where it can't
+    /// group thousands; can't be told: as the separator says (`;` where the comma is taken).
+    fn decimal_comma(&self, cells: &[(u32, String)]) -> bool {
+        for (_, s) in cells {
+            match (s.rfind('.'), s.rfind(',')) {
+                (Some(p), Some(c)) => return c > p,
+                (Some(p), None) if s.matches('.').count() > 1 => return p > 0,
+                (None, Some(_)) if s.matches(',').count() > 1 => return false,
+                (Some(p), None) if s[p + 1..].bytes().take_while(u8::is_ascii_digit).count() != 3 => return false,
+                (None, Some(c)) if s[c + 1..].bytes().take_while(u8::is_ascii_digit).count() != 3 => return true,
+                _ => {}
+            }
+        }
+        self.sep == b';' && cells.iter().any(|(_, s)| s.contains(','))
+    }
+
+    /// Of `order`, the rows that have all `words` (any case).
+    pub fn matching(&self, words: &[String], order: &[u32]) -> Vec<u32> {
+        let mut hits = vec![0usize; self.len()];
+        for w in words {
+            self.find(w).iter().for_each(|&r| hits[r] += 1);
+        }
+        order.iter().copied().filter(|&r| hits[r as usize] == words.len()).collect()
     }
 
     /// The names of the columns, and below each its type and how many cells are empty.
@@ -315,7 +417,7 @@ impl Table {
             kinds.push(Span::raw(" ".repeat(GAP)));
             x += w + GAP;
         }
-        let rest = self.columns.len() - layout.len();
+        let rest = self.columns.len() - layout.last().map_or(0, |l| l.0 + 1);
         if rest > 0 {
             let label = more_label(rest);
             names.push(Span::styled(format!("{}{label}", " ".repeat(width.saturating_sub(x + label.width()))), faint));
@@ -345,7 +447,7 @@ fn more_label(n: usize) -> String {
 }
 
 /// A cell on one line: no line breaks, tabs or other control characters.
-fn shown(s: &str) -> Cow<'_, str> {
+pub fn shown(s: &str) -> Cow<'_, str> {
     if s.chars().any(char::is_control) { Cow::Owned(s.chars().map(|c| if c.is_control() { ' ' } else { c }).collect()) } else { Cow::Borrowed(s) }
 }
 
@@ -536,6 +638,34 @@ fn is_number(s: &str) -> bool {
     }
 }
 
+/// What [`is_number`] takes, as a number.
+fn number(s: &str, comma: bool) -> Option<f64> {
+    if !is_number(s) {
+        return None;
+    }
+    let point = if comma { ',' } else { '.' };
+    s.chars().filter(|c| c.is_ascii_digit() || "+-eE".contains(*c) || *c == point).map(|c| if c == ',' { '.' } else { c }).collect::<String>().parse().ok()
+}
+
+/// What [`is_date`] takes, to compare: year, month, day, the time (9:05 as 09:05).
+fn date(s: &str, day_first: bool) -> Option<(u32, u32, u32, String)> {
+    if !is_date(s) {
+        return None;
+    }
+    let (day, time) = s.split_once(['T', ' ']).unwrap_or((s, ""));
+    let parts: Vec<u32> = day.split(['-', '.', '/']).filter_map(|p| p.parse().ok()).collect();
+    let time = if time.find(':') == Some(1) { format!("0{time}") } else { time.to_string() };
+    let [a, b, c] = parts[..] else { return None };
+    let short = |y: u32| if y < 70 { 2000 + y } else if y < 100 { 1900 + y } else { y };
+    Some(if a > 31 {
+        (a, b, c, time)
+    } else if day_first {
+        (short(c), b, a, time)
+    } else {
+        (short(c), a, b, time)
+    })
+}
+
 /// 2026-12-31, 31.12.2026, 12/31/2026, alone or followed by a time.
 fn is_date(s: &str) -> bool {
     let day = s.split(['T', ' ']).next().unwrap_or("");
@@ -630,7 +760,7 @@ mod tests {
         // too many columns: how many are left out
         let many = table(&format!("{}\n{}\n", ["column-name"; 9].join(","), ["some-long-text"; 9].join(",")));
         let r = rows(&many, 40);
-        assert!(r[0].ends_with("+6 ›"), "{r:?}");
+        assert!(r[0].ends_with("+7 ›"), "{r:?}");
         assert!(r.iter().all(|l| l.width() <= 40), "{r:?}");
         // wide characters
         assert_eq!(fit("日本語", 5, false), "日本…");
@@ -664,6 +794,34 @@ mod tests {
     }
 
     #[test]
+    fn rows_are_sorted_by_value() {
+        let by = |s: &str, down| {
+            let t = table(s);
+            t.order(Some((0, down))).into_iter().map(|r| t.cell(r as usize, 0)).collect::<Vec<_>>()
+        };
+        assert_eq!(by("n;x\n10,5;a\n9;b\n;c\n1.000,25;d\nn/a;e\n", false), ["9", "10,5", "1.000,25", "n/a", ""]);
+        assert_eq!(by("n;x\n10,5;a\n9;b\n;c\n1.000,25;d\nn/a;e\n", true), ["1.000,25", "10,5", "9", "n/a", ""]);
+        assert_eq!(by("n,x\n-2,a\n1e3,b\n0.5,c\n", false), ["-2", "0.5", "1e3"]);
+        assert_eq!(by("d;x\n2.1.2026;a\n31.12.2025;b\n1.2.2026;c\n", false), ["31.12.2025", "2.1.2026", "1.2.2026"]);
+        assert_eq!(by("d;x\n12/31/2025;a\n1/2/2026;b\n", false), ["12/31/2025", "1/2/2026"]);
+        assert_eq!(by("name,x\nitem-10,a\nItem-2,b\n", false), ["Item-2", "item-10"]);
+        let t = table("a,b\nx one,1\ny,2\none X,3\n");
+        assert_eq!(t.matching(&["one".into(), "x".into()], &t.order(Some((1, true)))), [2, 0]);
+    }
+
+    #[test]
+    fn a_column_is_closed_or_made_wide() {
+        let t = table("id,note,more\n1,a long note about nothing in particular,another long one that is cut\n");
+        let w = |shapes: &[Shape]| t.layout_from(0, 50, shapes).iter().map(|l| l.1).collect::<Vec<_>>();
+        assert!(w(&[])[1] < 39);
+        assert_eq!(w(&[Shape::Fitting, Shape::Fitting, Shape::Closed])[1..], [39, 1]);
+        assert_eq!(w(&[Shape::Closed, Shape::Full, Shape::Closed]), [1, 39, 1]);
+        // the column asked for is on screen
+        let many = table(&format!("{}\n{}\n", ["column-name"; 9].join(","), ["some-long-text"; 9].join(",")));
+        assert_eq!([many.left_for(0, 0, 40, &[]), many.left_for(0, 8, 40, &[]), many.left_for(7, 3, 40, &[]), many.left_for(3, 4, 40, &[])], [0, 7, 3, 3]);
+    }
+
+    #[test]
     fn what_excel_writes_is_read() {
         assert_eq!(decode(b"Gr\xf6\xdfe;\x80\n".to_vec()).unwrap(), ("Größe;€\n".into(), Some("Windows-1252")));
         assert_eq!(decode(vec![0xff, 0xfe, b'a', 0, b'\t', 0]).unwrap(), ("a\t".into(), Some("UTF-16")));
@@ -686,6 +844,10 @@ mod tests {
         println!("read: {:?}, {} rows, {} MB", at.elapsed(), t.len(), t.weight() >> 20);
         let at = std::time::Instant::now();
         println!("find: {} in {:?}", t.find("words ABOUT").len(), at.elapsed());
+        for (c, what) in [(2, "numbers"), (3, "dates"), (1, "text")] {
+            let at = std::time::Instant::now();
+            println!("sort: {} {what} in {:?}", t.order(Some((c, false))).len(), at.elapsed());
+        }
         let at = std::time::Instant::now();
         let l = t.layout(150);
         (0..60).for_each(|n| drop(t.line(t.len() / 2 + n, &l)));

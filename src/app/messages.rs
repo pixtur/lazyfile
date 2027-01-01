@@ -691,7 +691,9 @@ impl App {
             },
             KeyCode::Home => self.scroll_preview_by(isize::MIN / 2),
             KeyCode::End => self.scroll_preview_by(isize::MAX / 2),
-            // → again: edit it
+            // → again: into a table, where F4 edits; anything else: edit it
+            KeyCode::Right if self.reading_table() => self.open_sheet(),
+            KeyCode::F(4) if self.reading_table() => self.start_edit(),
             KeyCode::Right => self.start_edit(),
             KeyCode::Char('z') if k.modifiers.contains(KeyModifiers::ALT) => {
                 self.wrap = !self.wrap;
@@ -1366,6 +1368,7 @@ impl App {
                     s.add_media(id, batch);
                 }
             }
+            Msg::Sheet(rows) => self.sheet_done(rows),
             Msg::Thumb(key, t) => self.thumbs.arrived(key, t),
             Msg::Film(key, t) => self.film_thumbs.arrived(key, t),
             Msg::Preview(p) => {

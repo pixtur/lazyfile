@@ -1,6 +1,6 @@
 # Plan: CSV as a table, JSON as a tree
 
-Written 2027-01-01. Stage 1 built.
+Written 2027-01-01. Stages 1 and 2 built.
 
 ## Goal
 
@@ -27,12 +27,17 @@ and its shape, find a row or a key, copy a value.
 - **A click on a header sorts.** Copying a column has its own key: a click must not replace the
   clipboard by accident.
 
+- **The way in**: the first `→` reads the file, as any; the second goes into the table or tree
+  instead of quick edit, which is on `F4` there. `E` opens the editor as always.
+- **Leaving keeps the view**: sorting, filter and widths are there when the same file is gone into
+  again. Outside, the preview always shows the file as it is.
+
 ## Stages
 
 - [x] 1. CSV and TSV as a table: separator found (`,` `;` tab), quoted cells, header kept in
       view, long cells cut with `…`, numbers to the right. Facts: rows × columns, separator,
       type and empty cells per column.
-- [ ] 2. Going into the table: a cell cursor, the whole cell in a line below, `Shift+←` `→`
+- [x] 2. Going into the table: a cell cursor, the whole cell in a line below, `Shift+←` `→`
       collapse and expand a column, typing filters rows, sorting, copying a cell or a column.
 - [ ] 3. JSON as a tree: `→` `←` expand and collapse, typing filters keys and values, copying
       the path of an entry as jq writes it (`.items[3].name`). Lists of similar objects as a table.
@@ -40,8 +45,5 @@ and its shape, find a row or a key, copy a value.
 
 ## Open questions
 
-- **The way in.** Today the first `→` reads the file (`↑` `↓` go to the next file), the second
-  one edits it. Proposed: for these files the second `→` goes into the table or tree. Quick
-  edit then needs another key there; `E` still opens the editor.
 - Memory: a parsed JSON takes several times its file size. To be measured with a 50 MB file in
   stage 3, before the tree's data structure is settled.

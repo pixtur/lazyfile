@@ -22,6 +22,7 @@ mod messages;
 mod mouse;
 mod operations;
 mod panels;
+pub mod sheet;
 
 /// Messages from background workers to the UI thread.
 pub enum Msg {
@@ -47,6 +48,8 @@ pub enum Msg {
     /// From the quick lane (new items, renames, moves on one drive).
     QuickOps(ops::Event),
     Preview(Arc<crate::preview::Preview>),
+    /// The rows of the open table, sorted and filtered.
+    Sheet(sheet::Rows),
     /// A folder total is known.
     Sizes,
     /// Paths found by a search (generation, paths, done).
@@ -252,6 +255,8 @@ pub enum Mode {
     MultiRename(Box<crate::rename::Dialog>),
     /// Searching below the shown folder.
     Search(Box<crate::search::Search>),
+    /// Inside a table being previewed.
+    Table(Box<sheet::Sheet>),
     /// Quick edit of a text file in the preview.
     Edit(Box<crate::editor::Editor>),
     /// `` ` ``: the jump list (bookmarks, drives, history) in the panel column; typing filters,
@@ -909,6 +914,8 @@ pub enum Scrolls {
     Differences,
     /// The text of the preview.
     Preview,
+    /// The rows of the table gone into.
+    Sheet,
     /// The list that isn't active.
     Panel,
     /// The list of commands.
@@ -964,6 +971,8 @@ pub enum OnClick {
     DropCollection,
     /// The × of the jump list: closed, back where it was opened.
     CloseJump,
+    /// A table: this row (none: the column's name) and column.
+    Cell(Option<usize>, usize),
     Undo,
     Redo,
     /// The undo popup, opened to look (or closed again).
@@ -1442,6 +1451,8 @@ pub struct App {
     pub(crate) read_on: Option<(Option<PathBuf>, bool)>,
     /// `/` while reading: what is looked for in the text.
     pub read_find: Option<ReadFind>,
+    /// The table gone into last, as it was left.
+    sheet_kept: Option<Box<sheet::Sheet>>,
     /// Two panels: the other list (the target), where M and C send things.
     pub panel: Option<Panel>,
     /// The shown folder is inside this archive (a virtual folder).
@@ -1584,6 +1595,7 @@ impl App {
             reading: false,
             read_on: None,
             read_find: None,
+            sheet_kept: None,
             panel: None,
             archive: None,
             active_left: true,

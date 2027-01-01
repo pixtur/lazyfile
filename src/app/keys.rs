@@ -84,7 +84,7 @@ impl App {
 
     /// Whether Ctrl+C has no other meaning here.
     pub(crate) fn ctrl_c_stops(&self) -> bool {
-        !matches!(self.mode, Mode::Edit(_) | Mode::Confirm { .. } | Mode::QuitBusy | Mode::Icons | Mode::Setup(_)) && !(matches!(self.mode, Mode::Command) && self.cmd.running()) && !matches!(&self.mode, Mode::Compare(c) if c.asking.is_some())
+        !matches!(self.mode, Mode::Edit(_) | Mode::Table(_) | Mode::Confirm { .. } | Mode::QuitBusy | Mode::Icons | Mode::Setup(_)) && !(matches!(self.mode, Mode::Command) && self.cmd.running()) && !matches!(&self.mode, Mode::Compare(c) if c.asking.is_some())
     }
 
     fn handle_key(&mut self, k: KeyEvent) {

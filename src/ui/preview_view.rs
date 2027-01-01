@@ -26,6 +26,11 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
         draw_editor(f, area, app);
         return;
     }
+    if matches!(app.mode, Mode::Table(_)) {
+        f.render_widget(panel_block(LAVENDER), panel);
+        sheet_view::draw_sheet(f, area, panel, app);
+        return;
+    }
     let Some(e) = app.preview_entry() else { return };
     let width = area.width as usize;
     // the same content elsewhere (the duplicate index): a section of its own at the bottom,
@@ -411,6 +416,10 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
             };
             let widths: Vec<usize> = shown.iter().map(|l| l.width()).collect();
             f.render_widget(Paragraph::new(shown), body);
+            if let Some((_, layout)) = table.as_ref().filter(|_| can_go) {
+                let at = first_row.0;
+                table_clicks(&mut app.hits.areas, layout, Rect { y: body.y.saturating_sub(2), height: body.height + 2, ..body }, |k| (at + k < total).then_some(at + k));
+            }
             // a folder's items: a click goes into a folder, onto a file
             let (mut n, mut above) = first_row;
             let mut y = 0;
@@ -482,6 +491,31 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
             }
         },
         crate::preview::Body::None => {}
+    }
+}
+
+/// Where the columns of a table are: (column, x, width).
+pub(super) fn table_places(layout: &[(usize, usize)], x: u16) -> Vec<(usize, u16, u16)> {
+    let mut at = x;
+    layout
+        .iter()
+        .map(|&(c, w)| {
+            let place = (c, at, w as u16);
+            at += w as u16 + crate::table::GAP as u16;
+            place
+        })
+        .collect()
+}
+
+/// A table in `area` (two rows of names and types, then the rows): a click on a name sorts
+/// by it, one on a cell goes there. `row`: the row of the table on a line.
+pub(super) fn table_clicks(areas: &mut Vec<(Rect, crate::app::OnClick)>, layout: &[(usize, usize)], area: Rect, row: impl Fn(usize) -> Option<usize>) {
+    for (c, x, w) in table_places(layout, area.x) {
+        areas.push((Rect { x, y: area.y, width: w, height: 2 }.intersection(area), crate::app::OnClick::Cell(None, c)));
+        for k in 0..area.height.saturating_sub(2) {
+            let Some(r) = row(k as usize) else { break };
+            areas.push((Rect { x, y: area.y + 2 + k, width: w, height: 1 }.intersection(area), crate::app::OnClick::Cell(Some(r), c)));
+        }
     }
 }
 

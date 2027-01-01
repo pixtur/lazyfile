@@ -6,6 +6,9 @@
   the rows, long cells cut with `…`. It says how many rows and columns there are, and below each
   name its type and how many cells are empty. Separator and encoding are found by themselves.
   Up to 50 MB (`table_max_bytes`); bigger files show as text, as before.
+- `→` once more goes into the table: a cell cursor, the whole cell below, typing filters the rows,
+  `S` (or a click on a name) sorts by a column, `Shift+←` `→` makes it narrower or wider, `Ctrl+C`
+  copies the cell and `C` the column. `F4` is quick edit there.
 
 ## [0.2.1] - 2027-01-01
 

@@ -107,6 +107,7 @@ impl App {
                 if into { self.go_to(&p) } else { self.go_to_item(&p) }
             }
             OnClick::Jump => self.open_jump(),
+            OnClick::Cell(row, col) => self.click_sheet(row, col),
             OnClick::Undo => self.undo_last(),
             OnClick::Redo => self.redo_last(),
             OnClick::UndoList => self.toggle_undo_list(),
@@ -243,6 +244,17 @@ impl App {
                 self.cmd.input.set(name);
                 self.cmd.pick = 0;
                 self.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
+            }
+            return;
+        }
+        // a table: the wheel scrolls it (a click: see click_area)
+        if let Mode::Table(s) = &mut self.mode {
+            if self.hits.preview.contains((x, y).into()) {
+                match m.kind {
+                    MouseEventKind::ScrollDown => (s.top, s.follow) = (s.top + 3, false),
+                    MouseEventKind::ScrollUp => (s.top, s.follow) = (s.top.saturating_sub(3), false),
+                    _ => {}
+                }
             }
             return;
         }
@@ -511,7 +523,7 @@ impl App {
         use crate::app::Scrolls;
         let b = *self.hits.scrollbars.iter().rev().find(|b| b.at.contains((x, y).into()))?;
         match &self.mode {
-            Mode::Normal | Mode::Input { .. } | Mode::Edit(_) | Mode::Command | Mode::Compare(_) | Mode::Search(_) => Some(b),
+            Mode::Normal | Mode::Input { .. } | Mode::Edit(_) | Mode::Table(_) | Mode::Command | Mode::Compare(_) | Mode::Search(_) => Some(b),
             Mode::MultiRename(_) => (b.scrolls == Scrolls::RenameNames).then_some(b),
             _ => None,
         }
@@ -567,6 +579,11 @@ impl App {
                     // one the drawing fills the view)
                     let line = if self.wrap && k >= 1.0 { b.total - 1 } else { offset };
                     self.preview_scroll = Some((e.path, line, 0));
+                }
+            }
+            crate::app::Scrolls::Sheet => {
+                if let Mode::Table(s) = &mut self.mode {
+                    (s.top, s.follow) = (offset, false);
                 }
             }
             crate::app::Scrolls::Panel => {

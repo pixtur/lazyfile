@@ -1354,6 +1354,7 @@ impl App {
             Mode::MultiRename(_) => self.on_multi_rename_key(k),
             Mode::Search(_) => self.on_search_key(k),
             Mode::Edit(_) => self.on_edit_key(k),
+            Mode::Table(_) => self.on_sheet_key(k),
             Mode::History(_) => self.on_history_key(k),
             Mode::Command => self.on_command_key(k),
             Mode::Compare(_) => self.on_compare_key(k),

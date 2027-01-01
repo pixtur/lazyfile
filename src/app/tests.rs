@@ -11169,3 +11169,156 @@ fn a_csv_file_shows_as_a_table_that_scrolls_under_its_header() {
     wait(&mut app, &|app| app.preview.as_ref().is_some_and(|p| matches!(p.body, crate::preview::Body::Text(_))));
     assert!(has(&screen(&mut app), "shown as text"));
 }
+
+/// An app reading `list.csv` with this text, and its screen.
+fn reading_csv(csv: &str, keys: &str) -> (tempfile::TempDir, App) {
+    let (d, mut app) = fixture();
+    let p = root(&d).join("list.csv");
+    std::fs::write(&p, csv).unwrap();
+    app.cfg.keys = keys.into();
+    app.reload();
+    app.go_to_item(&p);
+    csv_screen(&mut app);
+    app.ask_preview();
+    let end = Instant::now() + Duration::from_secs(10);
+    while app.preview.as_ref().is_none_or(|q| q.path != p) {
+        assert!(Instant::now() < end, "the preview never came");
+        if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+            app.on_msg(m);
+        }
+    }
+    app.on_key(key(KeyCode::Right));
+    csv_screen(&mut app);
+    (d, app)
+}
+
+fn csv_screen(app: &mut App) -> String {
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(130, 24)).unwrap();
+    term.draw(|f| crate::ui::draw(f, app)).unwrap();
+    let b = term.backend().buffer();
+    b.content.chunks(b.area.width as usize).map(|row| row.iter().map(|c| c.symbol()).collect::<String>() + "\n").collect()
+}
+
+/// The rows of the table gone into, the cells of its first column.
+fn sheet_rows(app: &App) -> Vec<String> {
+    let Mode::Table(s) = &app.mode else { panic!("not in the table") };
+    s.view.iter().map(|&r| s.table().cell(r as usize, 0)).collect()
+}
+
+const LAMPS: &str = "item,price,note\nlamp,12.5,blue and tall\nchair,7,\nbig lamp,100,\"two, lines\nof it\"\n";
+
+#[test]
+fn inside_a_table_typing_filters_and_s_sorts() {
+    let (_d, mut app) = reading_csv(LAMPS, "commander");
+    app.on_key(key(KeyCode::Right));
+    assert_eq!(sheet_rows(&app), ["lamp", "chair", "big lamp"]);
+    let shift = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::SHIFT);
+    app.on_key(key(KeyCode::Right));
+    app.on_key(shift('S'));
+    assert_eq!(sheet_rows(&app), ["chair", "lamp", "big lamp"]);
+    let s = csv_screen(&mut app);
+    if std::env::var_os("SHOW").is_some() {
+        println!("{s}");
+    }
+    assert!(s.contains("by price ↑") && s.contains("column 2 of 3"), "{s}");
+    app.on_key(shift('S'));
+    assert_eq!(sheet_rows(&app), ["big lamp", "lamp", "chair"]);
+    // the words of a row, in any order; the sorting stays
+    type_text(&mut app, "lamp");
+    assert_eq!(sheet_rows(&app), ["big lamp", "lamp"]);
+    assert!(csv_screen(&mut app).contains("2 of 3 rows"));
+    type_text(&mut app, " TALL");
+    assert_eq!(sheet_rows(&app), ["lamp"]);
+    type_text(&mut app, "x");
+    let s = csv_screen(&mut app);
+    assert!(s.contains("No row has this. Esc shows all 3"), "{s}");
+    // Esc: first the filter, then out; in again as it was left
+    app.on_key(key(KeyCode::Esc));
+    assert_eq!(sheet_rows(&app), ["big lamp", "lamp", "chair"]);
+    app.on_key(key(KeyCode::Esc));
+    assert!(matches!(app.mode, Mode::Normal) && app.reading);
+    app.on_key(key(KeyCode::Right));
+    assert_eq!(sheet_rows(&app), ["big lamp", "lamp", "chair"]);
+    app.on_key(shift('S'));
+    assert_eq!(sheet_rows(&app), ["lamp", "chair", "big lamp"], "as in the file again");
+}
+
+#[test]
+fn cells_and_columns_are_copied() {
+    let (_d, mut app) = reading_csv(LAMPS, "commander");
+    app.on_key(key(KeyCode::Right));
+    let ctrl = |c| KeyEvent::new(c, KeyModifiers::CONTROL);
+    app.on_key(key(KeyCode::End));
+    app.on_key(ctrl(KeyCode::Right));
+    app.on_key(ctrl(KeyCode::Char('c')));
+    assert_eq!(app.edit_clip, "two, lines\nof it");
+    // a column: only the rows shown, one line each
+    type_text(&mut app, "lamp");
+    app.on_key(KeyEvent::new(KeyCode::Char('C'), KeyModifiers::SHIFT));
+    assert_eq!(app.edit_clip, "blue and tall\ntwo, lines of it");
+    assert!(app.message.as_ref().unwrap().0.contains("2 cells of note"));
+}
+
+#[test]
+fn a_click_sorts_by_a_column_or_goes_to_a_cell() {
+    let (_d, mut app) = reading_csv(LAMPS, "commander");
+    let click = |app: &mut App, what: OnClick| {
+        csv_screen(app);
+        let r = app.hits.areas.iter().find(|(_, c)| *c == what).unwrap_or_else(|| panic!("{what:?} can't be clicked")).0;
+        app.on_mouse(MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: r.x, row: r.y, modifiers: KeyModifiers::NONE });
+    };
+    click(&mut app, OnClick::Cell(Some(2), 1));
+    let at = |app: &App| match &app.mode {
+        Mode::Table(s) => (s.table_row(), s.col),
+        _ => panic!("not in the table"),
+    };
+    assert_eq!(at(&app), (Some(2), 1));
+    click(&mut app, OnClick::Cell(None, 0));
+    assert_eq!(sheet_rows(&app), ["big lamp", "chair", "lamp"]);
+    assert_eq!(at(&app), (Some(2), 0), "the same row under the cursor");
+}
+
+#[test]
+fn inside_a_table_with_the_vim_keys() {
+    let (_d, mut app) = reading_csv(LAMPS, "vim");
+    for c in "llsG".chars() {
+        app.on_key(ch(c));
+    }
+    assert_eq!(sheet_rows(&app), ["chair", "lamp", "big lamp"]);
+    for c in "/chair".chars() {
+        app.on_key(ch(c));
+    }
+    assert_eq!(sheet_rows(&app), ["chair"]);
+    app.on_key(key(KeyCode::Enter));
+    app.on_key(ch('c'));
+    assert_eq!(app.edit_clip, "7");
+}
+
+#[test]
+fn closed_columns_scrolling_and_quick_edit_of_a_table() {
+    let mut csv = String::from("id,name\n");
+    (0..25_000).for_each(|i| csv.push_str(&format!("{i},row {i}\n")));
+    let (_d, mut app) = reading_csv(&csv, "commander");
+    app.on_key(key(KeyCode::Right));
+    app.on_key(key(KeyCode::Right));
+    app.on_key(KeyEvent::new(KeyCode::Left, KeyModifiers::SHIFT));
+    let s = csv_screen(&mut app);
+    assert!(!s.contains("row 1 "), "{s}");
+    app.on_key(KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT));
+    app.on_key(key(KeyCode::End));
+    let s = csv_screen(&mut app);
+    assert!(s.contains("row 24999") && s.contains("name"), "{s}");
+    // many rows: a worker filters them
+    type_text(&mut app, "24998");
+    let end = Instant::now() + Duration::from_secs(10);
+    while matches!(&app.mode, Mode::Table(s) if s.working) {
+        assert!(Instant::now() < end, "never done");
+        if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+            app.on_msg(m);
+        }
+    }
+    assert_eq!(sheet_rows(&app), ["24998"]);
+    app.on_key(key(KeyCode::F(4)));
+    let Mode::Edit(ed) = &app.mode else { panic!("quick edit") };
+    assert!(ed.lines.len() > 25_000);
+}

@@ -1,0 +1,302 @@
+//! Inside a table (`→` while reading a CSV file): a cell cursor, a filter, sorting, columns
+//! made narrower or wider, copying.
+use super::*;
+use crate::table::{Shape, Table};
+
+/// Up to this many rows are sorted and filtered at once; more in a worker, the rows before
+/// staying until it is done.
+const AT_ONCE: usize = 20_000;
+
+pub struct Sheet {
+    /// The file's preview, which holds the table.
+    pub preview: Arc<crate::preview::Preview>,
+    /// The rows shown have all of its words.
+    pub filter: TextInput,
+    /// The vim keys: typing goes into the filter.
+    pub typing: bool,
+    /// By this column, `true`: downwards. None: as in the file.
+    pub sort: Option<(usize, bool)>,
+    pub shapes: Vec<Shape>,
+    /// All rows, sorted, and those shown.
+    order: Arc<Vec<u32>>,
+    pub view: Arc<Vec<u32>>,
+    /// The cursor: which of the rows shown, which column.
+    pub row: usize,
+    pub col: usize,
+    /// The first row and column on screen.
+    pub top: usize,
+    pub left: usize,
+    /// Keep the cursor on screen (not while the wheel scrolls).
+    pub follow: bool,
+    /// A worker is at it; only its last answer counts.
+    pub working: bool,
+    asked: u64,
+    g_pending: bool,
+}
+
+/// The rows a worker sorted and filtered: for which question, all sorted, those shown.
+pub struct Rows {
+    asked: u64,
+    order: Arc<Vec<u32>>,
+    view: Arc<Vec<u32>>,
+}
+
+impl Sheet {
+    fn new(preview: Arc<crate::preview::Preview>) -> Option<Sheet> {
+        let crate::preview::Body::Table(t) = &preview.body else { return None };
+        let order = Arc::new((0..t.len() as u32).collect::<Vec<_>>());
+        let shapes = vec![Shape::Fitting; t.columns.len()];
+        Some(Sheet { view: order.clone(), order, shapes, preview, filter: TextInput::new(""), typing: false, sort: None, row: 0, col: 0, top: 0, left: 0, follow: true, working: false, asked: 0, g_pending: false })
+    }
+
+    pub fn table(&self) -> &Table {
+        match &self.preview.body {
+            crate::preview::Body::Table(t) => t,
+            _ => unreachable!("made from a table"),
+        }
+    }
+
+    /// The row of the table the cursor is on.
+    pub fn table_row(&self) -> Option<usize> {
+        self.view.get(self.row).map(|&r| r as usize)
+    }
+
+    fn words(&self) -> Vec<String> {
+        self.filter.text().split_whitespace().map(str::to_lowercase).collect()
+    }
+
+    /// Onto row `r` of the table, if it is shown.
+    fn go_to_row(&mut self, r: usize) -> bool {
+        let at = self.view.iter().position(|&v| v as usize == r);
+        if let Some(at) = at {
+            self.row = at;
+            self.follow = true;
+        }
+        at.is_some()
+    }
+
+    fn take(&mut self, rows: Rows) {
+        if rows.asked != self.asked {
+            return;
+        }
+        let on = self.table_row();
+        (self.order, self.view, self.working) = (rows.order, rows.view, false);
+        // (the same row under the cursor, if it is still there)
+        if !on.is_some_and(|r| self.go_to_row(r)) {
+            (self.row, self.top) = (0, 0);
+        }
+    }
+
+    fn step(&mut self, by: isize) {
+        self.row = self.row.saturating_add_signed(by).min(self.view.len().saturating_sub(1));
+    }
+}
+
+impl App {
+    /// The focused file's preview is a table.
+    pub(super) fn reading_table(&self) -> bool {
+        self.preview_entry().is_some_and(|e| self.preview.as_ref().is_some_and(|p| p.path == e.path && matches!(p.body, crate::preview::Body::Table(_))))
+    }
+
+    /// Into the table being previewed: as it was left, if the file is the same, else onto
+    /// the row found or the first one shown.
+    pub(super) fn open_sheet(&mut self) {
+        let Some(p) = self.preview.clone().filter(|_| self.reading_table()) else { return };
+        let found = self.read_find.take().and_then(|f| f.current).filter(|(path, _)| *path == p.path).map(|c| c.1);
+        let hit = self.grep_line(&p.path).map(|l| p.shown_line(l.saturating_sub(1) as usize));
+        let offset = self.preview_offset(&p.path);
+        let kept = self.sheet_kept.take().filter(|s| s.preview.path == p.path && s.preview.modified == p.modified);
+        let same = kept.is_some();
+        let Some(mut s) = kept.or_else(|| Sheet::new(p).map(Box::new)) else { return };
+        if !same || found.is_some() {
+            let row = found.or(hit).unwrap_or(offset);
+            if !s.go_to_row(row) {
+                s.filter.set("");
+                s.view = s.order.clone();
+                s.go_to_row(row);
+            }
+            s.top = s.row.min(offset);
+        }
+        // a search waits behind it, as behind quick edit
+        if matches!(self.mode, Mode::Search(_)) {
+            let Mode::Search(search) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
+            self.parked_search = Some(search);
+        }
+        self.reading = true;
+        self.mode = Mode::Table(s);
+    }
+
+    /// Back to reading the file, near the row the cursor was on.
+    pub(super) fn leave_sheet(&mut self) {
+        let Mode::Table(s) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
+        let top = s.table_row().map_or(0, |r| r.saturating_sub(s.row.saturating_sub(s.top)));
+        self.preview_scroll = Some((s.preview.path.clone(), top, 0));
+        self.sheet_kept = Some(s);
+        self.unpark_search();
+        self.reading = true;
+    }
+
+    /// A click on a column's name sorts by it, one on a cell goes there; from the preview
+    /// into the table first.
+    pub(super) fn click_sheet(&mut self, row: Option<usize>, col: usize) {
+        if !matches!(self.mode, Mode::Table(_)) {
+            self.open_sheet();
+        }
+        let Mode::Table(s) = &mut self.mode else { return };
+        s.col = col;
+        match row {
+            Some(r) => {
+                if !s.go_to_row(r) {
+                    s.filter.set("");
+                    s.view = s.order.clone();
+                    s.go_to_row(r);
+                }
+            }
+            None => self.sort_sheet(),
+        }
+    }
+
+    /// By the cursor's column: up, down, as in the file.
+    fn sort_sheet(&mut self) {
+        let Mode::Table(s) = &mut self.mode else { return };
+        s.sort = match s.sort {
+            Some((c, false)) if c == s.col => Some((c, true)),
+            Some((c, true)) if c == s.col => None,
+            _ => Some((s.col, false)),
+        };
+        self.sheet_rows(true);
+    }
+
+    /// The rows sorted (`sort`: anew) and filtered.
+    fn sheet_rows(&mut self, sort: bool) {
+        let Mode::Table(s) = &mut self.mode else { return };
+        // (a worker still sorting: its order isn't here yet)
+        let sort = sort || s.working;
+        s.asked += 1;
+        let (asked, by, words, preview, order) = (s.asked, s.sort, s.words(), s.preview.clone(), s.order.clone());
+        let make = move || {
+            let crate::preview::Body::Table(t) = &preview.body else { return None };
+            let order = if sort { Arc::new(t.order(by)) } else { order };
+            let view = if words.is_empty() { order.clone() } else { Arc::new(t.matching(&words, &order)) };
+            Some(Rows { asked, order, view })
+        };
+        if s.table().len() <= AT_ONCE {
+            if let Some(rows) = make() {
+                s.take(rows);
+            }
+            return;
+        }
+        s.working = true;
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            if let Some(rows) = make() {
+                let _ = tx.send(Msg::Sheet(rows));
+            }
+        });
+    }
+
+    pub(super) fn sheet_done(&mut self, rows: Rows) {
+        if let Mode::Table(s) = &mut self.mode {
+            s.take(rows);
+        } else if let Some(s) = &mut self.sheet_kept {
+            s.take(rows);
+        }
+    }
+
+    pub(super) fn on_sheet_key(&mut self, k: KeyEvent) {
+        let vim = self.cfg.vim_keys();
+        let page = (self.hits.preview.height as isize - 1).max(1);
+        let Mode::Table(s) = &mut self.mode else { return };
+        s.follow = true;
+        let shift = k.modifiers.contains(KeyModifiers::SHIFT);
+        let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+        let plain = !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+        let g = std::mem::take(&mut s.g_pending);
+        // the vim keys, while nothing is typed: as the others
+        let (code, shift) = match k.code {
+            KeyCode::Char(c) if vim && plain && !s.typing => match c {
+                'h' => (KeyCode::Left, false),
+                'j' => (KeyCode::Down, false),
+                'k' => (KeyCode::Up, false),
+                'l' => (KeyCode::Right, false),
+                'H' => (KeyCode::Left, true),
+                'L' => (KeyCode::Right, true),
+                'G' => (KeyCode::End, false),
+                'g' if g => (KeyCode::Home, false),
+                'g' => return s.g_pending = true,
+                '/' => return s.typing = true,
+                's' => (KeyCode::Char('S'), true),
+                'c' => (KeyCode::Char('C'), true),
+                'S' | 'C' => (k.code, true),
+                _ => return,
+            },
+            c => (c, shift),
+        };
+        let last = s.table().columns.len().saturating_sub(1);
+        let typing = vim && s.typing;
+        match code {
+            KeyCode::Up => s.step(-1),
+            KeyCode::Down => s.step(1),
+            KeyCode::PageUp => s.step(-page),
+            KeyCode::PageDown => s.step(page),
+            KeyCode::Home => s.step(isize::MIN),
+            KeyCode::End => s.step(isize::MAX),
+            // as wide as its cells, as fits, closed
+            KeyCode::Left if shift => s.shapes[s.col] = if s.shapes[s.col] == Shape::Full { Shape::Fitting } else { Shape::Closed },
+            KeyCode::Right if shift => s.shapes[s.col] = if s.shapes[s.col] == Shape::Closed { Shape::Fitting } else { Shape::Full },
+            KeyCode::Left if ctrl => s.col = 0,
+            KeyCode::Right if ctrl => s.col = last,
+            KeyCode::Left => s.col = s.col.saturating_sub(1),
+            KeyCode::Right => s.col = (s.col + 1).min(last),
+            KeyCode::Char('c') if ctrl => self.copy_from_sheet(false),
+            KeyCode::Char('C') if plain && !typing => self.copy_from_sheet(true),
+            KeyCode::Char('S') if plain && !typing => self.sort_sheet(),
+            KeyCode::F(4) => {
+                self.leave_sheet();
+                self.start_edit();
+            }
+            KeyCode::Enter => s.typing = false,
+            KeyCode::Esc if s.typing || !s.filter.text().is_empty() => {
+                s.typing = false;
+                s.filter.set("");
+                self.sheet_rows(false);
+            }
+            KeyCode::Esc => self.leave_sheet(),
+            KeyCode::Char(_) if !plain && !(ctrl && matches!(code, KeyCode::Char('u' | 'w'))) => {}
+            KeyCode::Char(_) | KeyCode::Backspace => {
+                let was = s.words();
+                s.filter.on_key(k);
+                if s.words() != was {
+                    self.sheet_rows(false);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The cell under the cursor onto the clipboard, or its column: the rows shown, a line
+    /// each.
+    fn copy_from_sheet(&mut self, column: bool) {
+        let Mode::Table(s) = &self.mode else { return };
+        let (t, col) = (s.table(), s.col);
+        let (text, what) = if column {
+            let n = s.view.len();
+            let cells: Vec<String> = s.view.iter().map(|&r| t.cell(r as usize, col).replace("\r\n", " ").replace(['\n', '\r'], " ")).collect();
+            (cells.join("\n"), format!("{} cell{} of {}", crate::ui::group_digits(n as u64), if n == 1 { "" } else { "s" }, t.columns[col].name))
+        } else {
+            let Some(r) = s.table_row() else { return };
+            (t.cell(r, col), "The cell".to_string())
+        };
+        if text.is_empty() {
+            return self.info("Nothing to copy: empty");
+        }
+        self.edit_clip = text.clone();
+        if !cfg!(test) {
+            let Some(c) = self.clipboard() else { return };
+            if let Err(e) = c.set_text(text) {
+                return self.fail(format!("Can't copy: {e}"));
+            }
+        }
+        self.info(format!("{what} on the clipboard"));
+    }
+}

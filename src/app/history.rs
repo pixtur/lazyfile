@@ -392,6 +392,7 @@ impl App {
             Mode::Input { .. } => ("prompt", None),
             Mode::MultiRename(_) => ("rename several", Some("renaming")),
             Mode::Edit(_) => ("quick edit", None),
+            Mode::Table(_) => ("table", None),
             Mode::Compare(_) => ("compare", Some("compare")),
             Mode::Conflict { .. } => ("names taken", None),
             Mode::Names { .. } => ("names the drive can't hold", None),
