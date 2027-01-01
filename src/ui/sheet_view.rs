@@ -226,5 +226,5 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
     let lines = if rest > 0 && stuck.lines_below == 0 { rows.len() - rest } else { rows.len() };
     preview_view::table_clicks(&mut app.hits.areas, &layout, Rect { y: area.y, height: lines as u16 + 2, ..body }, |k| near(k).map(|r| r as usize));
     app.hits.preview = Rect { height: h as u16, ..body };
-    scrollbar(f, &mut app.hits.scrollbars, Rect { y: body.y, height: body.height, ..panel }, crate::app::Scrolls::Sheet, [len, h, top], SURFACE1);
+    scrollbar(f, &mut app.hits.scrollbars, Rect { y: body.y, height: body.height, ..panel }, crate::app::Scrolls::Sheet, [len, h, top], LAVENDER);
 }

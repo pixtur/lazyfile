@@ -49,7 +49,7 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
         app.hits.areas.push((Rect { y: body.y + k as u16, height: 1, ..body }, crate::app::OnClick::Node(top + k)));
     }
     app.hits.preview = body;
-    scrollbar(f, &mut app.hits.scrollbars, Rect { y: body.y, height: body.height, ..panel }, crate::app::Scrolls::Tree, [len, h, top], SURFACE1);
+    scrollbar(f, &mut app.hits.scrollbars, Rect { y: body.y, height: body.height, ..panel }, crate::app::Scrolls::Tree, [len, h, top], LAVENDER);
 }
 
 /// The cursor's bar: brightens what is below it, so the tables a row is in stay to be seen. What

@@ -11670,6 +11670,12 @@ fn what_opens_at_the_bottom_of_the_tree_comes_on_screen() {
     app.on_key(key(KeyCode::Right));
     csv_screen(&mut app);
     assert_eq!(at(&app), (row - 1, top));
+    // the scrollbar has the color of the frame it is on
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(130, 24)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let b = term.backend().buffer();
+    let bar = (0..24).map(|y| &b[(129, y)]).filter(|c| matches!(c.symbol(), "│" | "┃")).collect::<Vec<_>>();
+    assert!(bar.iter().any(|c| c.symbol() == "┃") && bar.iter().all(|c| c.fg == crate::theme::LAVENDER), "{bar:?}");
 }
 
 #[test]
