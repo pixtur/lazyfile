@@ -199,7 +199,7 @@ fn mp4(path: &Path) -> Option<Media> {
                 let b = head::<32>(&mut f, at, to)?;
                 let (scale, long) = if b[0] == 1 { (be32(&b, 20), u64::from_be_bytes(b[24..32].try_into().ok()?)) } else { (be32(&b, 12), be32(&b, 16) as u64) };
                 // (0: not known, as in a recording in pieces)
-                out.secs = (scale > 0 && long > 0 && long < u32::MAX as u64 * 1000).then(|| (long as f64 / scale as f64) as f32);
+                out.secs = (scale > 0 && long > 0 && long < u32::MAX as u64 * 1000).then_some((long as f64 / scale as f64) as f32);
             }
             b"trak" => {
                 let Some((at, to)) = inside(&mut f, at, to, b"tkhd") else { continue };
@@ -282,7 +282,7 @@ fn flac(path: &Path) -> Option<f64> {
     }
     let packed = u64::from_be_bytes(b[18..26].try_into().ok()?);
     let (rate, samples) = (packed >> 44, packed & 0xf_ffff_ffff);
-    (rate > 0 && samples > 0).then(|| samples as f64 / rate as f64)
+    (rate > 0 && samples > 0).then_some(samples as f64 / rate as f64)
 }
 
 /// Vorbis or Opus: the last page says how many samples came before its end.

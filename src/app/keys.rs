@@ -1483,6 +1483,36 @@ impl App {
         }
     }
 
+    /// The time left until a drive being ejected is written out (`~2min left`), once known.
+    pub fn eject_left(&self, d: &crate::drives::Drive) -> Option<String> {
+        use std::sync::atomic::Ordering::Relaxed;
+        if self.ejecting.get(&d.root) != Some(&true) {
+            return None;
+        }
+        let label = eject_label(d);
+        let w = self.works.iter().rfind(|w| !w.over() && w.label == label)?;
+        crate::ui::footer::time_left(w.done.load(Relaxed), w.total.load(Relaxed), w.started.elapsed())
+    }
+
+    /// What the jump list says about a drive that is being written to (`writing… ~30s left`):
+    /// by a copy, by ejecting it, or by the system, which still has some of it in memory
+    /// (also from other programs). None: nothing is on its way there.
+    pub fn write_note(&self, d: &crate::drives::Drive) -> Option<String> {
+        let copy = self.progress.as_ref().filter(|p| self.pending > 0 && p.dest.as_ref().is_some_and(|t| t.starts_with(&d.root)));
+        let left = if let Some(p) = copy {
+            let since = self.progress_clock.as_ref().filter(|((l, t), _)| *l == p.label && *t == p.total).map(|(_, at)| at.elapsed());
+            since.and_then(|s| crate::ui::footer::time_left(p.done, p.total, s))
+        } else if self.ejecting.get(&d.root) == Some(&true) {
+            match self.eject_left(d) {
+                Some(l) => Some(l),
+                None => return Some("ejecting…".into()),
+            }
+        } else {
+            Some(crate::ui::footer::left_text(*self.writing.get(&d.root)?))
+        };
+        Some(left.map_or("writing…".into(), |l| format!("writing… {l}")))
+    }
+
     /// Eject the drive at `root`: now, or when the running operations are done (they may
     /// still be writing to it).
     pub(super) fn eject_drive(&mut self, root: &Path) {
@@ -1514,7 +1544,9 @@ impl App {
         }
         self.eject_warned = false;
         self.info(format!("Ejecting {}: don't pull it out yet", d.label));
-        let doing = self.begin(crate::work::Work { label: format!("Ejecting {}", d.label), can_stop: false, ..Default::default() });
+        let doing = self.begin(crate::work::Work { label: eject_label(&d), can_stop: false, about: true, steady: true, ..Default::default() });
+        #[cfg(target_os = "linux")]
+        crate::drives::follow_writing(&d.root, doing.0.clone());
         let (tx, pause, let_go) = (self.tx.clone(), self.pause.clone(), self.sizes.let_go());
         std::thread::spawn(move || {
             // (a folder being counted there would keep it in use)
@@ -1525,6 +1557,11 @@ impl App {
             let _ = tx.send(Msg::Ejected(d.label.clone(), d.root.clone(), res));
         });
     }
+}
+
+/// What the work of ejecting a drive is called.
+fn eject_label(d: &crate::drives::Drive) -> String {
+    format!("Ejecting {}", d.label)
 }
 
 /// The commands run last that the command panel lists first.

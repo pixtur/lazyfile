@@ -456,7 +456,10 @@ space; the free space turns peach when less than 15 % is left and red below 5 %
 (`drive_low_free`), in the jump list as on the bottom of the list's frame (for the
 drive you're on). An external drive also says whether it has an [index](#folder-sizes): `(indexed)`,
 `(indexing…)`, or `(add index)`, which a click or `Ctrl+X` does (`(finish index)`: one stopped
-halfway). A drive you use often can be a bookmark with a number like any folder.
+halfway). While something is written to it, it says so instead, with the time left:
+`(writing… ~30s left)`; for a lazyfile copy on every system, on Linux also for what other programs
+wrote and the system still has in memory (at most that long: other drives' share counts too).
+A drive you use often can be a bookmark with a number like any folder.
 
 On Linux, what is copied, moved or unpacked to a stick, a card or a USB disk is written out as it goes:
 the bar shows what has arrived there, not what waits in the computer's memory, and the
@@ -480,7 +483,8 @@ move only offers collecting (its originals would go): copy instead.
 the end of its row. While it waits for a copy the icon is a dot, then a spinner until the
 drive is gone. lazyfile waits until running copies are
 done, leaves the drive if you're on it, writes out what's still cached (after a big copy
-by another program this can take minutes: wait for the message), unmounts it and powers the stick off, through `udisksctl` when installed (else `gio` or
+by another program this can take minutes: on Linux the time left is shown; wait for the
+message), unmounts it and powers the stick off, through `udisksctl` when installed (else `gio` or
 `umount`; on macOS `diskutil`). The message tells you when it's safe to pull out. The jump list stays open.
 If another program still has a folder or file open on the drive, the message names it
 (`in use by doublecmd: close it there, then eject again`).

@@ -34,6 +34,21 @@ impl Work {
         self.done.fetch_add(bytes, Relaxed);
     }
 
+    /// Writing out a drive: `done` bytes so far, at most `waiting` to come. (Little: no
+    /// total, it is over at once.)
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub fn writing(&self, done: u64, waiting: u64) {
+        const LITTLE: u64 = 4 << 20;
+        let before = self.total.load(Relaxed);
+        if before == 0 && waiting < LITTLE {
+            return;
+        }
+        let total = done + waiting;
+        // (never up again: what others write meanwhile isn't this drive's)
+        self.total.store(if before == 0 { total } else { total.min(before.max(done)) }, Relaxed);
+        self.done.store(done, Relaxed);
+    }
+
     /// Stopped with this one, but counted apart: for reading whose bytes aren't progress.
     pub fn quiet(&self) -> Work {
         Work { stop: self.stop.clone(), ..Work::default() }

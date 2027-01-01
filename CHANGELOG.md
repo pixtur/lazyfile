@@ -28,6 +28,9 @@
 - Ejecting on Linux: the drive stays in the jump list, with the spinner, until the last file is
   written. It vanished when unmounting began, and a stick pulled out then had empty files on
   it. What couldn't be written is an error now, and quitting meanwhile warns first.
+- The jump list says when a drive is being written to, and the time left: `(writing… ~30s left)`.
+  On Linux also while it is ejected (the footer shows how far that is), and when another
+  program's copy is still in memory.
 - Linux: copying to a stick, card or USB disk shows what has arrived there, and is done when
   everything is written. The bar used to run ahead, with gigabytes still in memory at the end.
 - Linux: after deleting many files on an exFAT or FAT stick it couldn't be ejected ("target is

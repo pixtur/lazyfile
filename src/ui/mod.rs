@@ -435,7 +435,7 @@ mod editor_view;
 mod list;
 mod search_view;
 mod preview_view;
-mod footer;
+pub mod footer;
 pub(crate) mod dialogs;
 pub mod layout;
 #[cfg(test)]

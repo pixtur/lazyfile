@@ -1277,6 +1277,7 @@ impl App {
                     c.diffs.insert(rel, d);
                 }
             }
+            Msg::Writing(w) => self.writing = w,
             Msg::Ejected(label, root, res) => {
                 self.ejecting.remove(&root);
                 match res {

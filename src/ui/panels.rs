@@ -445,9 +445,13 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
         let name = if own { r.label.clone() } else { format!("{folder}/") };
         // a drive: whether it has an index (in a narrow list its free space goes first)
         let free_w = drive.map_or(0, |d| if d.read_only { 11 } else { format!("  {} free", crate::listing::rough_size(d.free)).width() });
-        let note = drive.and_then(|d| app.index_note(&d.root)).filter(|(t, _)| name.width() + t.width() + 4 + free_w <= w);
-        let note_w = note.map_or(0, |(t, _)| t.width() + 3);
-        if let Some((t, true)) = note {
+        // being written to: that first, and its free space only where there is room for both
+        let writing = drive.and_then(|d| app.write_note(d));
+        let tight = writing.as_ref().is_some_and(|t| name.width() + t.width() + 4 + free_w > w);
+        let free_w = if tight { 0 } else { free_w };
+        let note = writing.map(|t| (std::borrow::Cow::Owned(t), false)).or_else(|| drive.and_then(|d| app.index_note(&d.root)).map(|(t, offer)| (t.into(), offer))).filter(|(t, _)| name.width() + t.width() + 4 + free_w <= w);
+        let note_w = note.as_ref().map_or(0, |(t, _)| t.width() + 3);
+        if let Some((t, true)) = &note {
             let x: usize = spans.iter().map(|s| s.width()).sum::<usize>() + name.width() + 1;
             notes.push((i, x as u16, t.width() as u16 + 2, r.path.clone()));
         }
@@ -467,9 +471,9 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
         let name = trunc(&name, w.saturating_sub(here.width()));
         // where it is: the parent for a folder's name, the whole path for an own name
         // (a drive: its free space, colored as it runs low; read-only: that)
-        let parent_full = if let Some(d) = drive {
+        let parent_full = if let Some(d) = drive.filter(|_| !tight) {
             if d.read_only { "  read-only".to_string() } else { format!("  {} free", crate::listing::rough_size(d.free)) }
-        } else if matches!(r.kind, JumpKind::Collection | JumpKind::Add) || r.label == crate::ui::tilde(&r.path) {
+        } else if tight || matches!(r.kind, JumpKind::Collection | JumpKind::Add) || r.label == crate::ui::tilde(&r.path) {
             // (where the collection's file is kept says nothing; the others say it already)
             String::new()
         } else if own {

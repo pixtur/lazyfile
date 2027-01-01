@@ -361,8 +361,12 @@ pub fn time_left(done: u64, total: u64, elapsed: std::time::Duration) -> Option<
     if done == 0 || total <= done || elapsed < std::time::Duration::from_secs(3) {
         return None;
     }
-    let secs = elapsed.as_secs_f64() * (total - done) as f64 / done as f64;
-    Some(match secs as u64 {
+    Some(left_text((elapsed.as_secs_f64() * (total - done) as f64 / done as f64) as u64))
+}
+
+/// Seconds to go, as roughly as they are known.
+pub fn left_text(secs: u64) -> String {
+    match secs {
         0..10 => "a few s left".to_string(),
         // (rounded up, and never "60s" or "60min")
         s @ 10..=55 => format!("~{}s left", s.div_ceil(5) * 5),
@@ -371,14 +375,14 @@ pub fn time_left(done: u64, total: u64, elapsed: std::time::Duration) -> Option<
             t if t % 10 == 0 => format!("~{}h left", t / 10),
             t => format!("~{}.{}h left", t / 10, t % 10),
         },
-    })
+    }
 }
 
 /// The bar and percent of an operation: [`progress_bar`] with the large file it is at.
 pub(super) fn progress_spans(p: &crate::ops::Progress, bg: Color) -> Vec<Span<'static>> {
     let (done, size) = p.file;
     // (the only file: the bar says it already)
-    let file = (size > 0 && size < p.total / 20 * 19).then(|| done as f64 / size as f64);
+    let file = (size > 0 && size < p.total / 20 * 19).then_some(done as f64 / size as f64);
     let mut v = progress_bar(p.done as f64 / p.total as f64, file, 10, blink(), bg);
     v.push(Span::styled(format!(" {:>4}", format!("{}{}%", if p.about { "~" } else { "" }, (p.done * 100 / p.total).min(100))), fg(YELLOW)));
     v

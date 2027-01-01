@@ -294,6 +294,38 @@ fn device(p: &Path) -> Option<PathBuf> {
     std::fs::canonicalize(format!("/sys/dev/block/{}:{}", libc::major(dev), libc::minor(dev))).ok()
 }
 
+/// How far writing out the drive at `root` is, kept in `work` until it is over: what its
+/// device has written since, against what the system still holds in memory. That counts
+/// every drive's, so the total is at most this, and shrinks as others are written.
+#[cfg(target_os = "linux")]
+pub fn follow_writing(root: &Path, work: std::sync::Arc<crate::work::Work>) {
+    // (found now: the device stays when the drive is off the mount table)
+    let Some(stat) = device(root).map(|d| d.join("stat")) else { return };
+    let written = move || written_bytes(&std::fs::read_to_string(&stat).ok()?);
+    let waiting = || waiting_bytes(&std::fs::read_to_string("/proc/meminfo").ok()?);
+    let Some(start) = written() else { return };
+    std::thread::spawn(move || {
+        while !work.over() {
+            let (Some(now), Some(waiting)) = (written(), waiting()) else { return };
+            work.writing(now.saturating_sub(start), waiting);
+            std::thread::sleep(Duration::from_millis(250));
+        }
+    });
+}
+
+/// Bytes written, from a block device's `stat` (its 7th number: sectors of 512 bytes).
+#[cfg(target_os = "linux")]
+fn written_bytes(stat: &str) -> Option<u64> {
+    Some(stat.split_whitespace().nth(6)?.parse::<u64>().ok()? * 512)
+}
+
+/// Bytes in memory not yet on any drive, from /proc/meminfo.
+#[cfg(target_os = "linux")]
+fn waiting_bytes(meminfo: &str) -> Option<u64> {
+    let kb = |name: &str| meminfo.lines().find_map(|l| l.strip_prefix(name)?.split_whitespace().next()?.parse::<u64>().ok());
+    Some((kb("Dirty:")? + kb("Writeback:")?) * 1024)
+}
+
 #[cfg(target_os = "linux")]
 fn on_usb(p: &Path) -> bool {
     device(p).is_some_and(|at| at.iter().any(|c| c.to_string_lossy().starts_with("usb")))
@@ -353,6 +385,7 @@ pub fn fat_name_ok(name: &str) -> bool {
 /// The commands that eject a drive, tried in order until one unmounts it: udisks
 /// (unmount, then power off the stick, as the desktop does), gio, plain umount. The
 /// second command of a pair (power off) may fail: unmounted is safe to pull.
+#[cfg_attr(windows, allow(dead_code))]
 pub fn eject_commands(d: &Drive, have: impl Fn(&str) -> bool) -> Vec<Vec<String>> {
     let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<String>>();
     let root = d.root.to_string_lossy().into_owned();
@@ -883,14 +916,59 @@ mod win {
     }
 }
 
+/// What the system writes to a drive, from one look to the next.
+#[derive(Default)]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+struct Flow {
+    /// Bytes written by then.
+    last: Option<u64>,
+    /// Bytes a second, evened out.
+    rate: f64,
+}
+
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+impl Flow {
+    /// `secs` later: `written` in all, and `waiting` in memory (for any drive). The seconds
+    /// it still takes, at most; None when next to nothing is on its way.
+    fn look(&mut self, written: u64, waiting: u64, secs: f64) -> Option<u64> {
+        // (less is a file's date or a journal, not a copy)
+        const LITTLE: f64 = 512.0 * 1024.0;
+        let rate = self.last.replace(written).map_or(0.0, |l| written.saturating_sub(l) as f64 / secs);
+        if rate < LITTLE || waiting < 4 << 20 {
+            self.rate = 0.0;
+            return None;
+        }
+        self.rate = if self.rate == 0.0 { rate } else { (self.rate + rate) / 2.0 };
+        Some((waiting as f64 / self.rate) as u64)
+    }
+}
+
+/// The drives being written to, with the seconds to go.
+#[cfg(target_os = "linux")]
+fn look_at_writing(drives: &[Drive], flows: &mut std::collections::HashMap<PathBuf, Flow>, secs: f64) -> std::collections::HashMap<PathBuf, u64> {
+    flows.retain(|r, _| drives.iter().any(|d| d.root == *r));
+    let Some(waiting) = std::fs::read_to_string("/proc/meminfo").ok().and_then(|t| waiting_bytes(&t)) else { return Default::default() };
+    let look = |d: &Drive| {
+        let written = written_bytes(&std::fs::read_to_string(device(&d.root)?.join("stat")).ok()?)?;
+        Some((d.root.clone(), flows.entry(d.root.clone()).or_default().look(written, waiting, secs)?))
+    };
+    drives.iter().filter_map(look).collect()
+}
+
+#[cfg(not(target_os = "linux"))]
+fn look_at_writing(_: &[Drive], _: &mut std::collections::HashMap<PathBuf, Flow>, _: f64) -> std::collections::HashMap<PathBuf, u64> {
+    Default::default()
+}
+
 /// Poll the drives every two seconds; `out` gets the list whenever it changed (drives
-/// came or went, or their free space moved).
-pub fn watch(roots: Vec<PathBuf>, phones: bool, out: impl Fn(Vec<Drive>) + Send + 'static, note: impl Fn(String) + Send + 'static) {
+/// came or went, or their free space moved), `writing` those the system writes to.
+pub fn watch(roots: Vec<PathBuf>, phones: bool, out: impl Fn(Vec<Drive>) + Send + 'static, note: impl Fn(String) + Send + 'static, writing: impl Fn(std::collections::HashMap<PathBuf, u64>) + Send + 'static) {
     std::thread::Builder::new()
         .name("drives".into())
         .spawn(move || {
             let mut last: Option<Vec<Drive>> = None;
             let mut failed = Vec::new();
+            let (mut flows, mut wrote, mut looked) = (Default::default(), Default::default(), std::time::Instant::now());
             loop {
                 // phones plugged in are mounted (and unmounted when they're gone)
                 if phones {
@@ -901,6 +979,12 @@ pub fn watch(roots: Vec<PathBuf>, phones: bool, out: impl Fn(Vec<Drive>) + Send 
                     }
                 }
                 let now = scan(&roots);
+                let w = look_at_writing(&now, &mut flows, looked.elapsed().as_secs_f64().max(0.1));
+                looked = std::time::Instant::now();
+                if w != wrote {
+                    writing(w.clone());
+                    wrote = w;
+                }
                 if last.as_ref() != Some(&now) {
                     out(now.clone());
                     last = Some(now);
@@ -914,6 +998,17 @@ pub fn watch(roots: Vec<PathBuf>, phones: bool, out: impl Fn(Vec<Drive>) + Send 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tells_how_long_a_drive_is_still_written_to() {
+        const MIB: u64 = 1 << 20;
+        let mut f = Flow::default();
+        assert_eq!(f.look(500 * MIB, 300 * MIB, 2.0), None, "nothing to compare with yet");
+        assert_eq!(f.look(520 * MIB, 300 * MIB, 2.0), Some(30));
+        assert_eq!(f.look(560 * MIB, 150 * MIB, 2.0), Some(10), "evened out: 15 MiB/s");
+        assert_eq!(f.look(560 * MIB, 150 * MIB, 2.0), None, "what waits isn't for this one");
+        assert_eq!(f.look(600 * MIB, MIB, 2.0), None, "over in a moment");
+    }
 
     #[test]
     fn the_path_line_names_a_drive_letter_alone() {
@@ -1055,6 +1150,14 @@ tmpfs /run/media/me/tmp tmpfs rw 0 0
         let d = Drive { root: PathBuf::from("/"), label: "C:".into(), fs: "ntfs".into(), dev: String::new(), free: 0, total: 0, read_only: false, internal: true };
         assert!(cant_eject(&d).unwrap().contains("built-in"));
         assert_eq!(cant_eject(&Drive { internal: false, ..d }), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn reads_what_was_written_and_what_waits() {
+        assert_eq!(written_bytes("  176  2480 6577 192 1579 382 2000 217111 2 111678 217304 0 0\n"), Some(1_024_000));
+        assert_eq!(written_bytes(""), None);
+        assert_eq!(waiting_bytes("MemFree: 5 kB\nDirty:    700 kB\nWriteback:    24 kB\nWritebackTmp: 9 kB\n"), Some(724 * 1024));
     }
 
     #[cfg(target_os = "linux")]

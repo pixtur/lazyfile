@@ -208,6 +208,7 @@ fn main() -> Result<()> {
     app.ask_icons_at_first();
     let tx = app.tx.clone();
     let tx2 = app.tx.clone();
+    let tx3 = app.tx.clone();
     drives::watch(
         drive_roots,
         mount_phones,
@@ -216,6 +217,9 @@ fn main() -> Result<()> {
         },
         move |n| {
             let _ = tx2.send(app::Msg::Note(n));
+        },
+        move |w| {
+            let _ = tx3.send(app::Msg::Writing(w));
         },
     );
     let prev_hook = std::panic::take_hook();

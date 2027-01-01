@@ -55,6 +55,8 @@ pub enum Msg {
     Grep(u64, Vec<crate::search::GrepHit>, bool),
     /// The mounted drives changed.
     Drives(Vec<crate::drives::Drive>),
+    /// The drives the system is writing to, and the seconds that still takes.
+    Writing(HashMap<PathBuf, u64>),
     /// A comparison finished (its run).
     Compared(u64, crate::compare::Outcome),
     /// Rows a comparison found so far (its run).
@@ -1413,6 +1415,8 @@ pub struct App {
     /// Drives being ejected: true: being unmounted now; false: when the running operations
     /// are done.
     pub(crate) ejecting: HashMap<PathBuf, bool>,
+    /// The drives the system is writing to now: seconds to go.
+    writing: HashMap<PathBuf, u64>,
     /// The drives as found last; `drives` also has those still being ejected.
     drives_found: Option<Vec<crate::drives::Drive>>,
     /// Quitting was asked for while a drive is being ejected, and answered.
@@ -1664,6 +1668,7 @@ impl App {
             drives: Vec::new(),
             drives_seen: false,
             ejecting: HashMap::new(),
+            writing: HashMap::new(),
             drives_found: None,
             eject_warned: false,
             wrap: cfg.wrap,

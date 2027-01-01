@@ -10932,3 +10932,47 @@ fn a_drive_stays_listed_until_its_eject_is_over() {
         assert_eq!(app.drives.len(), left);
     }
 }
+
+#[test]
+fn ejecting_shows_the_time_left() {
+    let (d, mut app) = fixture();
+    let stick = crate::drives::Drive { root: d.path().join("stick"), label: "STICK".into(), fs: "exfat".into(), dev: String::new(), free: 1, total: 2, read_only: false, internal: false };
+    app.drives = vec![stick.clone()];
+    let started = Instant::now() - Duration::from_secs(10);
+    let doing = app.begin(crate::work::Work { label: "Ejecting STICK".into(), can_stop: false, about: true, steady: true, started, ..Default::default() });
+    let mib = 1 << 20;
+    // (little to write: nothing to say)
+    doing.0.writing(mib, mib);
+    app.ejecting.insert(stick.root.clone(), true);
+    assert_eq!(app.eject_left(&stick), None);
+    // 100 of 400 MiB in 10 s
+    doing.0.writing(0, 400 * mib);
+    doing.0.writing(100 * mib, 300 * mib);
+    assert_eq!(app.eject_left(&stick).as_deref(), Some("~30s left"));
+    // another program writes elsewhere: not this drive's; another drive is done: less to come
+    doing.0.writing(100 * mib, 900 * mib);
+    assert_eq!(app.eject_left(&stick).as_deref(), Some("~30s left"));
+    doing.0.writing(200 * mib, 100 * mib);
+    assert_eq!(app.eject_left(&stick).as_deref(), Some("a few s left"));
+    app.mode = Mode::Normal;
+    app.on_key(ch('`'));
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let text: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+    assert!(text.contains("STICK (writing… a few s left)"), "{text}");
+    drop(doing);
+    assert_eq!(app.write_note(&stick).as_deref(), Some("ejecting…"), "not known, or about over");
+    app.ejecting.clear();
+    assert_eq!(app.write_note(&stick), None);
+    // another program's copy, still in memory
+    app.on_msg(Msg::Writing(HashMap::from([(stick.root.clone(), 32)])));
+    assert_eq!(app.write_note(&stick).as_deref(), Some("writing… ~35s left"));
+    app.on_msg(Msg::Writing(HashMap::new()));
+    // a copy of our own, there and elsewhere
+    app.pending = 1;
+    app.progress = Some(crate::ops::Progress { label: "Copy".into(), done: 100, total: 400, bytes: true, dest: Some(stick.root.join("photos")), ..Default::default() });
+    app.progress_clock = Some((("Copy".into(), 400), Instant::now() - Duration::from_secs(10)));
+    assert_eq!(app.write_note(&stick).as_deref(), Some("writing… ~30s left"));
+    app.progress.as_mut().unwrap().dest = Some(d.path().join("out"));
+    assert_eq!(app.write_note(&stick), None);
+}
