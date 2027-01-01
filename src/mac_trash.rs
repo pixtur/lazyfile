@@ -186,7 +186,9 @@ fn by_finder(at: &Path, to: &Path) -> Result<()> {
     }
     // (the paths as arguments: nothing in a name is read as script)
     let out = std::process::Command::new("osascript")
-        .args(["-e", "on run argv", "-e", "tell application \"Finder\" to move (POSIX file (item 1 of argv)) to (POSIX file (item 2 of argv))", "-e", "end run"])
+        .args(["-e", "on run argv", "-e", "set {a, b} to {POSIX file (item 1 of argv), POSIX file (item 2 of argv)}"])
+        // (named before: inside, the Finder looks for an item of its own called that)
+        .args(["-e", "tell application \"Finder\" to move a to b", "-e", "end run"])
         .args([at, dir])
         .output()?;
     if !out.status.success() {
