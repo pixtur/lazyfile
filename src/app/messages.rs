@@ -1201,6 +1201,7 @@ impl App {
                     }
                 }
                 self.drives_seen = true;
+                self.drives_found = Some(d.clone());
                 self.set_drives(d);
                 self.attach_indexes();
             }
@@ -1280,11 +1281,18 @@ impl App {
                 self.ejecting.remove(&root);
                 match res {
                     Ok(off) => {
-                        let left = self.drives.iter().filter(|d| d.root != root).cloned().collect();
+                        let left: Vec<_> = self.drives.iter().filter(|d| d.root != root).cloned().collect();
+                        self.drives_found = Some(left.clone());
                         self.set_drives(left);
                         self.info(if off { format!("{label} is off: pull it out") } else { format!("{label} unmounted: safe to pull out") });
                     }
-                    Err(e) => self.fail(format!("Couldn't eject {label}: {e}")),
+                    Err(e) => {
+                        // (no longer mounted after all: off the list)
+                        if let Some(found) = self.drives_found.clone() {
+                            self.set_drives(found);
+                        }
+                        self.fail(format!("Couldn't eject {label}: {e}"));
+                    }
                 }
             }
             Msg::Sizes => {
@@ -1394,8 +1402,15 @@ impl App {
 
 impl App {
     /// The drives there are now; the jump list's cursor stays on its row (or, gone, near it).
-    fn set_drives(&mut self, drives: Vec<crate::drives::Drive>) {
+    fn set_drives(&mut self, mut drives: Vec<crate::drives::Drive>) {
         let on = self.jump_focused().map(|r| (r.kind, r.path));
+        // one being ejected is off the mount table before the last of it is written: it stays
+        // until that is over ([`Msg::Ejected`])
+        for (i, d) in self.drives.iter().enumerate() {
+            if self.ejecting.get(&d.root) == Some(&true) && !drives.iter().any(|n| n.root == d.root) {
+                drives.insert(i.min(drives.len()), d.clone());
+            }
+        }
         self.drives = drives;
         self.ejecting.retain(|r, _| self.drives.iter().any(|d| d.root == *r));
         if matches!(self.mode, Mode::History(_)) {

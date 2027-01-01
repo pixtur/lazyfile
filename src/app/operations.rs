@@ -463,6 +463,12 @@ impl App {
     /// Quit; while operations run a popup asks first: wait for them, stop them, or stay.
     pub fn request_quit(&mut self) {
         if self.pending == 0 {
+            // (what is left would be written all the same, but nobody would say when it's done)
+            let out = self.drives.iter().find(|d| self.ejecting.get(&d.root) == Some(&true)).map(|d| d.label.clone());
+            if let Some(label) = out.filter(|_| !self.eject_warned) {
+                self.eject_warned = true;
+                return self.fail(format!("{label} is still being written to: don't pull it out. Quit again to leave anyway"));
+            }
             self.quit = true;
         } else if self.quit_when_idle && self.quit_cancels {
             // asked again while stopping: go now

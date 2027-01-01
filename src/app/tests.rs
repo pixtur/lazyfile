@@ -10905,3 +10905,30 @@ fn setup_shows_the_command_runs_it_and_goes_on_to_the_font() {
     app.on_key(key(KeyCode::Esc));
     assert!(matches!(app.mode, Mode::Normal));
 }
+
+#[test]
+fn a_drive_stays_listed_until_its_eject_is_over() {
+    let (d, mut app) = fixture();
+    let root = d.path().join("stick");
+    let stick = crate::drives::Drive { root: root.clone(), label: "STICK".into(), fs: "exfat".into(), dev: String::new(), free: 1, total: 2, read_only: false, internal: false };
+    app.on_msg(Msg::Drives(vec![stick.clone()]));
+    app.ejecting.insert(root.clone(), true);
+    // off the mount table, and still being written to
+    app.on_msg(Msg::Drives(Vec::new()));
+    assert_eq!(app.drives, vec![stick.clone()]);
+    assert_eq!(app.ejecting.get(&root), Some(&true));
+    // quitting says so, once
+    app.request_quit();
+    assert!(!app.quit && app.message.as_ref().is_some_and(|m| m.0.contains("don't pull it out")));
+    app.on_msg(Msg::Ejected("STICK".into(), root.clone(), Ok(true)));
+    assert!(app.drives.is_empty() && app.ejecting.is_empty());
+    assert!(app.message.as_ref().is_some_and(|m| m.0 == "STICK is off: pull it out"));
+    // failed: listed as long as it is mounted
+    app.on_msg(Msg::Drives(vec![stick.clone()]));
+    for (mounted, left) in [(vec![stick.clone()], 1), (Vec::new(), 0)] {
+        app.ejecting.insert(root.clone(), true);
+        app.on_msg(Msg::Drives(mounted));
+        app.on_msg(Msg::Ejected("STICK".into(), root.clone(), Err("busy".into())));
+        assert_eq!(app.drives.len(), left);
+    }
+}

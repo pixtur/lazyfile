@@ -25,6 +25,9 @@
 - Windows: sticks, cards and external disks can be ejected. External hard disks over USB are
   no longer taken for built-in ones. A failed delete on a stick says that it may have no
   Recycle Bin.
+- Ejecting on Linux: the drive stays in the jump list, with the spinner, until the last file is
+  written. It vanished when unmounting began, and a stick pulled out then had empty files on
+  it. What couldn't be written is an error now, and quitting meanwhile warns first.
 - macOS: `§`, the key above `Tab` on European Mac keyboards, opens the jump list too.
 - macOS: back and forward are `Shift+←` `→` instead of `Alt+←` `→`, which often don't reach
   lazyfile there. In text fields, `Option+←` `→` of the Terminal app move by words.

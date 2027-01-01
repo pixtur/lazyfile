@@ -375,8 +375,26 @@ pub fn eject(d: &Drive) -> Result<bool, String> {
     eject_by_command(d)
 }
 
+/// Write out what is still cached for the drive mounted at `root`. Linux takes a drive off
+/// the mount table as soon as unmounting begins, and only then writes the rest: written
+/// before, the drive is listed for as long as it must stay in. And what couldn't be written
+/// is known here, which unmounting doesn't say.
+#[cfg(target_os = "linux")]
+pub fn write_out(root: &Path) -> Result<(), String> {
+    use std::os::fd::AsRawFd;
+    let said = |e: std::io::Error| format!("not everything could be written to it ({e}): check the files copied last");
+    let dir = std::fs::File::open(root).map_err(|e| e.to_string())?;
+    // SAFETY: an open file's descriptor
+    if unsafe { libc::syncfs(dir.as_raw_fd()) } != 0 {
+        return Err(said(std::io::Error::last_os_error()));
+    }
+    Ok(())
+}
+
 #[cfg(not(windows))]
 fn eject_by_command(d: &Drive) -> Result<bool, String> {
+    #[cfg(target_os = "linux")]
+    write_out(&d.root)?;
     if d.fs == crate::phones::FS {
         crate::phones::ejected(&d.root);
     }
@@ -1007,6 +1025,15 @@ tmpfs /run/media/me/tmp tmpfs rw 0 0
         let d = Drive { root: PathBuf::from("/"), label: "C:".into(), fs: "ntfs".into(), dev: String::new(), free: 0, total: 0, read_only: false, internal: true };
         assert!(cant_eject(&d).unwrap().contains("built-in"));
         assert_eq!(cant_eject(&Drive { internal: false, ..d }), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn what_is_cached_is_written_out() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::write(d.path().join("a.txt"), "a").unwrap();
+        assert_eq!(write_out(d.path()), Ok(()));
+        assert!(write_out(&d.path().join("gone")).is_err());
     }
 
     #[test]

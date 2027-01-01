@@ -1512,7 +1512,8 @@ impl App {
             let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
             self.go_to(&home);
         }
-        self.info(format!("Ejecting {}…", d.label));
+        self.eject_warned = false;
+        self.info(format!("Ejecting {}: don't pull it out yet", d.label));
         let doing = self.begin(crate::work::Work { label: format!("Ejecting {}", d.label), can_stop: false, ..Default::default() });
         let (tx, pause, let_go) = (self.tx.clone(), self.pause.clone(), self.sizes.let_go());
         std::thread::spawn(move || {

@@ -1413,6 +1413,10 @@ pub struct App {
     /// Drives being ejected: true: being unmounted now; false: when the running operations
     /// are done.
     pub(crate) ejecting: HashMap<PathBuf, bool>,
+    /// The drives as found last; `drives` also has those still being ejected.
+    drives_found: Option<Vec<crate::drives::Drive>>,
+    /// Quitting was asked for while a drive is being ejected, and answered.
+    eject_warned: bool,
     /// Long lines wrap in the preview and in quick edit (Alt+Z, for this session).
     pub wrap: bool,
     /// The differences of two texts side by side, not one above the other (`s` there).
@@ -1660,6 +1664,8 @@ impl App {
             drives: Vec::new(),
             drives_seen: false,
             ejecting: HashMap::new(),
+            drives_found: None,
+            eject_warned: false,
             wrap: cfg.wrap,
             beside: false,
             preview_tx: {
