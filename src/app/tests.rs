@@ -11061,7 +11061,7 @@ fn ctrl_f_in_the_jump_list_searches_what_it_shows() {
     app.on_key(key(KeyCode::Esc));
     app.mode = Mode::Normal;
     backtick(&mut app);
-    type_text(&mut app, &format!("{}/src", r.display()));
+    type_text(&mut app, "./src");
     app.on_key(ctrl_f);
     assert!(app.search().is_some() && app.cwd == r.join("src"), "{:?}", app.cwd);
 }
