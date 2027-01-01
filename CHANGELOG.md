@@ -7,7 +7,7 @@
   name the average of its numbers and how many cells are empty. Numbers with many decimals are
   rounded to about five digits. Separator and encoding are found by themselves.
   Up to 50 MB (`table_max_bytes`); bigger files show as text, as before.
-- `→` once more goes into the table: a cell cursor, the whole cell below, typing filters the rows,
+- `→` once more goes into the table: a cell cursor, the whole cell in the frame or below, typing filters the rows,
   `S` (or a click on a name) sorts by a column, `Ctrl+←` `→` (macOS: `Shift`) makes it narrower or wider, `Ctrl+C`
   copies the cell and `C` the column. `A` (or a click) shows the sum instead of the average, or
   the range, of the rows shown. `F4` is quick edit there.

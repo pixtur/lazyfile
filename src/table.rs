@@ -652,20 +652,25 @@ impl Table {
         for &(c, w) in layout {
             let col = &self.columns[c];
             let s = cells.get(c).map_or("", |s| s.trim());
-            let color = match col.kind {
-                Type::Number => theme::PEACH,
-                Type::Date => theme::SAPPHIRE,
-                _ if matches!(s, "true" | "false" | "null") => theme::MAUVE,
-                // (JSON: what is in a list or a table of its own)
-                _ if self.sep == Table::UNIT && s.starts_with("▸ ") => theme::TEAL,
-                _ => theme::GREEN,
-            };
+            let color = self.color(c, s);
             let text = if col.kind == Type::Number && shapes.get(c) != Some(&Shape::Full) { fit(&self.number_cell(c, s), w, true) } else { fit(&shown(s), w, col.kind == Type::Number) };
             spans.push(Span::styled(text, Style::default().fg(color)));
             spans.push(Span::raw(" ".repeat(GAP)));
         }
         spans.pop();
         Line::from(spans)
+    }
+
+    /// The color of a cell in column `c`: by what is in it.
+    pub fn color(&self, c: usize, s: &str) -> ratatui::style::Color {
+        match self.columns[c].kind {
+            Type::Number => theme::PEACH,
+            Type::Date => theme::SAPPHIRE,
+            _ if matches!(s, "true" | "false" | "null") => theme::MAUVE,
+            // (JSON: what is in a list or a table of its own)
+            _ if self.sep == Table::UNIT && s.starts_with("▸ ") => theme::TEAL,
+            _ => theme::GREEN,
+        }
     }
 }
 

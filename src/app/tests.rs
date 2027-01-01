@@ -11541,7 +11541,7 @@ fn a_json_file_is_a_tree_with_tables_in_it() {
     let s = csv_screen(&mut app);
     show(&s);
     assert_eq!(tree_at(&app), ".settings.window.place.y");
-    assert!(s.contains("project.json  .settings.window.place.y ") && s.contains("─ 30 values · type to find"), "{s}");
+    assert!(s.contains("project.json  .settings.window.place.y  20 ─") && s.contains("─ 30 values · type to find"), "{s}");
     app.on_key(KeyEvent::new(KeyCode::Char('C'), KeyModifiers::SHIFT));
     assert_eq!(app.edit_clip, ".settings.window.place.y");
     (0..3).for_each(|_| app.on_key(key(KeyCode::Left)));
@@ -11650,7 +11650,7 @@ fn rows_of_a_table_in_the_tree_open_and_more_of_them_show() {
     assert!(last.len() >= 4, "three grounds and the cursor: {last:?}");
     let s = csv_screen(&mut app);
     show(&s);
-    let corners = |s: &str| ['\u{1fb42}', '\u{1fb4d}', '\u{1fb53}', '\u{1fb5e}'].map(|c| s.matches(c).count());
+    let corners = |s: &str| ['\u{1fb41}', '\u{1fb4c}', '\u{1fb52}', '\u{1fb5d}'].map(|c| s.matches(c).count());
     // (two tables in the first one, each with its tab; the last one goes on below the screen)
     assert_eq!(corners(&s), [6, 6, 3, 3], "{s}");
     // Enter: into the innermost one; Esc: back here

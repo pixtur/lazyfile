@@ -307,7 +307,7 @@ pub fn file_icon(name: &str, kind: Kind) -> &'static str {
 pub fn corners() -> Option<[&'static str; 4]> {
     static KNOWN: OnceLock<bool> = OnceLock::new();
     let known = *KNOWN.get_or_init(|| cfg!(test) || draws_corners(|name| std::env::var(name).unwrap_or_default()));
-    (known && icon_style() == IconStyle::Nerd).then_some(["\u{1fb42}", "\u{1fb4d}", "\u{1fb53}", "\u{1fb5e}"])
+    (known && icon_style() == IconStyle::Nerd).then_some(["\u{1fb41}", "\u{1fb4c}", "\u{1fb52}", "\u{1fb5d}"])
 }
 
 fn draws_corners(var: impl Fn(&str) -> String) -> bool {

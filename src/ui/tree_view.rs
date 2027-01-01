@@ -20,11 +20,14 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
     let way = t.node().map_or(String::new(), |n| t.json.path(n));
     let hint = if app.cfg.vim_keys() { "/ finds keys and values" } else { "type to find keys and values" };
     let working = (if t.working { "working…" } else { "" }.to_string(), YELLOW, 1);
-    sheet_view::draw_frame(f, panel, &t.preview.path, &way, &about, (&t.filter, t.typing, hint), vec![working]);
+    // (what is in an object or a list is in the tree)
+    let plain = t.node().filter(|&n| !t.json.opens(n));
+    let value = plain.map_or((String::new(), TEXT), |n| (t.json.value(n), t.json.color(n)));
+    let whole = sheet_view::draw_frame(f, panel, &t.preview.path, (&way, &value.0, value.1), &about, (&t.filter, t.typing, hint), vec![working]);
 
-    // a value its line cuts off: whole at the bottom
-    let cut = t.rows.get(t.row).filter(|r| !t.json.opens(r.node) && t.json.line(r, width + 2).width() > t.json.line(r, width).width());
-    let low = cut.map_or(0, |r| sheet_view::draw_below(f, area, Span::raw(""), &t.json.value(r.node)));
+    // a value that its line and the frame cut off: whole at the bottom
+    let cut = t.rows.get(t.row).filter(|r| !whole && t.json.line(r, width + 2).width() > t.json.line(r, width).width());
+    let low = cut.map_or(0, |_| sheet_view::draw_below(f, area, Span::raw(""), &value.0));
     let body = Rect { height: area.height.saturating_sub(low), ..area };
     let body = draw_table_below(f, body, panel, below, app.measure, &mut app.hits.areas);
     let h = body.height as usize;
@@ -48,7 +51,7 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
         for x in body.left()..body.right() {
             let Some(c) = f.buffer_mut().cell_mut((x, y)) else { continue };
             // (no corners in the bar but those of the tab on an open table)
-            let tab = t.rows[t.row].tab.then(|| crate::json::ground(level + 1));
+            let tab = t.rows[t.row].tab.then(|| crate::json::tab_ground(level + 1));
             if Some(c.fg) != tab && crate::theme::corners().is_some_and(|k| k.contains(&c.symbol())) {
                 c.set_symbol(" ");
             }

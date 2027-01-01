@@ -125,7 +125,12 @@ pub enum Part {
 
 /// The ground of a table in the tree, brighter for each one it is in.
 pub fn ground(level: u32) -> Color {
-    theme::blend(Color::Rgb(255, 255, 255), theme::MANTLE, [0.0, 0.0, 0.15, 0.22, 0.28][level.min(4) as usize])
+    theme::blend(Color::Rgb(255, 255, 255), theme::MANTLE, [0.0, 0.0, 0.045, 0.075, 0.105][level.min(4) as usize])
+}
+
+/// ... and of the cell above it that is open: a little brighter.
+pub fn tab_ground(level: u32) -> Color {
+    theme::blend(Color::Rgb(255, 255, 255), ground(level), 0.05)
 }
 
 pub fn is_ground(c: Color) -> bool {
@@ -270,6 +275,16 @@ impl Json {
             if depth == 0 {
                 return &self.text[from..p.at];
             }
+        }
+    }
+
+    /// The color of a plain value: by its kind.
+    pub fn color(&self, n: u32) -> Color {
+        match self.kind(n) {
+            Kind::Text => theme::GREEN,
+            Kind::Number => theme::PEACH,
+            Kind::Word => theme::MAUVE,
+            _ => theme::OVERLAY0,
         }
     }
 
@@ -715,11 +730,11 @@ impl Json {
             }
             if r.tab {
                 // the cell with the list, as a tab on the table below
-                let is_tab = |c: &(String, Style)| c.1.bg == Some(ground(level + 1));
+                let is_tab = |c: &(String, Style)| c.1.bg == Some(tab_ground(level + 1));
                 if let (Some(a), Some(b)) = (cells.iter().position(is_tab), cells.iter().rposition(is_tab)) {
                     for (x, sign) in [(a - 1, top_left), (b + 1, top_right)] {
                         if let Some(c) = cells.get_mut(x) {
-                            *c = (sign.into(), on(level).fg(ground(level + 1)));
+                            *c = (sign.into(), on(level).fg(tab_ground(level + 1)));
                         }
                     }
                 }
@@ -838,7 +853,7 @@ impl Json {
                 let text = format!("▾ {rest}");
                 let used = text.trim_end().len();
                 if r.tab {
-                    let below = ground(r.level() + 1);
+                    let below = tab_ground(r.level() + 1);
                     s.style.fg = Some(theme::blend(theme::TEAL, below, strength));
                     spans.push(Span::styled(text[..used].to_string(), s.style.bg(below)));
                     s.style = Style::default();
@@ -1241,7 +1256,7 @@ mod tests {
     }
 
     fn screen(j: &Json, open: &HashSet<u32>, found: Option<&Found>) -> Vec<String> {
-        j.rows(|n| if open.contains(&n) || found.is_some_and(|f| f.path.contains(&n)) { How::Open } else { How::Closed }, found).iter().map(|r| j.line(r, 60).spans.iter().map(|s| s.content.as_ref()).collect::<String>().chars().map(|c| if ('\u{1fb42}'..='\u{1fb5e}').contains(&c) { ' ' } else { c }).skip(3).collect::<String>().trim_end().to_string()).collect()
+        j.rows(|n| if open.contains(&n) || found.is_some_and(|f| f.path.contains(&n)) { How::Open } else { How::Closed }, found).iter().map(|r| j.line(r, 60).spans.iter().map(|s| s.content.as_ref()).collect::<String>().chars().map(|c| if ('\u{1fb41}'..='\u{1fb5e}').contains(&c) { ' ' } else { c }).skip(3).collect::<String>().trim_end().to_string()).collect()
     }
 
     const CONFIG: &str = r#"{

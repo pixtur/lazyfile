@@ -43,8 +43,8 @@ are too many, `+12 ›` says how many are left out (`→` widens the preview).
 `/` finds in all rows while reading. `V` (vim: `v`) shows the file as it is written, and the table
 again; the files after it, too. [JSON](#json), Markdown and HTML files have both views as well.
 
-`→` once more goes into the table, onto a cell. Below the table is its whole text, however much the
-column cuts off.
+`→` once more goes into the table, onto a cell. The top line of the frame has its whole
+text, however much the column cuts off; a long one stands below the table.
 
 | Key | |
 |---|---|
@@ -86,8 +86,8 @@ A file with a mistake in it shows as text, and the preview says in which line. T
 of tables (50 MB, on slow drives 4 MB). `V` (vim: `v`) shows the file as it is written.
 
 `→` once more (or `/`) goes into the tree. The top line of the frame has the way to the value under
-the cursor, as `jq` writes it, the bottom line how many values there are and the filter. A value too
-long for its line shows whole below the tree.
+the cursor, as `jq` writes it, and the value, the bottom line how many values there are and the filter. A value too
+long for that shows whole below the tree.
 
 | Key | |
 |---|---|

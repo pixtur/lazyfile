@@ -4,10 +4,11 @@ use super::*;
 /// Lines the whole text of a cell takes at most.
 const CELL_ROWS: usize = 4;
 
-/// The frame around a file gone into, as the list's: its name and the way to what the cursor is
-/// on in the top rule; how much there is and the filter (or how to start one) in the bottom one,
+/// The frame around a file gone into, as the list's: its name, the way to what the cursor is on
+/// and its value, if it is a plain one, in the top rule; how much there is and the filter (or how to start one) in the bottom one,
 /// and at its right `parts`, each with how much it matters where there is no room for all.
-pub(super) fn draw_frame(f: &mut Frame, panel: Rect, file: &Path, way: &str, count: &str, (filter, typing, hint): (&crate::input::TextInput, bool, &str), mut parts: Vec<(String, Color, u8)>) {
+/// Returns whether the whole value is there.
+pub(super) fn draw_frame(f: &mut Frame, panel: Rect, file: &Path, (way, value, color): (&str, &str, Color), count: &str, (filter, typing, hint): (&crate::input::TextInput, bool, &str), mut parts: Vec<(String, Color, u8)>) -> bool {
     let width = (panel.width as usize).saturating_sub(4);
     let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let kind = kind_of(&name, false);
@@ -20,7 +21,15 @@ pub(super) fn draw_frame(f: &mut Frame, panel: Rect, file: &Path, way: &str, cou
         Span::raw(" "),
     ];
     if !way.is_empty() && room > 3 {
-        top.push(Span::styled(format!(" {} ", trunc_middle(way, room)), fg(SUBTEXT)));
+        top.push(Span::styled(format!(" {} ", trunc_middle(way, room.saturating_sub(value.width() + 2).max(room / 2))), fg(SUBTEXT)));
+    }
+    // (only as much of a long one as may show)
+    let end = value.char_indices().nth(width).map_or(value.len(), |x| x.0);
+    let text = crate::table::shown(&value[..end]);
+    let room = (width + 1).saturating_sub(top.iter().map(|s| s.width()).sum::<usize>() + 2);
+    let whole = end == value.len() && text.width() <= room;
+    if !value.is_empty() && (whole || room > 8) {
+        top.push(Span::styled(format!(" {} ", trunc(&text, room)), fg(color)));
     }
 
     parts.retain(|p| !p.0.is_empty());
@@ -45,6 +54,7 @@ pub(super) fn draw_frame(f: &mut Frame, panel: Rect, file: &Path, way: &str, cou
     let parts: Vec<(String, Color)> = parts.into_iter().map(|p| (p.0, p.1)).collect();
     let block = panel_block(LAVENDER).title(Line::from(top)).title_bottom(segs(&parts, LAVENDER)).title_bottom(Line::from(left).left_aligned());
     f.render_widget(block, panel);
+    whole
 }
 
 /// At the bottom of `area`: a whole text on a few lines, after a label. Returns the lines taken,
@@ -106,7 +116,7 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
         false => format!("{} of {} rows", group_digits(s.view.len() as u64), group_digits(t.len() as u64)),
     };
     let sorted = s.sort.map_or(String::new(), |(c, down)| format!("by {} {}", trunc(&t.columns[c].name, 24), if down { "↓" } else { "↑" }));
-    let way = preview.json.as_ref().map_or(String::new(), |j| j.path(s.at().unwrap_or(s.node)));
+    let way = preview.json.as_ref().map_or_else(|| t.columns[s.col].name.clone(), |j| j.path(s.at().unwrap_or(s.node)));
     // several selected: what the numbers of this column come to, in all of them
     let sum = s.picked_stats.get(s.col).filter(|_| s.picked.len() > 1).map_or(String::new(), |k| t.summary(s.col, k));
     let parts = vec![
@@ -118,16 +128,15 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
         (format!("column {} of {}", s.col + 1, t.columns.len()), OVERLAY0, 2),
     ];
     let hint = if app.cfg.vim_keys() { "/ filters the rows" } else { "type to filter the rows" };
-    draw_frame(f, panel, &preview.path, &way, &about, (&s.filter, s.typing, hint), parts);
-
     // (JSON: the whole value, unless it shows as a table below)
     let cell = match (s.at(), &preview.json) {
         (Some(n), Some(j)) if below.is_none() => j.peek(n),
         _ => s.table_row().map(|r| t.cell(r, s.col)).unwrap_or_default(),
     };
-    let label = Span::styled(format!("{}  ", trunc(&t.columns[s.col].name, width / 3)), fg(LAVENDER));
     // (a table shown below says what it is)
-    let low = if below.is_some() { 0 } else { draw_below(f, area, label, &cell) };
+    let cell = if below.is_some() { String::new() } else { cell };
+    let whole = draw_frame(f, panel, &preview.path, (&way, &cell, t.color(s.col, cell.trim())), &about, (&s.filter, s.typing, hint), parts);
+    let low = if whole { 0 } else { draw_below(f, area, Span::raw(""), &cell) };
 
     // the table: the cursor's column and row on screen
     let body = Rect { y: area.y + 2, height: area.height.saturating_sub(2 + low), ..area };
