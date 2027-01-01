@@ -1381,6 +1381,8 @@ pub struct App {
     /// When `` ` `` last opened or closed the jump list: a second one right after is a
     /// dead key's echo (US-International sends two), not a press.
     backtick_at: Option<Instant>,
+    /// Back and forward are on the macOS keys (`keymap::MAC_KEYS`).
+    pub mac_keys: bool,
     /// The jump list's key (`Config::jump_key`).
     pub jump_key: char,
     /// Which of the guard's remarks comes next.
@@ -1645,6 +1647,7 @@ impl App {
             g_pending: false,
             last_weighty: None,
             backtick_at: None,
+            mac_keys: crate::keymap::MAC_KEYS,
             jump_key: cfg.jump_key(),
             quip: 0,
             cmd: Default::default(),

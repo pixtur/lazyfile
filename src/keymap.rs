@@ -123,11 +123,30 @@ impl Action {
 
     /// The key shown for it in the scheme in use (`direct`: keys = "vim-direct").
     pub fn shown_key(&self, vim: bool, direct: bool) -> &'static str {
+        self.key_on(vim, direct, MAC_KEYS)
+    }
+
+    fn key_on(&self, vim: bool, direct: bool, mac: bool) -> &'static str {
         match direct_key(self.name) {
             Some(k) if vim && direct => k,
             _ if vim && !self.vim.is_empty() => self.vim,
+            _ if mac && self.name == "back" => "shift-left",
+            _ if mac && self.name == "forward" => "shift-right",
             _ => self.key,
         }
+    }
+}
+
+/// macOS: back and forward are Shift+← → instead of Alt+← →, which often don't arrive there
+/// (the tests press the others' keys everywhere).
+pub const MAC_KEYS: bool = cfg!(target_os = "macos") && !cfg!(test);
+
+/// A key pressed with the macOS keys, as the one it stands for (None: no key there).
+pub fn from_mac(k: KeyEvent) -> Option<KeyEvent> {
+    match (k.code, k.modifiers) {
+        (KeyCode::Left | KeyCode::Right, KeyModifiers::SHIFT) => Some(KeyEvent { modifiers: KeyModifiers::ALT, ..k }),
+        (KeyCode::Left | KeyCode::Right, KeyModifiers::ALT) => None,
+        _ => Some(k),
     }
 }
 
@@ -588,6 +607,14 @@ mod tests {
         let end = start + page[start..].find("```").expect("its end");
         let cfg: Result<crate::config::Config, _> = toml::from_str(&page[start..end]);
         assert!(cfg.is_ok(), "docs/config.md config example: {:?}", cfg.err());
+    }
+
+    #[test]
+    fn back_and_forward_have_one_key_each_on_macos_too() {
+        let keys = |vim, mac| ["back", "forward"].map(|n| ACTIONS.iter().find(|a| a.name == n).unwrap().key_on(vim, false, mac));
+        assert_eq!(keys(false, false), ["alt-left", "alt-right"]);
+        assert_eq!(keys(false, true), ["shift-left", "shift-right"]);
+        assert_eq!(keys(true, true), ["H", "L"]);
     }
 
     #[test]

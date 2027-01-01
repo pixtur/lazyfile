@@ -10820,22 +10820,37 @@ fn the_jump_list_offers_to_bookmark_the_folder_you_are_in() {
 }
 
 #[test]
-fn back_and_forward_on_other_arrows_and_the_jump_list_on_an_iso_keyboard() {
-    // as the README has it for macOS
-    let page = include_str!("../../README.md");
-    let at = page.find("unbind = [\"alt-left\"").expect("the example");
-    let text = &page[at..at + page[at..].find("```").unwrap()];
-    let cfg: Config = toml::from_str(&format!("keyboard_layout = \"us-iso\"\n{text}")).unwrap();
+fn on_macos_shift_arrows_go_back_and_forward_instead_of_alt() {
+    for keys in ["commander", "vim"] {
+        let (d, mut app) = fixture_with(Config { keys: keys.into(), ..Config::default() });
+        app.mac_keys = true;
+        let (r, src) = (root(&d), root(&d).join("src"));
+        app.go_to(&src);
+        app.on_key(KeyEvent::new(KeyCode::Left, KeyModifiers::ALT));
+        assert_eq!(app.cwd, src, "{keys}: not there");
+        app.on_key(KeyEvent::new(KeyCode::Left, KeyModifiers::SHIFT));
+        assert_eq!(app.cwd, r, "{keys}");
+        app.on_key(KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT));
+        assert_eq!(app.cwd, src, "{keys}");
+        if keys == "vim" {
+            app.on_key(ch('H'));
+            assert_eq!(app.cwd, r, "H as everywhere");
+        }
+    }
+    // the config's own keys come first
+    let cfg: Config = toml::from_str("unbind = [\"shift-left\"]\n[bindings]\nback = \"alt-left\"").unwrap();
     let (d, mut app) = fixture_with(cfg);
-    assert!(app.keymap.warnings.is_empty(), "{:?}", app.keymap.warnings);
-    let (r, src) = (root(&d), root(&d).join("src"));
-    app.go_to(&src);
-    app.on_key(KeyEvent::new(KeyCode::Left, KeyModifiers::ALT));
-    assert_eq!(app.cwd, src, "no longer there");
+    app.mac_keys = true;
+    app.go_to(&root(&d).join("src"));
     app.on_key(KeyEvent::new(KeyCode::Left, KeyModifiers::SHIFT));
-    assert_eq!(app.cwd, r);
-    app.on_key(KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT));
-    assert_eq!(app.cwd, src);
+    assert_eq!(app.cwd, root(&d).join("src"));
+    app.on_key(KeyEvent::new(KeyCode::Left, KeyModifiers::ALT));
+    assert_eq!(app.cwd, root(&d));
+}
+
+#[test]
+fn the_us_layout_on_an_iso_keyboard_opens_the_jump_list_above_tab() {
+    let (_d, mut app) = fixture_with(Config { keyboard_layout: "us-iso".into(), ..Config::default() });
     app.on_key(ch('§'));
     assert!(matches!(app.mode, Mode::History(_)));
     assert_eq!(app.cfg.shift_digits()[1], '@');

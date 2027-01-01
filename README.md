@@ -131,16 +131,10 @@ e.g. `brew install --cask font-jetbrains-mono-nerd-font`, and pick it in Termina
 The Terminal app before macOS 26 has only 256 colors; lazyfile notices and uses the nearest
 ones. If the colors look wrong elsewhere (over SSH, say), set `colors = "256"`.
 
-macOS keeps `Ctrl` with the arrows for itself (switching desktops), so lazyfile never gets
-them in any terminal. Turn those shortcuts off in **System Settings** → **Keyboard** →
-**Keyboard Shortcuts** → **Mission Control**, or give the actions other keys in the config:
-
-```toml
-unbind = ["alt-left", "alt-right"]
-[bindings]
-back = "shift-left"
-forward = "shift-right"
-```
+Back and forward are `Shift+←` `→` on macOS (elsewhere `Alt+←` `→`). macOS keeps `Ctrl` with
+the arrows for itself (switching desktops), so lazyfile never gets them in any terminal:
+`Tab` opens the second list, or turn those shortcuts off in **System Settings** →
+**Keyboard** → **Keyboard Shortcuts** → **Mission Control**.
 
 Up to 0.2.0 the download is the bare, unsigned program, which Finder opens as text. Allow
 it to run once:

@@ -19,7 +19,8 @@
   the desktop are there. A faint row below them adds the folder you're in.
 - `keyboard_layout = "us-iso"`: the US layout on a European Mac keyboard, where the key above
   `Tab` types `§`: that opens the jump list.
-- macOS: `Option+←` `→` in the Terminal app go back and forward (it sends them as other keys).
+- macOS: back and forward are `Shift+←` `→` instead of `Alt+←` `→`, which often don't reach
+  lazyfile there. In text fields, `Option+←` `→` of the Terminal app move by words.
 - macOS: `transitions` are off by default.
 - macOS: readable in the Terminal app before macOS 26, which has no 24-bit color and showed
   garish blocks: the nearest of its 256 colors are used there. New setting `colors`

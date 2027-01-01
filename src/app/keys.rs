@@ -119,6 +119,14 @@ impl App {
                 return;
             }
         }
+        let k = if self.mac_keys && matches!(self.mode, Mode::Normal) {
+            match crate::keymap::from_mac(k) {
+                Some(k) => k,
+                None => return,
+            }
+        } else {
+            k
+        };
         let k = if self.cfg.vim_keys() {
             match self.vim_key(k) {
                 Some(k) => k,

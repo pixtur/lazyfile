@@ -25,7 +25,7 @@ The table writes the commands as in the `commander` scheme (`S`, `M`, `R`, …);
 | `Backspace` | Parent folder (with a filter: delete its last character first) |
 | `←` `→` | `←` goes to the parent folder; `→` enters the focused folder, or on a file starts [reading](preview.md#reading-a-file) it (it never opens a file) |
 | `~` | Home folder |
-| `Alt+←` `Alt+→` | Back / forward in the folders visited (passing through quickly doesn't count; jumps always do) |
+| `Alt+←` `Alt+→` (macOS: `Shift+←` `Shift+→`) | Back / forward in the folders visited (passing through quickly doesn't count; jumps always do) |
 | `` ` `` `Alt+↓` | The [jump list](../README.md#jump-list): where you are, your bookmarks, the drives, the recent folders. Typing filters, `1…9` go to a bookmark, `↑↓` shows each folder in the list at once, `Enter` stays there, `→` / `←` go into a folder and back out, `F7` makes one, `Ctrl+→` opens it as the other list, `Esc` goes back where you were |
 | `/` `Ctrl+F` | Search below this folder |
 | `:` | [Command line](#command-line): lazyfile commands, `:!cmd` shell commands |
@@ -102,8 +102,8 @@ Each action is also a command: `:trash`, `:hidden`, `:new_folder`.
 | `half_page_up` | | `ctrl-u` | Half a page up |
 | `half_page_down` | | `ctrl-d` | Half a page down |
 | `home_folder` | `~` | `~` | Home folder |
-| `back` | `alt-left` | `H` | Back through the folders visited |
-| `forward` | `alt-right` | `L` | Forward through the folders visited |
+| `back` | `alt-left` (macOS: `shift-left`) | `H` | Back through the folders visited |
+| `forward` | `alt-right` (macOS: `shift-right`) | `L` | Forward through the folders visited |
 | `jump` | | | The jump list: bookmarks, drives, recent folders (its key: the one above `Tab` on your layout) |
 | `filter` |  | `/` | Start typing into the quick filter |
 | `search` | `ctrl-f` | `ctrl-f` | Search below this folder |

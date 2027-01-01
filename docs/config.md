@@ -6,7 +6,7 @@ with every setting at its default and a comment each (the example below).
 old file back. Settings apply at the next start.
 
 lazyfile starts in the folder you start it in (or the one given), not where it was
-left; that folder is the first step back (`Alt+←`). Toggles you change win over the
+left; that folder is the first step back (`Alt+←`, on macOS `Shift+←`). Toggles you change win over the
 config from then on: `show_hidden` in the config is where a fresh session starts.
 Delete `session.json` to start fresh.
 
