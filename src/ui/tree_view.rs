@@ -34,10 +34,7 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
     if h == 0 {
         return;
     }
-    if t.follow {
-        t.top = t.top.clamp((t.row + 1).saturating_sub(h), t.row);
-    }
-    t.top = t.top.min(t.rows.len().saturating_sub(h));
+    t.scroll(h);
     let marks = sheet_view::marks(&sheet::words(&t.filter));
     let shown: Vec<Line> = t.rows.iter().skip(t.top).take(h).map(|r| t.json.line(r, width)).map(|l| marks.as_ref().map_or(l.clone(), |re| preview_view::mark_matches(l, re))).collect();
     f.render_widget(Paragraph::new(shown), body);

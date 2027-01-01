@@ -11617,6 +11617,48 @@ fn q_quits_from_inside_a_file() {
 }
 
 #[test]
+fn what_opens_at_the_bottom_of_the_tree_comes_on_screen() {
+    let keys = |name: &str, n: usize| (0..n).map(|i| format!(r#""{name}{i}": {i}"#)).collect::<Vec<_>>().join(", ");
+    let text = format!(r#"{{{}, "few": {{{}}}, "many": {{{}}}, {}}}"#, keys("a", 40), keys("f", 3), keys("m", 60), keys("z", 30));
+    let (_d, mut app) = reading_file("x.json", &text, "commander");
+    let at = |app: &App| if let Mode::Tree(t) = &app.mode { (t.row, t.top) } else { panic!("not in the tree") };
+    app.on_key(key(KeyCode::Right));
+    // all closed, and down to `few`, the last line on screen
+    while tree_at(&app) != ".few" {
+        app.on_key(key(KeyCode::Down));
+    }
+    if matches!(&app.mode, Mode::Tree(t) if t.rows[t.row].open) {
+        app.on_key(key(KeyCode::Left));
+    }
+    csv_screen(&mut app);
+    let (row, top) = at(&app);
+    app.on_key(key(KeyCode::Right));
+    let s = csv_screen(&mut app);
+    assert!(s.contains("few") && s.contains("f2 2") && !s.contains("many"), "just as far as it takes: {s}");
+    assert_eq!(at(&app), (row, top + 3));
+    // closed: nothing moves
+    app.on_key(key(KeyCode::Left));
+    csv_screen(&mut app);
+    assert_eq!(at(&app), (row, top + 3));
+    // more than fits: near the top, with a little of what is above
+    app.on_key(key(KeyCode::Down));
+    assert_eq!(tree_at(&app), ".many");
+    if matches!(&app.mode, Mode::Tree(t) if t.rows[t.row].open) {
+        app.on_key(key(KeyCode::Left));
+    }
+    app.on_key(key(KeyCode::Right));
+    let s = csv_screen(&mut app);
+    let (row, top) = at(&app);
+    assert_eq!(row - top, 3, "{s}");
+    // opened where there is room: nothing moves
+    app.on_key(key(KeyCode::Left));
+    app.on_key(key(KeyCode::Up));
+    app.on_key(key(KeyCode::Right));
+    csv_screen(&mut app);
+    assert_eq!(at(&app), (row - 1, top));
+}
+
+#[test]
 fn rows_of_a_table_in_the_tree_open_and_more_of_them_show() {
     let inner = |n: usize| (0..n).map(|i| format!(r#"{{"id": "in-{i}", "list": [{{"deep": {i}}}, {{"deep": 9}}]}}"#)).collect::<Vec<_>>().join(", ");
     let rows = (0..14).map(|i| format!(r#"{{"id": "row-{i}", "groups": [{}]}}"#, inner(i % 3))).collect::<Vec<_>>().join(", ");

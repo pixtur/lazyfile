@@ -28,6 +28,8 @@ pub struct Tree {
     pub top: usize,
     /// Keep the cursor on screen (not while the wheel scrolls).
     pub follow: bool,
+    /// Something was just opened: as much of it as fits is to come on screen.
+    pub unfolded: bool,
     /// A worker is at it; only its last answer counts.
     pub working: bool,
     asked: u64,
@@ -60,7 +62,7 @@ impl Tree {
     fn new(preview: Arc<crate::preview::Preview>) -> Option<Tree> {
         let json = preview.json.clone()?;
         let open = json.first_open();
-        let mut t = Tree { preview, json, open, entries: HashSet::new(), shown: HashMap::new(), flipped: HashSet::new(), filter: TextInput::new(""), typing: false, found: None, rows: Vec::new(), row: 0, top: 0, follow: true, working: false, asked: 0, g_pending: false, kept: None, from: None };
+        let mut t = Tree { preview, json, open, entries: HashSet::new(), shown: HashMap::new(), flipped: HashSet::new(), filter: TextInput::new(""), typing: false, found: None, rows: Vec::new(), row: 0, top: 0, follow: true, unfolded: false, working: false, asked: 0, g_pending: false, kept: None, from: None };
         t.lay();
         Some(t)
     }
@@ -164,6 +166,28 @@ impl Tree {
         if skips(self.row) {
             self.row = if by > 0 && self.row + 1 < self.rows.len() { self.row + 1 } else { self.row - 1 };
         }
+    }
+
+    /// The last line of what is open at the cursor; of a table's rows from it on, the last one.
+    fn end(&self) -> usize {
+        let Some(r) = self.rows.get(self.row) else { return 0 };
+        let least = r.depth + u16::from(r.open);
+        let inside = self.rows[self.row + 1..].iter().take_while(|r| r.depth >= least).count();
+        self.row + inside
+    }
+
+    /// Before drawing `height` lines: what was just opened comes on screen, as much of it as fits
+    /// with a few lines above it, and the cursor stays there.
+    pub fn scroll(&mut self, height: usize) {
+        const ABOVE: usize = 3;
+        if std::mem::take(&mut self.unfolded) {
+            let down = (self.end() + 1).saturating_sub(height).min(self.row.saturating_sub(ABOVE));
+            self.top = self.top.max(down);
+        }
+        if self.follow {
+            self.top = self.top.clamp((self.row + 1).saturating_sub(height), self.row);
+        }
+        self.top = self.top.min(self.rows.len().saturating_sub(height));
     }
 
     /// To the line this one is under.
@@ -468,6 +492,7 @@ impl App {
             t.set_open(r.node, !r.open);
         }
         t.lay();
+        (t.follow, t.unfolded) = (true, !r.open);
     }
 
     pub(super) fn on_tree_key(&mut self, k: KeyEvent) {
@@ -475,7 +500,7 @@ impl App {
         let page = (self.hits.preview.height as isize - 1).max(1);
         let mac = self.mac_keys;
         let Mode::Tree(t) = &mut self.mode else { return };
-        t.follow = true;
+        (t.follow, t.unfolded) = (true, false);
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         let plain = !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
         let g = std::mem::take(&mut t.g_pending);
@@ -511,6 +536,7 @@ impl App {
             KeyCode::End => t.step(isize::MAX),
             KeyCode::Right | KeyCode::Left if all => {
                 let Some(r) = on else { return };
+                t.unfolded = code == KeyCode::Right;
                 if !t.all_below(r.node, code == KeyCode::Right) {
                     self.info("Not all opened: too many lines");
                 }
