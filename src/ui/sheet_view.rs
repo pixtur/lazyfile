@@ -122,8 +122,8 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
     let parts = vec![
         (if s.working { "working…" } else { "" }.to_string(), YELLOW, 6),
         (if t.left_out > 0 { format!("{} columns left out", t.left_out) } else { String::new() }, PEACH, 1),
-        (sum, YELLOW, 4),
         (if s.picked.is_empty() { String::new() } else { format!("{} selected", group_digits(s.picked.len() as u64)) }, YELLOW, 5),
+        (sum, YELLOW, 4),
         (sorted, PEACH, 3),
         (format!("column {} of {}", s.col + 1, t.columns.len()), OVERLAY0, 2),
     ];
@@ -139,11 +139,12 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
     let low = if whole { 0 } else { draw_below(f, area, Span::raw(""), &cell) };
 
     // the table: the cursor's column and row on screen
-    let body = Rect { y: area.y + 2, height: area.height.saturating_sub(2 + low), ..area };
-    if body.height == 0 {
+    let whole = Rect { height: area.height.saturating_sub(low), ..area };
+    let whole = tree_view::draw_table_below(f, whole, panel, below, app.measure, &mut app.hits.areas);
+    if whole.height < 3 {
         return;
     }
-    let body = tree_view::draw_table_below(f, body, panel, below, app.measure, &mut app.hits.areas);
+    let body = Rect { y: whole.y + 1, height: whole.height - 2, ..whole };
     // the selected rows out of sight stay at the edges
     if s.follow {
         s.left = t.left_for(s.left, s.col, width, &s.look(app.measure));
@@ -152,7 +153,7 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
     let stuck = s.stuck(s.top, body.height as usize);
     let h = body.height as usize - stuck.lines_above - stuck.lines_below;
     let layout = t.layout_from(s.left, width, &s.look(app.measure));
-    f.render_widget(Paragraph::new(t.head(&layout, width, &s.look(app.measure)).to_vec()), Rect { height: 2, ..area });
+    preview_view::draw_table_ends(f, t.head(&layout, width, &s.look(app.measure)), whole);
     let re = marks(&s.words());
     // all lines, each with its row of the table (None: the one that counts the rest)
     let scrolled = s.view.iter().skip(s.top).take(h).copied();
@@ -212,19 +213,17 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
         let y = body.y + (stuck.lines_above + s.row - s.top) as u16;
         let on_picked = s.table_row().is_some_and(|r| picked.contains(&(r as u32)));
         let bg = if on_picked { blend(YELLOW, BASE, 0.22) } else { blend(SURFACE0, BASE, 0.6) };
-        for (c, x, w) in places {
-            let on = c == s.col;
-            f.buffer_mut().set_style(Rect { x, y, width: w, height: 1 }, if on { fg(BASE).bg(LAVENDER) } else { Style::default().bg(bg) });
-            if on {
-                f.buffer_mut().set_style(Rect { x, y: area.y, width: w, height: 1 }, Style::default().underlined());
-            }
+        f.buffer_mut().set_style(Rect { y, height: 1, ..body }, Style::default().bg(bg));
+        for (_, x, w) in places.into_iter().filter(|p| p.0 == s.col) {
+            f.buffer_mut().set_style(Rect { x, y, width: w, height: 1 }, fg(BASE).bg(LAVENDER));
+            f.buffer_mut().set_style(Rect { x, y: area.y, width: w, height: 1 }, Style::default().underlined());
         }
     }
     let (len, top) = (s.view.len(), s.top);
     // (a line without a row: a click there goes to the nearest one)
     let near = |k: usize| rows.get(k).copied().flatten().or_else(|| if k == 0 { rows.get(1).copied().flatten() } else { None });
     let lines = if rest > 0 && stuck.lines_below == 0 { rows.len() - rest } else { rows.len() };
-    preview_view::table_clicks(&mut app.hits.areas, &layout, Rect { y: area.y, height: lines as u16 + 2, ..body }, |k| near(k).map(|r| r as usize));
+    preview_view::table_clicks(&mut app.hits.areas, &layout, Rect { height: lines as u16, ..body }, body.bottom(), |k| near(k).map(|r| r as usize));
     app.hits.preview = Rect { height: h as u16, ..body };
     scrollbar(f, &mut app.hits.scrollbars, Rect { y: body.y, height: body.height, ..panel }, crate::app::Scrolls::Sheet, [len, h, top], LAVENDER);
 }

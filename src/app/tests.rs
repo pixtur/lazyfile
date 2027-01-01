@@ -11440,6 +11440,19 @@ fn selected_rows_of_a_table_are_compared_and_count_alone() {
         b.content[i].fg
     };
     assert_eq!((color("blue"), color("sofa")), (crate::theme::OVERLAY0, crate::theme::GREEN));
+    // (without the notice of the copying, which covers a corner)
+    app.message = None;
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let b = term.backend().buffer();
+    // the first and the last line are shaded, the last one just above the frame; the cursor's row
+    // has no gaps
+    let Mode::Table(t) = &app.mode else { panic!() };
+    let (x, right) = (b.content.iter().position(|c| c.symbol() == "╮").unwrap() as u16 + 3, 126);
+    let end = (0..24).rev().find(|&y| b[(129, y)].symbol() == "╯").unwrap() - 1;
+    assert!((x..right).all(|x| b[(x, 1)].bg == b[(x, end)].bg && b[(x, 1)].bg != b[(x, end - 1)].bg));
+    assert!((x..right).any(|x| b[(x, end)].symbol() == "Ø"));
+    let y = 2 + t.row as u16;
+    assert!((x..right).all(|x| b[(x, y)].bg != b[(x, end - 1)].bg), "a gap in the cursor's row");
     // Esc: the filter (above), the selection, out
     assert_eq!(picked(&app).len(), 2);
     app.on_key(key(KeyCode::Esc));
@@ -11466,7 +11479,7 @@ fn selected_rows_stay_at_the_edge_they_scroll_out_by() {
     let (first, end) = (rows(&mut app), csv_screen(&mut app));
     assert!(first.windows(2).all(|w| w[1] == w[0] + 1 || w[1] == 4 || w[0] == *first.iter().max().unwrap()), "in view: not repeated {first:?}");
     assert_eq!(first[0], 1);
-    assert!(end.contains("sum 4 · average 2 · 1 – 3"), "{end}");
+    assert!(end.contains("2 selected · Σ 4 · Ø 2 · [1 – 3] · column 2 of 2"), "{end}");
     // out of view: on top, and the cursor always on screen, step by step
     for down in [true, false] {
         for _ in 0..60 {

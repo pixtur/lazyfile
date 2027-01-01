@@ -339,8 +339,7 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
             };
             let body = match &table {
                 Some((t, layout)) if body.height > 3 => {
-                    f.render_widget(Paragraph::new(t.head(layout, body.width as usize, &look).to_vec()), Rect { height: 2, ..body });
-                    Rect { y: body.y + 2, height: body.height - 2, ..body }
+                    draw_table_ends(f, t.head(layout, body.width as usize, &look), body)
                 }
                 _ => body,
             };
@@ -356,6 +355,7 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
             // `/` while reading: the text looked for, the match shown; its bar takes the
             // last row
             let find = app.read_find.as_ref().filter(|_| app.reading).map(|f| (f.input.text(), f.typing, f.current.as_ref().filter(|(q, _)| *q == e.path).map(|c| c.1)));
+            let table_foot = body.bottom();
             let body = if find.is_some() { Rect { height: body.height.saturating_sub(1), ..body } } else { body };
             // the wheel over it scrolls
             let h = body.height as usize;
@@ -429,7 +429,7 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
             f.render_widget(Paragraph::new(shown), body);
             if let Some((_, layout)) = table.as_ref().filter(|_| can_go) {
                 let at = first_row.0;
-                table_clicks(&mut app.hits.areas, layout, Rect { y: body.y.saturating_sub(2), height: body.height + 2, ..body }, |k| (at + k < total).then_some(at + k));
+                table_clicks(&mut app.hits.areas, layout, body, table_foot, |k| (at + k < total).then_some(at + k));
             }
             // a folder's items: a click goes into a folder, onto a file
             let (mut n, mut above) = first_row;
@@ -518,15 +518,25 @@ pub(super) fn table_places(layout: &[(usize, usize)], x: u16) -> Vec<(usize, u16
         .collect()
 }
 
-/// A table in `area` (two rows of names and types, then the rows): a click on a name sorts
-/// by it, one on a cell goes there. `row`: the row of the table on a line.
-pub(super) fn table_clicks(areas: &mut Vec<(Rect, crate::app::OnClick)>, layout: &[(usize, usize)], area: Rect, row: impl Fn(usize) -> Option<usize>) {
+/// The first and the last line of a table in `area`, shaded: the names of its columns, and what
+/// its numbers come to. Returns the room for the rows between.
+pub(super) fn draw_table_ends(f: &mut Frame, [names, sums]: [Line<'static>; 2], area: Rect) -> Rect {
+    let shade = Style::default().bg(blend(Color::Rgb(255, 255, 255), BASE, 0.07));
+    f.render_widget(Paragraph::new(names).style(shade), Rect { height: 1, ..area });
+    f.render_widget(Paragraph::new(sums).style(shade), Rect { y: area.bottom() - 1, height: 1, ..area });
+    Rect { y: area.y + 1, height: area.height - 2, ..area }
+}
+
+/// A table whose rows are in `area`, the names above it and the sums in line `foot`: a click on a
+/// name sorts by it, one on a cell goes there. `row`: the row of the table on a line.
+pub(super) fn table_clicks(areas: &mut Vec<(Rect, crate::app::OnClick)>, layout: &[(usize, usize)], area: Rect, foot: u16, row: impl Fn(usize) -> Option<usize>) {
     for (c, x, w) in table_places(layout, area.x) {
-        areas.push((Rect { x, y: area.y, width: w, height: 1 }.intersection(area), crate::app::OnClick::Cell(None, c)));
-        areas.push((Rect { x, y: area.y + 1, width: w, height: 1 }.intersection(area), crate::app::OnClick::Measure));
-        for k in 0..area.height.saturating_sub(2) {
+        let w = w.min(area.right().saturating_sub(x));
+        areas.push((Rect { x, y: area.y.saturating_sub(1), width: w, height: 1 }, crate::app::OnClick::Cell(None, c)));
+        areas.push((Rect { x, y: foot, width: w, height: 1 }, crate::app::OnClick::Measure));
+        for k in 0..area.height {
             let Some(r) = row(k as usize) else { break };
-            areas.push((Rect { x, y: area.y + 2 + k, width: w, height: 1 }.intersection(area), crate::app::OnClick::Cell(Some(r), c)));
+            areas.push((Rect { x, y: area.y + k, width: w, height: 1 }, crate::app::OnClick::Cell(Some(r), c)));
         }
     }
 }

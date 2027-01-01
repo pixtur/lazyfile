@@ -3,8 +3,8 @@
 ## [Unreleased]
 
 - CSV and TSV files show as a table in the preview: columns lined up, their names staying above
-  the rows, long cells cut with `…`. It says how many rows and columns there are, and below each
-  name the average of its numbers and how many cells are empty. Numbers with many decimals are
+  the rows, long cells cut with `…`. It says how many rows and columns there are, and in its last
+  line the average of the numbers of each and how many cells are empty. Numbers with many decimals are
   rounded to about five digits. Separator and encoding are found by themselves.
   Up to 50 MB (`table_max_bytes`); bigger files show as text, as before.
 - `→` once more goes into the table: a cell cursor, the whole cell in the frame or below, typing filters the rows,

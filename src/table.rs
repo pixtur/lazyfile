@@ -77,7 +77,7 @@ pub struct Column {
     rounded: bool,
 }
 
-/// What stands below the names of number columns.
+/// What stands at the end of number columns.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum Measure {
     #[default]
@@ -166,7 +166,7 @@ impl Table {
 
     /// From rows made in the program (JSON): where each starts in `text` and its line in the
     /// file, the names of the columns first. `left_out`: columns there was no room for. `bare`:
-    /// shown without what stands below the names, so that needs no room.
+    /// shown without what stands at their end, so that needs no room.
     pub fn from_rows(text: String, rows: impl Iterator<Item = (usize, usize)>, left_out: usize, bare: bool) -> Table {
         let rows = rows.map(|(start, line)| Row { start: start as u32, line: line as u32 }).collect();
         let mut t = Table { text, sep: Table::UNIT, rows, columns: Vec::new(), header: true, uneven: None, encoding: None, stats: Vec::new(), found: Mutex::new(None), left_out, bare };
@@ -326,17 +326,16 @@ impl Table {
         stats
     }
 
-    /// Column `c`'s average, sum or range as it stands below its name; `brief`: big numbers as
-    /// 6.18M.
+    /// Column `c`'s sum, average and range, whole.
     pub fn summary(&self, c: usize, s: &Stat) -> String {
         let of = |m| self.measured(c, s, m, false);
-        let bare = |t: String| t.trim_start_matches(['Ø', 'Σ', ' ']).to_string();
         match s.count {
             0 | 1 => String::new(),
-            _ => format!("sum {} · average {} · {}", bare(of(Measure::Sum)), bare(of(Measure::Average)), of(Measure::Range)),
+            _ => format!("{} · {} · [{}]", of(Measure::Sum), of(Measure::Average), of(Measure::Range)),
         }
     }
 
+    /// Column `c`'s average, sum or range as it stands at its end; `brief`: big numbers as 6.18M.
     fn measured(&self, c: usize, s: &Stat, m: Measure, brief: bool) -> String {
         if s.count == 0 {
             return String::new();
@@ -621,7 +620,8 @@ impl Table {
         order.iter().copied().filter(|&r| hits[r as usize] == words.len()).collect()
     }
 
-    /// The names of the columns, and below each what its numbers come to, or its type.
+    /// The names of the columns, and for the last line what the numbers of each come to, or its
+    /// type.
     pub fn head(&self, layout: &[(usize, usize)], width: usize, look: &Look) -> [Line<'static>; 2] {
         let name = Style::default().fg(theme::LAVENDER).add_modifier(Modifier::BOLD);
         let faint = Style::default().fg(theme::OVERLAY0);

@@ -482,7 +482,7 @@ impl App {
         }
     }
 
-    /// Below the names of number columns: the average, the sum, the range.
+    /// At the end of number columns: the average, the sum, the range.
     pub(super) fn next_measure(&mut self) {
         self.measure = self.measure.next();
         self.info(self.measure.says());

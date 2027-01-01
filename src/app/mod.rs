@@ -984,7 +984,7 @@ pub enum OnClick {
     Node(usize),
     /// A cell of the table below it (None: a column's name).
     Below(Option<usize>, usize),
-    /// A table: below the names, the average, the sum or the range.
+    /// A table: at its end, the average, the sum or the range.
     Measure,
     Undo,
     Redo,
@@ -1469,7 +1469,7 @@ pub struct App {
     tree_kept: Option<Box<tree::Tree>>,
     /// The table in what the cursor of a JSON file is on.
     pub below: Option<tree::Below>,
-    /// What stands below the names of number columns.
+    /// What stands at the end of number columns.
     pub measure: crate::table::Measure,
     /// The file being read has the whole width, until back in the list.
     pub full: bool,
