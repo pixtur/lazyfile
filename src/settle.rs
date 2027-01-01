@@ -1,4 +1,4 @@
-//! Copies to a stick, a card or an external disk are written out as they go (Linux). Left
+//! Copies to a stick, a card or an external disk are written out as they go (Linux, macOS). Left
 //! to the system, gigabytes wait in memory: the bar runs ahead, the copy is called done, and
 //! a stick pulled out then has empty files on it. Written out a portion at a time, the bar
 //! shows what has arrived, and the end of the operation is the end of the writing.
@@ -24,17 +24,19 @@ struct Settle {
     at: Instant,
     portion: u64,
     failed: Option<std::io::Error>,
+    /// macOS: the file being copied, and the bytes written to it ([`file`]).
+    file: Option<(std::fs::File, u64)>,
 }
 
 thread_local! {
     static NOW: RefCell<Settle> = RefCell::new(fresh());
     /// Tests: how often it was written out.
-    #[cfg(all(test, target_os = "linux"))]
+    #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
     pub static TIMES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 fn fresh() -> Settle {
-    Settle { on: None, active: false, bytes: 0, at: Instant::now(), portion: FIRST, failed: None }
+    Settle { on: None, active: false, bytes: 0, at: Instant::now(), portion: FIRST, failed: None, file: None }
 }
 
 impl Settle {
@@ -44,7 +46,7 @@ impl Settle {
             return;
         }
         let t = Instant::now();
-        if let Err(e) = sync(dir) {
+        if let Err(e) = self.file.as_ref().map_or(Ok(()), |(f, _)| sync_file(f)).and_then(|()| sync(dir)) {
             self.failed.get_or_insert(e);
         }
         self.portion = next_portion(self.portion, t.elapsed());
@@ -73,14 +75,80 @@ fn sync(dir: &std::fs::File) -> std::io::Result<()> {
     if unsafe { libc::syncfs(dir.as_raw_fd()) } == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
 }
 
-#[cfg(not(target_os = "linux"))]
+/// The whole volume, waiting for it. What couldn't be written isn't said (the kernel drops
+/// the error): [`sync_file`] says it.
+#[cfg(target_os = "macos")]
+fn sync(dir: &std::fs::File) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd;
+    const SYNC_VOLUME_WAIT: libc::c_int = 2;
+    unsafe extern "C" {
+        fn fsync_volume_np(fd: libc::c_int, flags: libc::c_int) -> libc::c_int;
+    }
+    #[cfg(test)]
+    TIMES.with(|t| t.set(t.get() + 1));
+    // SAFETY: an open file's descriptor. (It returns the error's number, or 0)
+    match unsafe { fsync_volume_np(dir.as_raw_fd(), SYNC_VOLUME_WAIT) } {
+        0 => Ok(()),
+        -1 => supported(std::io::Error::last_os_error()),
+        e => supported(std::io::Error::from_raw_os_error(e)),
+    }
+}
+
+/// A file system that can't do it: left to the system, as elsewhere. Any other error counts.
+#[cfg(target_os = "macos")]
+fn supported(e: std::io::Error) -> std::io::Result<()> {
+    if matches!(e.raw_os_error(), Some(libc::ENOTSUP | libc::EINVAL | libc::ENOTTY)) { Ok(()) } else { Err(e) }
+}
+
+#[cfg(target_os = "macos")]
+fn sync_file(f: &std::fs::File) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd;
+    // SAFETY: an open file's descriptor
+    if unsafe { libc::fsync(f.as_raw_fd()) } == 0 { Ok(()) } else { supported(std::io::Error::last_os_error()) }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn sync_file(_f: &std::fs::File) -> std::io::Result<()> {
+    Ok(())
+}
+
+/// The running step writes this file now: on macOS it is written out by itself too, as
+/// only that says what went wrong. (Linux says it for the whole drive.)
+pub fn file(f: &std::fs::File) {
+    if !cfg!(target_os = "macos") {
+        return;
+    }
+    NOW.with(|s| {
+        let mut s = s.borrow_mut();
+        if s.active && matches!(s.on, Some((_, Some(_)))) {
+            s.file = f.try_clone().ok().map(|f| (f, 0));
+        }
+    });
+}
+
+/// It is copied (or not: then it goes again). A small one isn't waited for by itself: that
+/// would take longer than writing it.
+pub fn file_over(copied: bool) {
+    NOW.with(|s| {
+        let mut s = s.borrow_mut();
+        if let Some((f, bytes)) = s.file.take()
+            && copied
+            && bytes >= MIB
+            && let Err(e) = sync_file(&f)
+        {
+            s.failed.get_or_insert(e);
+        }
+    });
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn sync(_dir: &std::fs::File) -> std::io::Result<()> {
     Ok(())
 }
 
 /// A step begins that writes `to` (None: one that writes no files' content).
 pub fn step(to: Option<&Path>) {
-    if !cfg!(target_os = "linux") {
+    if !cfg!(any(target_os = "linux", target_os = "macos")) {
         return;
     }
     NOW.with(|s| {
@@ -110,6 +178,9 @@ pub fn wrote(bytes: u64) {
             return;
         }
         s.bytes += bytes;
+        if let Some((_, n)) = &mut s.file {
+            *n += bytes;
+        }
         if s.bytes >= s.portion || s.at.elapsed() >= EVERY {
             s.write_out();
         }
@@ -138,7 +209,7 @@ mod tests {
         assert_eq!(next_portion(256 * MIB, ms(1)), 256 * MIB);
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn a_stick_is_written_out_as_it_goes_and_at_the_end() {
         let d = tempfile::tempdir().unwrap();
@@ -156,6 +227,7 @@ mod tests {
         assert_eq!(times(), 0);
         finish().unwrap();
         assert_eq!(times(), 1, "the rest");
+        #[cfg(target_os = "linux")]
         assert_eq!(crate::drives::own_open(d.path()), None);
         finish().unwrap();
         assert_eq!(times(), 0, "nothing was written");

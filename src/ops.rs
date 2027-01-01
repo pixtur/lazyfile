@@ -2126,6 +2126,7 @@ fn copy_file(from: &Path, to: &Path, meta: &std::fs::Metadata, ctx: &mut Ctx) ->
     PROGRESS.with(|p| p.borrow_mut().within = within);
     let mut src = std::fs::File::open(from)?;
     let mut dst = std::fs::OpenOptions::new().write(true).create_new(true).open(to)?;
+    crate::settle::file(&dst);
     let mut buf = vec![0u8; 1 << 20];
     let mut copied = 0u64;
     // (a small one is over before its progress says anything)
@@ -2154,6 +2155,7 @@ fn copy_file(from: &Path, to: &Path, meta: &std::fs::Metadata, ctx: &mut Ctx) ->
         Ok(())
     })();
     PROGRESS.with(|p| p.borrow_mut().file = (0, 0));
+    crate::settle::file_over(res.is_ok());
     if let Err(e) = res {
         drop(dst);
         // a half-written copy is ours to remove
@@ -2556,12 +2558,13 @@ mod tests {
         assert!(e.is_some_and(|e| e.contains("changed since")));
     }
 
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn a_copy_to_a_stick_is_over_when_it_is_written() {
         let t = setup();
         fs::create_dir(t.p("stick")).unwrap();
-        fs::write(t.p("photo-001.jpg"), "x").unwrap();
+        // (large enough that macOS waits for the file itself)
+        fs::write(t.p("photo-001.jpg"), vec![7u8; 2 << 20]).unwrap();
         let times = || crate::settle::TIMES.with(|n| n.replace(0));
         let copy = |to: &str| {
             let (_, e) = t.run(copy_of(&t, "photo-001.jpg", to, Conflict::Skip, Names::Refuse));

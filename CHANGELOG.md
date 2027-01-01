@@ -31,7 +31,7 @@
 - The jump list says when a drive is being written to, and the time left: `(writing… ~30s left)`.
   On Linux also while it is ejected (the footer shows how far that is), and when another
   program's copy is still in memory.
-- Linux: copying to a stick, card or USB disk shows what has arrived there, and is done when
+- Linux, macOS: copying to a stick, card or external disk shows what has arrived there, and is done when
   everything is written. The bar used to run ahead, with gigabytes still in memory at the end.
 - Linux: after deleting many files on an exFAT or FAT stick it couldn't be ejected ("target is
   busy") until the next operation: lazyfile kept a file in the stick's trash open.

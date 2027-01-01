@@ -461,7 +461,8 @@ halfway). While something is written to it, it says so instead, with the time le
 wrote and the system still has in memory (at most that long: other drives' share counts too).
 A drive you use often can be a bookmark with a number like any folder.
 
-On Linux, what is copied, moved or unpacked to a stick, a card or a USB disk is written out as it goes:
+On Linux and macOS, what is copied, moved or unpacked to a stick, a card or an external disk is
+written out as it goes:
 the bar shows what has arrived there, not what waits in the computer's memory, and the
 copy is done when all of it is on the drive. So a stick's real speed shows. Eject it
 before pulling it out all the same.

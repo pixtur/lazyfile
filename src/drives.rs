@@ -331,7 +331,13 @@ fn on_usb(p: &Path) -> bool {
     device(p).is_some_and(|at| at.iter().any(|c| c.to_string_lossy().starts_with("usb")))
 }
 
-#[cfg(not(target_os = "linux"))]
+/// (macOS: a disk the Finder shows as one of its own, wherever it is connected)
+#[cfg(target_os = "macos")]
+fn on_usb(p: &Path) -> bool {
+    std::fs::canonicalize(p).is_ok_and(|p| parse(&mount_table(), &default_roots()).iter().any(|(at, ..)| p.starts_with(at)))
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn on_usb(_p: &Path) -> bool {
     false
 }
@@ -1079,6 +1085,18 @@ tmpfs /run/media/me/tmp tmpfs rw 0 0
         let found = scan(&[dir.join("volumes")]);
         let fs = fs_type(&at);
         let uuid = found.first().and_then(|d| fs_uuid(&d.dev));
+        // a copy to it is written out, and keeps nothing open there
+        let copied = (|| {
+            use std::io::Write;
+            crate::settle::step(Some(&at.join("photo-001.jpg")));
+            let mut f = std::fs::File::create_new(at.join("photo-001.jpg"))?;
+            crate::settle::file(&f);
+            f.write_all(&vec![7u8; 9 << 20])?;
+            crate::settle::wrote(9 << 20);
+            crate::settle::file_over(true);
+            crate::settle::finish()
+        })();
+        let times = crate::settle::TIMES.with(|t| t.get());
         // (ejected before anything is checked: nothing stays mounted)
         let ejected = found.first().map(eject);
         if !matches!(ejected, Some(Ok(_))) {
@@ -1087,6 +1105,7 @@ tmpfs /run/media/me/tmp tmpfs rw 0 0
         assert_eq!(found.len(), 1, "{}", mount_table());
         assert_eq!((&found[0].root, found[0].label.as_str(), found[0].read_only), (&at, "My Stick", false));
         assert!(found[0].total > 0);
+        assert!(copied.is_ok() && times == 1, "{copied:?}, {times}");
         assert!(uuid.is_some_and(|u| u.len() == 32), "for its index");
         assert_eq!((found[0].fs.as_str(), fs.as_deref()), ("exfat", Some("exfat")), "{}", mount_table());
         assert_eq!(ejected, Some(Ok(true)));
