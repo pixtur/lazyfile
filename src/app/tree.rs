@@ -159,9 +159,10 @@ impl Tree {
 
     fn step(&mut self, by: isize) {
         self.row = self.row.saturating_add_signed(by).min(self.rows.len().saturating_sub(1));
-        // (the names of a table's columns: past them)
-        if self.rows.get(self.row).is_some_and(|r| r.part == Part::Names) {
-            self.row = if by < 0 { self.row - 1 } else { self.row + 1 };
+        // (past the names of a table's columns and the empty line at its end, but not out)
+        let skips = |r: usize| self.rows.get(r).is_some_and(|r| matches!(r.part, Part::Names | Part::Pad));
+        if skips(self.row) {
+            self.row = if by > 0 && self.row + 1 < self.rows.len() { self.row + 1 } else { self.row - 1 };
         }
     }
 
@@ -184,7 +185,7 @@ impl Tree {
             Part::Value => self.json.opens(r.node),
             Part::Entry(_) => !self.json.nested(r.node).is_empty(),
             Part::More(_) => true,
-            Part::Names => false,
+            Part::Names | Part::Pad => false,
         })
     }
 
@@ -452,7 +453,9 @@ impl App {
         if t.row == row {
             return if t.turns() || t.rows.get(row).is_some_and(|r| r.part == Part::Value) { self.turn_tree() } else { _ = self.enter_below() };
         }
-        (t.row, t.follow) = (row, true);
+        if t.rows.get(row).is_some_and(|r| !matches!(r.part, Part::Names | Part::Pad)) {
+            (t.row, t.follow) = (row, true);
+        }
     }
 
     /// The cursor's value opened or closed; more rows of a table.

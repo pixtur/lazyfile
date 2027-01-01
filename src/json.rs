@@ -121,6 +121,8 @@ pub enum Part {
     Entry(u32),
     /// After so many.
     More(u32),
+    /// An empty line at the end of a table in another one, where all of its rows show.
+    Pad,
 }
 
 /// The ground of a table in the tree, brighter for each one it is in.
@@ -206,7 +208,7 @@ impl Json {
         match r.part {
             Part::Value if r.open || !self.opens(r.node) => 0,
             Part::Value => self.inside(r.node),
-            Part::Names => 0,
+            Part::Names | Part::Pad => 0,
             Part::Entry(_) if r.open => 0,
             Part::Entry(_) => self.inside(r.node),
             // (from the first that doesn't show to the end of the table)
@@ -593,6 +595,15 @@ impl Json {
                     }
                     continue;
                 }
+                What::Table(t, _) => {
+                    // (tables that end together have one for all)
+                    let row = Row { node: out.last().map_or(0, |r: &Row| r.node), table: *t, depth, grounds, ends: 0, tab: false, pad: 0, open: false, at, part: Part::Pad };
+                    if row.level() > 1 && out.last().is_some_and(|r| r.part != Part::Pad) {
+                        out.push(row);
+                    }
+                    stack.pop();
+                    continue;
+                }
                 _ => {
                     stack.pop();
                     continue;
@@ -840,6 +851,9 @@ impl Json {
 
     /// A line of a table that stands in the tree.
     fn table_line(&self, r: &Row, width: usize) -> Vec<Span<'static>> {
+        if r.part == Part::Pad {
+            return Vec::new();
+        }
         let least = if let Part::Entry(i) = r.part { i as usize + 1 } else { 1 };
         let Some(t) = self.sample(r.table, least) else { return Vec::new() };
         let look = crate::table::Look { shapes: &[], stats: None, measure: Default::default() };
@@ -848,7 +862,7 @@ impl Json {
         let (line, strength) = match r.part {
             Part::Names => (t.head(&layout, room, &look)[0].clone(), 0.5),
             Part::Entry(i) => (t.line(i as usize, &layout, &[]), 0.7),
-            Part::More(_) | Part::Value => {
+            _ => {
                 let left = self.count(r.table).saturating_sub(r.at as usize);
                 let n = |n: usize| crate::ui::group_digits(n as u64);
                 let text = if left > MORE_ROWS { format!("▸ show {} of {} more…", n(MORE_ROWS), n(left)) } else { format!("▸ show {} more…", n(left)) };

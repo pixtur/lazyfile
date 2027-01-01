@@ -11651,8 +11651,8 @@ fn rows_of_a_table_in_the_tree_open_and_more_of_them_show() {
     let s = csv_screen(&mut app);
     show(&s);
     let corners = |s: &str| ['\u{1fb41}', '\u{1fb4c}', '\u{1fb52}', '\u{1fb5d}'].map(|c| s.matches(c).count());
-    // (two tables in the first one, each with its tab; the last one goes on below the screen)
-    assert_eq!(corners(&s), [6, 6, 3, 3], "{s}");
+    // (two tables in the first one, each with its tab; the other one is below the screen)
+    assert_eq!(corners(&s), [5, 5, 3, 3], "{s}");
     // the cursor on a row with more in it: that in a capsule; open, a tab
     press(&mut app, KeyCode::Down, 2);
     assert_eq!(tree_at(&app), ".rows[2].groups[1]");
@@ -11663,6 +11663,19 @@ fn rows_of_a_table_in_the_tree_open_and_more_of_them_show() {
     assert_eq!(sheet_rows(&app), ["0", "9"]);
     press(&mut app, KeyCode::Esc, 1);
     assert_eq!(tree_at(&app), ".rows[2].groups[0].list[0]");
+    // an empty line at the end of each of them, which the cursor passes
+    let pads = |app: &App| if let Mode::Tree(t) = &app.mode { t.rows.iter().filter(|r| r.part == crate::json::Part::Pad).count() } else { 0 };
+    assert_eq!(pads(&app), 2);
+    press(&mut app, KeyCode::Down, 2);
+    assert_eq!(tree_at(&app), ".rows[2].groups[1]");
+    press(&mut app, KeyCode::Right, 1);
+    assert_eq!(pads(&app), 2, "one for both that end here");
+    press(&mut app, KeyCode::Down, 3);
+    assert_eq!(tree_at(&app), ".rows[3]");
+    press(&mut app, KeyCode::Up, 1);
+    assert_eq!(tree_at(&app), ".rows[2].groups[1].list[1]");
+    press(&mut app, KeyCode::Left, 2);
+    press(&mut app, KeyCode::Up, 2);
     // ←: up, and closed, level by level
     press(&mut app, KeyCode::Left, 1);
     assert_eq!(tree_at(&app), ".rows[2].groups[0]");
