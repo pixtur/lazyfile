@@ -11666,13 +11666,16 @@ fn rows_of_a_table_in_the_tree_open_and_more_of_them_show() {
     assert_eq!(sheet_rows(&app), ["0", "9"]);
     press(&mut app, KeyCode::Esc, 1);
     assert_eq!(tree_at(&app), ".rows[2].groups[0].list[0]");
-    // an empty line at the end of each of them, which the cursor passes
+    // an empty line after each of them, in the table around it, which the cursor passes
+    let levels = |app: &App| if let Mode::Tree(t) = &app.mode { t.rows.iter().filter(|r| r.part == crate::json::Part::Pad).map(|r| r.level()).collect() } else { Vec::new() };
+    assert_eq!(levels(&app), [2, 1]);
     let pads = |app: &App| if let Mode::Tree(t) = &app.mode { t.rows.iter().filter(|r| r.part == crate::json::Part::Pad).count() } else { 0 };
     assert_eq!(pads(&app), 2);
     press(&mut app, KeyCode::Down, 2);
     assert_eq!(tree_at(&app), ".rows[2].groups[1]");
     press(&mut app, KeyCode::Right, 1);
     assert_eq!(pads(&app), 2, "one for both that end here");
+    assert_eq!(levels(&app), [2, 1]);
     press(&mut app, KeyCode::Down, 3);
     assert_eq!(tree_at(&app), ".rows[3]");
     press(&mut app, KeyCode::Up, 1);

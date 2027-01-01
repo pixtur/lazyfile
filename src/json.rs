@@ -123,7 +123,7 @@ pub enum Part {
     Entry(u32),
     /// After so many.
     More(u32),
-    /// An empty line at the end of a table in another one, where all of its rows show.
+    /// An empty line after a table in another one, where all of its rows show: part of the other.
     Pad,
 }
 
@@ -598,10 +598,15 @@ impl Json {
                     continue;
                 }
                 What::Table(t, _) => {
-                    // (tables that end together have one for all)
-                    let row = Row { node: out.last().map_or(0, |r: &Row| r.node), table: *t, depth, grounds, ends: 0, opened: 0, tab: false, pad: 0, open: false, at, part: Part::Pad };
-                    if row.level() > 1 && out.last().is_some_and(|r| r.part != Part::Pad) {
-                        out.push(row);
+                    // (on the ground of the table around it; tables that end together have one
+                    // for all, around the outermost of them)
+                    let around = grounds & !(1 << depth.min(DEEPEST));
+                    if around != 0 {
+                        let node = out.last().map_or(0, |r: &Row| r.node);
+                        if out.last().is_some_and(|r| r.part == Part::Pad) {
+                            out.pop();
+                        }
+                        out.push(Row { node, table: *t, depth, grounds: around, ends: 0, opened: 0, tab: false, pad: 0, open: false, at, part: Part::Pad });
                     }
                     stack.pop();
                     continue;
