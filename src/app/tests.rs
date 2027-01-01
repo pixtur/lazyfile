@@ -11754,6 +11754,14 @@ fn rows_of_a_table_in_the_tree_open_and_more_of_them_show() {
     press(&mut app, KeyCode::Down, 2);
     assert_eq!(tree_at(&app), ".rows[2].groups[1]");
     assert!(csv_screen(&mut app).contains("\u{e0b6}▸ 2× [deep]\u{e0b4}"));
+    // its text is brighter by as much as its ground
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let b = term.backend().buffer();
+    let p = (0..24).flat_map(|y| (44..128).map(move |x| (x, y))).find(|&p| b[p].symbol() == "\u{e0b6}" && b[(p.0 + 1, p.1)].symbol() == "▸").unwrap();
+    let rgb = |c| if let ratatui::style::Color::Rgb(r, g, b) = c { [r, g, b].map(i32::from) } else { panic!("{c:?}") };
+    let (cell, level) = (&b[(p.0 + 1, p.1)], 2);
+    let (fg, was, bg, ground) = (rgb(cell.fg), rgb(crate::json::nested_color(level)), rgb(cell.bg), rgb(crate::json::ground(level)));
+    assert!((0..3).all(|k| fg[k] - was[k] == bg[k] - ground[k] && fg[k] - was[k] > 30), "{fg:?} {was:?} {bg:?} {ground:?}");
     press(&mut app, KeyCode::Up, 2);
     // Enter: into the innermost one; Esc: back here
     press(&mut app, KeyCode::Enter, 1);

@@ -93,8 +93,20 @@ fn draw_bar(f: &mut Frame, area: Rect, row: &crate::json::Row) {
         }
     }
     let capsule = blend(Color::Rgb(255, 255, 255), lift(crate::json::ground(level)), 0.14);
+    // (its text gets as much light as its ground got, so that it stands out as before)
+    let lit = |c: Color| match (c, capsule, crate::json::ground(level)) {
+        (Color::Rgb(r, g, b), Color::Rgb(r1, g1, b1), Color::Rgb(r0, g0, b0)) => {
+            let add = |c: u8, to: u8, from: u8| c.saturating_add(to.saturating_sub(from));
+            Color::Rgb(add(r, r1, r0), add(g, g1, g0), add(b, b1, b0))
+        }
+        _ => c,
+    };
     for (from, last) in nested {
-        buf.set_style(Rect { x: from, width: last + 1 - from, ..area }, Style::default().bg(capsule));
+        for x in from..=last {
+            let c = &mut buf[(x, area.y)];
+            c.fg = lit(c.fg);
+            c.bg = capsule;
+        }
         let [left, right] = icons().caps;
         for (x, end) in [(from - 1, left), (last + 1, right)] {
             if x < area.right() {
