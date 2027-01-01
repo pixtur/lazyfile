@@ -40,6 +40,65 @@ pub fn blend(a: Color, b: Color, k: f32) -> Color {
     }
 }
 
+/// How colors are sent: as they are (24 bit), or the nearest of the terminal's 256.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ColorMode {
+    /// 256 in a terminal known to lack 24-bit color, else 24 bit.
+    #[default]
+    Auto,
+    Truecolor,
+    #[serde(rename = "256")]
+    Palette,
+}
+
+impl ColorMode {
+    /// Whether colors go out as the nearest of the 256.
+    pub fn limited(self) -> bool {
+        let var = |k: &str| std::env::var(k).unwrap_or_default();
+        match self {
+            ColorMode::Auto => lacks_truecolor(&var("TERM_PROGRAM"), &var("TERM_PROGRAM_VERSION"), &var("COLORTERM")),
+            ColorMode::Truecolor => false,
+            ColorMode::Palette => true,
+        }
+    }
+}
+
+/// macOS's Terminal before macOS 26 (version 464) reads a 24-bit color as several other
+/// attributes: blinking, and wild grounds.
+fn lacks_truecolor(program: &str, version: &str, colorterm: &str) -> bool {
+    let version: u32 = version.split('.').next().and_then(|v| v.parse().ok()).unwrap_or(0);
+    program == "Apple_Terminal" && version < 464 && !matches!(colorterm, "truecolor" | "24bit")
+}
+
+/// The nearest of the 256 colors: from the 6×6×6 cube or the gray ramp (the first 16 are
+/// the user's own, so they're left out).
+pub fn nearest_256(c: Color) -> Color {
+    let Color::Rgb(r, g, b) = c else { return c };
+    let far = |(x, y, z): (u8, u8, u8)| {
+        let d = |a: u8, b: u8| (a as i32 - b as i32).pow(2);
+        d(r, x) + d(g, y) + d(b, z)
+    };
+    const STEPS: [u8; 6] = [0, 95, 135, 175, 215, 255];
+    let step = |v: u8| (0..6).min_by_key(|&i| v.abs_diff(STEPS[i])).unwrap_or(0);
+    let (i, j, k) = (step(r), step(g), step(b));
+    let gray = ((r as u32 + g as u32 + b as u32) / 3).saturating_sub(3).min(235) as u8 / 10;
+    let level = 8 + 10 * gray;
+    if far((level, level, level)) < far((STEPS[i], STEPS[j], STEPS[k])) {
+        Color::Indexed(232 + gray)
+    } else {
+        Color::Indexed((16 + 36 * i + 6 * j + k) as u8)
+    }
+}
+
+/// A drawn frame, in the 256 colors.
+pub fn limit_colors(buf: &mut ratatui::buffer::Buffer) {
+    for cell in &mut buf.content {
+        cell.fg = nearest_256(cell.fg);
+        cell.bg = nearest_256(cell.bg);
+    }
+}
+
 /// How icons are drawn: Nerd Font glyphs, emoji, or plain ASCII.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -259,6 +318,37 @@ mod tests {
         assert_eq!(kind_of("main.rs", false), Kind::Code);
         assert_eq!(kind_of("README", false), Kind::Other);
         assert_eq!(kind_of("photos.jpg", true), Kind::Dir);
+    }
+
+    #[test]
+    fn only_the_old_macos_terminal_lacks_truecolor() {
+        assert!(lacks_truecolor("Apple_Terminal", "455.1", ""));
+        assert!(lacks_truecolor("Apple_Terminal", "", ""));
+        assert!(!lacks_truecolor("Apple_Terminal", "464", ""));
+        assert!(!lacks_truecolor("Apple_Terminal", "455.1", "truecolor"));
+        assert!(!lacks_truecolor("iTerm.app", "3.5", ""));
+        assert!(!lacks_truecolor("", "", ""));
+    }
+
+    #[test]
+    fn nearest_of_256() {
+        assert_eq!(nearest_256(Color::Rgb(255, 0, 0)), Color::Indexed(196));
+        assert_eq!(nearest_256(Color::Rgb(0, 0, 0)), Color::Indexed(16));
+        assert_eq!(nearest_256(Color::Rgb(255, 255, 255)), Color::Indexed(231));
+        assert_eq!(nearest_256(Color::Rgb(8, 8, 8)), Color::Indexed(232));
+        assert_eq!(nearest_256(Color::Rgb(238, 238, 238)), Color::Indexed(255));
+        assert_eq!(nearest_256(Color::Reset), Color::Reset);
+        // the grounds stay apart
+        let grounds = [MANTLE, BASE, SURFACE0, SURFACE1].map(nearest_256);
+        assert_eq!(grounds, [233, 234, 237, 239].map(Color::Indexed));
+    }
+
+    #[test]
+    fn a_limited_frame_has_no_rgb() {
+        let mut buf = ratatui::buffer::Buffer::empty(ratatui::layout::Rect::new(0, 0, 3, 1));
+        buf.set_string(0, 0, "abc", ratatui::style::Style::new().fg(TEXT).bg(BASE));
+        limit_colors(&mut buf);
+        assert!(buf.content.iter().all(|c| matches!((c.fg, c.bg), (Color::Indexed(_), Color::Indexed(_)))));
     }
 
     #[test]

@@ -327,7 +327,13 @@ fn run(terminal: &mut DefaultTerminal, app: &mut App) -> Result<()> {
 
 /// One frame: the text, then the pictures placed directly (kitty).
 fn draw_frame(terminal: &mut DefaultTerminal, app: &mut App, direct: &mut kitty::Direct) -> Result<()> {
-    terminal.draw(|f| ui::draw(f, app))?;
+    let limited = app.cfg.colors.limited();
+    terminal.draw(|f| {
+        ui::draw(f, app);
+        if limited {
+            theme::limit_colors(f.buffer_mut());
+        }
+    })?;
     if app.image_mode == app::ImageMode::Direct {
         let font = app.picker.as_ref().map(|p| (p.font_size().width, p.font_size().height)).unwrap_or((8, 16));
         let want = match (&app.image_slot, &app.preview) {

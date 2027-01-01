@@ -13,6 +13,9 @@
   (`≈`), as renamed ones are. `>` or `<` copies one across, beside the other.
 - `Ctrl+G` with several files and `ripdrag`: they are dragged all together, as on Windows (its
   window dragged them one by one).
+- macOS: readable in the Terminal app before macOS 26, which has no 24-bit color and showed
+  garish blocks: the nearest of its 256 colors are used there. New setting `colors`
+  (`"auto"`, `"truecolor"`, `"256"`).
 - macOS: the downloads are `.tar.gz` archives, so the program stays executable (Finder opened
   the bare file as text), and releases are set up to be signed and notarized.
 

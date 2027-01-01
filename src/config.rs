@@ -8,6 +8,8 @@ use std::path::PathBuf;
 pub struct Config {
     /// "nerd" (Nerd Font glyphs), "emoji" or "ascii".
     pub icons: IconStyle,
+    /// "auto", "truecolor" (24 bit) or "256" (the nearest of the terminal's 256).
+    pub colors: crate::theme::ColorMode,
     /// Show dotfiles at start.
     pub show_hidden: bool,
     /// Which characters Shift+1…9 send: "us", "de", "fr", "uk", or nine characters.
@@ -109,6 +111,7 @@ impl Default for Config {
     fn default() -> Self {
         Config {
             icons: IconStyle::Nerd,
+            colors: crate::theme::ColorMode::Auto,
             show_hidden: true,
             keyboard_layout: "us".into(),
             folder_sizes: true,
@@ -309,6 +312,8 @@ mod tests {
         let c: Config = toml::from_str("icons = \"emoji\"\nshow_hidden = true").unwrap();
         assert_eq!(c.icons, IconStyle::Emoji);
         assert!(c.show_hidden);
+        let c: Config = toml::from_str("colors = \"256\"").unwrap();
+        assert!(c.colors.limited());
         assert!(toml::from_str::<Config>("nope = 1").is_err());
     }
 

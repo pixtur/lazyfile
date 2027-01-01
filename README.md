@@ -123,6 +123,13 @@ sudo mv lazyfile /usr/local/bin/
 lazyfile
 ```
 
+If the icons show as `?` in a box, the terminal's font lacks them. Install a Nerd Font,
+e.g. `brew install --cask font-jetbrains-mono-nerd-font`, and pick it in Terminal under
+**Settings** → **Profiles** → **Font**; or set `icons = "emoji"` in the config.
+
+The Terminal app before macOS 26 has only 256 colors; lazyfile notices and uses the nearest
+ones. If the colors look wrong elsewhere (over SSH, say), set `colors = "256"`.
+
 Up to 0.2.0 the download is the bare, unsigned program, which Finder opens as text. Allow
 it to run once:
 

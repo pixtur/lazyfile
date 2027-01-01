@@ -16,6 +16,7 @@ Delete `session.json` to start fresh.
 # ~/.config/lazyfile/config.toml — every setting is optional; these are the defaults
 # (:config opens this file, :config_reset writes it again)
 icons = "nerd"            # "nerd", "emoji" or "ascii"
+colors = "auto"           # "truecolor", "256", or "auto": 256 in the macOS Terminal before macOS 26, which garbles the others
 show_hidden = true
 keyboard_layout = "us"    # what Shift+1…9 and the key above Tab type: "us", "uk", "de", "ch", "fr", or nine characters
 folder_sizes = true
