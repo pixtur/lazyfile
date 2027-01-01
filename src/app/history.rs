@@ -639,8 +639,8 @@ impl App {
                 return if k.modifiers.contains(KeyModifiers::ALT) { self.jump_set_key(key) } else { self.jump_to_key(key) };
             }
         }
-        let echo = k.code == KeyCode::Char(self.jump_key) && !typed && self.backtick_echo();
-        let jump = KeyCode::Char(self.jump_key);
+        let jump = matches!(k.code, KeyCode::Char(c) if self.is_jump_key(c));
+        let echo = jump && !typed && self.backtick_echo();
         // Ctrl+E on a drive: eject it (elsewhere: the end of the typed text)
         if k.code == KeyCode::Char('e') && k.modifiers.contains(KeyModifiers::CONTROL) && let Some(JumpRow { kind: JumpKind::Drive, path, .. }) = self.jump_focused() {
             self.eject_from_list(&path);
@@ -662,9 +662,9 @@ impl App {
                 h.cursor = 0;
             }
             // a dead key's doubled backtick: the second is no press
-            c if c == jump && echo => return,
+            _ if jump && echo => return,
             // back where the list was opened
-            c if c == KeyCode::Esc || (c == jump && !typed) => {
+            c if c == KeyCode::Esc || (jump && !typed) => {
                 return self.jump_leave();
             }
             // Shift+↑↓: move the bookmark up or down (its number goes along)

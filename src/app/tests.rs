@@ -10849,11 +10849,19 @@ fn on_macos_shift_arrows_go_back_and_forward_instead_of_alt() {
 }
 
 #[test]
-fn the_us_layout_on_an_iso_keyboard_opens_the_jump_list_above_tab() {
-    let (_d, mut app) = fixture_with(Config { keyboard_layout: "us-iso".into(), ..Config::default() });
+fn on_macos_the_paragraph_key_opens_and_closes_the_jump_list_too() {
+    for c in ['§', '`'] {
+        let (_d, mut app) = fixture();
+        app.mac_keys = true;
+        app.on_key(ch(c));
+        assert!(matches!(app.mode, Mode::History(_)), "{c}");
+        std::thread::sleep(Duration::from_millis(120));
+        app.on_key(ch(c));
+        assert!(matches!(app.mode, Mode::Normal), "{c}");
+    }
+    let (_d, mut app) = fixture();
     app.on_key(ch('§'));
-    assert!(matches!(app.mode, Mode::History(_)));
-    assert_eq!(app.cfg.shift_digits()[1], '@');
+    assert!(matches!(app.mode, Mode::Normal), "elsewhere it filters");
 }
 
 #[test]

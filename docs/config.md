@@ -18,7 +18,7 @@ Delete `session.json` to start fresh.
 icons = "nerd"            # "nerd", "emoji" or "ascii"
 colors = "auto"           # "truecolor", "256", or "auto": 256 in the macOS Terminal before macOS 26, which garbles the others
 show_hidden = true
-keyboard_layout = "us"    # what Shift+1…9 and the key above Tab type: "us", "us-iso" (US on a European Mac keyboard), "uk", "de", "ch", "fr", or nine characters
+keyboard_layout = "us"    # what Shift+1…9 and the key above Tab type: "us", "uk", "de", "ch", "fr", or nine characters
 folder_sizes = true
 scan_network = false      # also count folders on network and FUSE mounts
 preview_max_bytes = 262144

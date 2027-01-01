@@ -1416,12 +1416,18 @@ impl App {
         self.shift_digits.iter().position(|&d| d == c).or_else(|| ('1'..='9').contains(&c).then(|| c as usize - '1' as usize).filter(|_| shift))
     }
 
+    /// The jump list's key. On macOS `§` too: the key above Tab on its European keyboards,
+    /// whatever the layout has for it.
+    pub(super) fn is_jump_key(&self, c: char) -> bool {
+        c == self.jump_key || self.mac_keys && c == '§'
+    }
+
     pub(super) fn on_char(&mut self, c: char) {
         match c {
             '?' => self.open_help(),
             '/' => self.start_search(),
-            c if c == self.jump_key && !self.backtick_echo() => self.open_jump(),
-            c if c == self.jump_key => {}
+            c if self.is_jump_key(c) && !self.backtick_echo() => self.open_jump(),
+            c if self.is_jump_key(c) => {}
             ':' => self.open_command(),
             '~' => {
                 if let Some(h) = dirs::home_dir() {

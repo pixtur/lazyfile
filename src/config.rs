@@ -12,7 +12,7 @@ pub struct Config {
     pub colors: crate::theme::ColorMode,
     /// Show dotfiles at start.
     pub show_hidden: bool,
-    /// Which characters Shift+1…9 send: "us", "us-iso", "de", "fr", "uk", or nine characters.
+    /// Which characters Shift+1…9 send: "us", "de", "fr", "uk", or nine characters.
     pub keyboard_layout: String,
     /// Folder size scanner on/off.
     pub folder_sizes: bool,
@@ -270,7 +270,7 @@ impl Config {
     pub fn shift_digits(&self) -> Vec<char> {
         let layout = self.keyboard_layout.to_ascii_lowercase();
         let s = match layout.as_str() {
-            "us" | "us-iso" => "!@#$%^&*(",
+            "us" => "!@#$%^&*(",
             "uk" => "!\"£$%^&*(",
             "de" | "ch" | "at" => "!\"§$%&/()",
             "fr" => "1234567890",
@@ -281,12 +281,11 @@ impl Config {
     }
 
     /// The jump list's key: what the key above Tab types on the layout (`` ` ``, `^` on a
-    /// German one, `§` on a Swiss one, `²` on a French one). "us-iso": the US layout on a
-    /// European Mac keyboard, where that key types `§` (and `` ` `` is beside the left Shift).
+    /// German one, `§` on a Swiss one, `²` on a French one).
     pub fn jump_key(&self) -> char {
         match self.keyboard_layout.to_ascii_lowercase().as_str() {
             "de" | "at" => '^',
-            "ch" | "us-iso" => '§',
+            "ch" => '§',
             "fr" => '²',
             _ => '`',
         }

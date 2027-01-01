@@ -20,8 +20,7 @@
   none. `:icons` asks again.
 - The jump list no longer starts without bookmarks: the first time, your home folder (`~`) and
   the desktop are there. A faint row below them adds the folder you're in.
-- `keyboard_layout = "us-iso"`: the US layout on a European Mac keyboard, where the key above
-  `Tab` types `§`: that opens the jump list.
+- macOS: `§`, the key above `Tab` on European Mac keyboards, opens the jump list too.
 - macOS: back and forward are `Shift+←` `→` instead of `Alt+←` `→`, which often don't reach
   lazyfile there. In text fields, `Option+←` `→` of the Terminal app move by words.
 - macOS: `transitions` are off by default.
