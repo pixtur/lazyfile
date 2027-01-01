@@ -76,6 +76,11 @@ pub(super) fn draw_below(f: &mut Frame, area: Rect, label: Span<'static>, text: 
     low
 }
 
+/// "1 row", "2 rows".
+pub(super) fn rows_text(n: usize) -> String {
+    format!("{} row{}", group_digits(n as u64), if n == 1 { "" } else { "s" })
+}
+
 /// Finds any of these words.
 pub(super) fn marks(words: &[String]) -> Option<regex::Regex> {
     let words: Vec<String> = words.iter().map(|w| regex::escape(w)).collect();
@@ -97,7 +102,7 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
     let preview = s.preview.clone();
     let crate::preview::Body::Table(t) = &preview.body else { return };
     let about = match s.view.len() == t.len() {
-        true => format!("{} rows", group_digits(t.len() as u64)),
+        true => rows_text(t.len()),
         false => format!("{} of {} rows", group_digits(s.view.len() as u64), group_digits(t.len() as u64)),
     };
     let sorted = s.sort.map_or(String::new(), |(c, down)| format!("by {} {}", trunc(&t.columns[c].name, 24), if down { "↓" } else { "↑" }));

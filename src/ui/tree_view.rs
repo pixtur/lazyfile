@@ -69,7 +69,7 @@ pub(super) fn draw_table_below(f: &mut Frame, body: Rect, panel: Rect, below: Op
     // the line between, from edge to edge of the panel
     let line = Rect { x: panel.x, y: above.bottom(), width: panel.width, height: 1 };
     let title = match table {
-        Some((t, json)) => format!(" {}  {} rows ", trunc(&json.path(b.node), (body.width as usize).saturating_sub(30)), group_digits(t.len() as u64)),
+        Some((t, json)) => format!(" {}  {} ", trunc(&json.path(b.node), (body.width as usize).saturating_sub(30)), sheet_view::rows_text(t.len())),
         None => " working… ".into(),
     };
     let fill = (line.width as usize).saturating_sub(title.width() + 3);

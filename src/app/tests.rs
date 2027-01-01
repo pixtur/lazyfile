@@ -11712,6 +11712,12 @@ fn a_table_in_a_cell_shows_below_and_is_gone_into() {
     assert_eq!(sheet_rows(&app), ["rise", "fall"]);
     app.on_key(key(KeyCode::Esc));
     assert_eq!(tree_at(&app), ".curves");
+    // a list with one entry is a table as well
+    let (_d, mut one) = reading_file("one.json", r#"[{"name": "a", "keys": [{"time": 7}]}, {"name": "b", "keys": []}]"#, "commander");
+    one.on_key(key(KeyCode::Right));
+    one.on_key(key(KeyCode::Right));
+    let s = csv_screen(&mut one);
+    assert!(s.contains("1× [time]") && s.contains(".[0].keys  1 row ─"), "{s}");
     // from deep inside to the tree at once
     app.on_key(key(KeyCode::Enter));
     app.on_key(key(KeyCode::Right));
