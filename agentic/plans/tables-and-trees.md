@@ -76,5 +76,12 @@ a file shows as text.
 - **The text stays**, with the place of each value noted; nothing is parsed into objects.
 - **A table made of JSON is the CSV table**: its rows are written as such, so all keys work.
 - **What is a table**: two objects or more that fill at least half of their common columns; by id,
-  three that fill 60 %; lists of the same length with plain values. `Enter` opens it as a tree all
-  the same, and `Enter` in a table shows the cell in the tree.
+  three that fill 60 %; lists of the same length with plain values. `→` opens it in the
+  tree as anything else.
+- **The table under the cursor shows below** (user, 2027-01-01: `→` jumping into one was jarring, and
+  tables in cells were hard to find), `Enter` goes into it. The view with the cursor is always on
+  top. `Enter` on any other cell shows it in the tree.
+- **All values in one column**, whatever their depth, and what is closed right behind its key (user,
+  2027-01-01, on the fence: one column per object is tighter).
+- **The bar counts values**, not bytes, by the biggest outer entry (user, 2027-01-01: "find the
+  data").

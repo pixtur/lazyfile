@@ -982,6 +982,8 @@ pub enum OnClick {
     Cell(Option<usize>, usize),
     /// A line of the JSON file gone into.
     Node(usize),
+    /// A cell of the table below it (None: a column's name).
+    Below(Option<usize>, usize),
     /// A table: below the names, the average, the sum or the range.
     Measure,
     Undo,
@@ -1465,6 +1467,8 @@ pub struct App {
     /// The table gone into last, as it was left.
     sheet_kept: Option<Box<sheet::Sheet>>,
     tree_kept: Option<Box<tree::Tree>>,
+    /// The table in what the cursor of a JSON file is on.
+    pub below: Option<tree::Below>,
     /// What stands below the names of number columns.
     pub measure: crate::table::Measure,
     /// The file being read has the whole width, until back in the list.
@@ -1617,6 +1621,7 @@ impl App {
             read_find: None,
             sheet_kept: None,
             tree_kept: None,
+            below: None,
             measure: Default::default(),
             full: false,
             raw: false,

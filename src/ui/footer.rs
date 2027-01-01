@@ -99,6 +99,13 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     for (k, _) in hints.iter_mut().filter(|(k, _)| k == "`") {
         *k = app.jump_key.to_string();
     }
+    // a table made of JSON: where Enter goes
+    if let Mode::Table(s) = &app.mode
+        && s.preview.json.is_some()
+        && !s.typing
+    {
+        hints.insert(1, ("enter".into(), if app.below.is_some() { "into the table" } else { "in the tree" }.into()));
+    }
     // the jump list: what the focused row has of its own (a bookmark goes, a drive ejects)
     if matches!(app.mode, Mode::History(_)) {
         let own = match app.jump_focused().map(|r| r.kind) {
@@ -777,12 +784,12 @@ pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
             &[("type", "filter"), ("space", "select"), ("S", "sort"), ("A", "avg/sum"), ("ctrl-←→", "width"), ("F", "full"), ("V", "raw"), ("ctrl-c", "copy"), ("C", "column"), ("f4", "edit"), ("esc", "back")]
         }
     } else if let Mode::Tree(t) = &app.mode {
-        let rows = t.rows.get(t.row).is_some_and(|r| !r.open && t.json.is_rows(r.node));
+        let rows = app.below.is_some();
         match (app.cfg.vim_keys(), rows) {
             (true, _) if t.typing => &[("type", "find"), ("enter", "done"), ("esc", "clear")],
-            (true, true) => &[("/", "find"), ("l", "as a table"), ("enter", "open here"), ("h", "out"), ("L H", "all below"), ("f", "full"), ("v", "raw"), ("ctrl-c", "copy"), ("c", "copy path"), ("f4", "edit"), ("esc", "back")],
+            (true, true) => &[("/", "find"), ("enter", "into the table"), ("l h", "open / close"), ("L H", "all below"), ("f", "full"), ("v", "raw"), ("ctrl-c", "copy"), ("c", "copy path"), ("f4", "edit"), ("esc", "back")],
             (true, false) => &[("/", "find"), ("l h", "open / close"), ("L H", "all below"), ("f", "full"), ("v", "raw"), ("ctrl-c", "copy"), ("c", "copy path"), ("f4", "edit"), ("esc", "back")],
-            (false, true) => &[("type", "find"), ("→", "as a table"), ("enter", "open here"), ("←", "out"), ("F", "full"), ("V", "raw"), ("ctrl-c", "copy"), ("C", "copy path"), ("f4", "edit"), ("esc", "back")],
+            (false, true) => &[("type", "find"), ("enter", "into the table"), ("→ ←", "open / close"), ("F", "full"), ("V", "raw"), ("ctrl-c", "copy"), ("C", "copy path"), ("f4", "edit"), ("esc", "back")],
             _ if app.mac_keys => &[("type", "find"), ("→ ←", "open / close"), ("shift-→←", "all below"), ("F", "full"), ("V", "raw"), ("ctrl-c", "copy"), ("C", "copy path"), ("f4", "edit"), ("esc", "back")],
             _ => &[("type", "find"), ("→ ←", "open / close"), ("ctrl-→←", "all below"), ("F", "full"), ("V", "raw"), ("ctrl-c", "copy"), ("C", "copy path"), ("f4", "edit"), ("esc", "back")],
         }

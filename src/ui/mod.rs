@@ -457,6 +457,7 @@ use stats::*;
 use sidebar::*;
 use editor_view::*;
 use list::*;
+pub(crate) use list::size_bar;
 use search_view::*;
 pub(crate) use preview_view::group_digits;
 use preview_view::*;

@@ -23,8 +23,12 @@ const OPEN_ROWS: usize = 40;
 const SAMPLE: usize = 200;
 /// Columns a table made from a list has at most.
 const COLUMNS: usize = 200;
-/// Keys are padded to the longest beside them, up to this.
-const KEY_PAD: usize = 24;
+/// The values stand in one column, at most here; longer keys push theirs to the right.
+const VALUES_AT: usize = 52;
+/// The bar at the start of a line: how much is in a value, and the space after it.
+const BAR: usize = 2;
+/// A list of plain values up to this long stands in a table's cell as it is.
+const PLAIN_CELL: usize = 60;
 
 /// A file shown as a tree, by its name.
 pub fn is_json(path: &Path) -> bool {
@@ -55,6 +59,10 @@ pub struct Json {
     nodes: Vec<Node>,
     /// Several values one after the other (`.jsonl`): the first node is a list around them.
     pub many: bool,
+    /// The most values in one of the outer entries: what the bars are measured by.
+    most: usize,
+    /// The lines it opens with, and where their values stand.
+    pub first: (Vec<Row>, usize),
 }
 
 /// One line of the tree.
@@ -62,7 +70,7 @@ pub struct Json {
 pub struct Row {
     pub node: u32,
     pub depth: u16,
-    /// How wide the keys beside it are.
+    /// In a list: how wide the last number is.
     pad: u8,
     pub open: bool,
     /// Which entry of its parent.
@@ -93,7 +101,9 @@ impl Json {
             Err(why) if !many && why.ends_with(AFTER) => (read(true).map_err(|_| why)?, true),
             Err(why) => return Err(why),
         };
-        Ok(Json { text, nodes, many })
+        let mut j = Json { text, nodes, many, most: 0, first: Default::default() };
+        j.most = j.children(0).map(|c| j.inside(c)).max().unwrap_or(0);
+        Ok(j)
     }
 
     /// Bytes in memory.
@@ -341,9 +351,8 @@ impl Json {
         Table::from_rows(text, std::iter::once((0, 0)).chain(rows.into_iter().map(|(at, line)| (at + head, line))), made.left_out.len())
     }
 
-    /// The value behind a cell of [`Json::table`]: its row, and the column's name.
-    pub fn cell(&self, n: u32, row: usize, column: &str) -> Option<u32> {
-        let entry = self.children(n).nth(row)?;
+    /// The value behind a cell of [`Json::table`]: the entry its row is, and the column's name.
+    pub fn cell(&self, entry: u32, column: &str) -> Option<u32> {
         if self.kind(entry) == Kind::List {
             return self.children(entry).nth(column.parse().ok()?);
         }
@@ -355,7 +364,7 @@ impl Json {
                 if rest.is_empty() { Some(c) } else { down(j, c, rest.strip_prefix('.')?) }
             })
         }
-        Some(down(self, entry, column).unwrap_or(entry))
+        down(self, entry, column)
     }
 
     /// What is open to begin with: the outer levels, as far as they fit a screen. Tables and
@@ -389,9 +398,7 @@ impl Json {
             only_found: bool,
         }
         let level = |n: u32| {
-            let pad = self.children(n).take(SAMPLE).map(|c| if self.nodes[c as usize].key == NONE { 0 } else { crate::table::shown(&self.key(c)).width() }).max().unwrap_or(0);
-            // (a list's entries: as wide as the last number)
-            let pad = if self.kind(n) == Kind::List { self.count(n).saturating_sub(1).to_string().len() } else { pad.min(KEY_PAD) };
+            let pad = if self.kind(n) == Kind::List { self.count(n).saturating_sub(1).to_string().len() } else { 0 };
             Level { end: self.nodes[n as usize].next, pad: pad as u8, at: 0, only_found: found.is_some_and(|f| f.path.contains(&n)) }
         };
         let mut out = Vec::new();
@@ -462,72 +469,101 @@ impl Json {
         found
     }
 
-    /// A line of the tree, cut at `width`.
-    pub fn line(&self, r: &Row, width: usize) -> Line<'static> {
+    /// Where the values of these lines stand, so that they are below each other.
+    pub fn values_at(&self, rows: &[Row]) -> usize {
+        let named = rows.iter().take(5000).filter(|r| !self.opens(r.node) && self.nodes[r.node as usize].key != NONE);
+        let ends = named.map(|r| self.indent(r) + crate::table::shown(&self.key(r.node)).width() + 2);
+        ends.filter(|e| *e <= VALUES_AT).max().unwrap_or(0)
+    }
+
+    /// Where a line's key starts.
+    fn indent(&self, r: &Row) -> usize {
+        BAR + 1 + 2 * r.depth.min(40) as usize + 2
+    }
+
+    /// A line of the tree, cut at `width`: how much is in it, its key, and its value at
+    /// `values_at`, or right behind what is in a closed one.
+    pub fn line(&self, r: &Row, values_at: usize, width: usize) -> Line<'static> {
         let faint = Style::default().fg(theme::OVERLAY0);
         let n = r.node;
-        let mark = if !self.opens(n) { "  " } else if r.open { "▾ " } else { "▸ " };
-        let mut spans = vec![Span::styled(format!("{}{mark}", "  ".repeat(r.depth.min(40) as usize)), faint)];
-        let pad = r.pad as usize;
-        if self.nodes[n as usize].key == NONE {
-            spans.push(Span::styled(format!("{:>pad$}", r.at), faint));
+        let inside = self.opens(n);
+        let bar = if inside { crate::ui::size_bar(self.inside(n) as u64, self.most as u64, BAR) } else { " ".repeat(BAR) };
+        let mark = if !inside { "  " } else if r.open { "▾ " } else { "▸ " };
+        let mut spans = vec![Span::styled(bar, Style::default().fg(theme::SAPPHIRE)), Span::styled(format!(" {}{mark}", "  ".repeat(r.depth.min(40) as usize)), faint)];
+        let listed = self.nodes[n as usize].key == NONE;
+        if listed {
+            spans.push(Span::styled(format!("{:>1$}", r.at, r.pad as usize), faint));
         } else {
             let key = crate::table::shown(&self.key(n)).into_owned();
-            let fill = pad.saturating_sub(key.width());
-            spans.push(Span::styled(key + &" ".repeat(fill), Style::default().fg(if self.opens(n) { theme::LAVENDER } else { theme::BLUE })));
+            spans.push(Span::styled(key, Style::default().fg(if inside { theme::LAVENDER } else { theme::BLUE })));
         }
-        spans.push(Span::raw("  "));
-        let room = width.saturating_sub(spans.iter().map(|s| s.width()).sum());
-        if self.opens(n) {
-            let count = crate::ui::group_digits(self.count(n) as u64);
-            let rows = self.is_rows(n);
-            let label = match self.kind(n) {
-                _ if rows => format!("{count} rows"),
-                Kind::Object => format!("{{{count}}}"),
-                _ => format!("[{count}]"),
-            };
-            spans.push(Span::styled(label.clone(), Style::default().fg(if rows { theme::TEAL } else { theme::OVERLAY0 })));
+        let used: usize = spans.iter().map(|s| s.width()).sum();
+        if inside {
             if !r.open {
-                spans.push(Span::styled(cut(&format!("  {}", self.hint(n, room)), room.saturating_sub(label.width())), faint));
+                let (count, what) = self.brief(n, width.saturating_sub(used + 1));
+                spans.push(Span::styled(format!(" {count}"), Style::default().fg(if self.is_rows(n) { theme::TEAL } else { theme::SUBTEXT })));
+                spans.push(Span::styled(what, faint));
             }
-        } else {
-            let (text, color) = match self.kind(n) {
-                Kind::Text => (self.raw(n), theme::GREEN),
-                Kind::Number => (self.raw(n), theme::PEACH),
-                Kind::Word => (self.raw(n), theme::MAUVE),
-                Kind::Object => ("{}", theme::OVERLAY0),
-                Kind::List => ("[]", theme::OVERLAY0),
-            };
-            // (only as much of a long text as may show)
-            let end = text.char_indices().nth(room + 1).map_or(text.len(), |x| x.0);
-            spans.push(Span::styled(cut(&crate::table::shown(&text[..end]), room), Style::default().fg(color)));
+            return Line::from(spans);
         }
+        // (an empty one right behind its key, as the others that could hold something)
+        let empty = matches!(self.kind(n), Kind::Object | Kind::List);
+        let to = if empty { used + 1 } else if listed { used + 2 } else { values_at.min(width / 2).max(used + 2) };
+        spans.push(Span::raw(" ".repeat(to - used)));
+        let room = width.saturating_sub(to);
+        let (text, color) = match self.kind(n) {
+            Kind::Text => (self.raw(n), theme::GREEN),
+            Kind::Number => (self.raw(n), theme::PEACH),
+            Kind::Word => (self.raw(n), theme::MAUVE),
+            Kind::Object => ("{}", theme::OVERLAY0),
+            Kind::List => ("[]", theme::OVERLAY0),
+        };
+        // (only as much of a long text as may show)
+        let end = text.char_indices().nth(room + 1).map_or(text.len(), |x| x.0);
+        spans.push(Span::styled(cut(&crate::table::shown(&text[..end]), room), Style::default().fg(color)));
         Line::from(spans)
     }
 
-    /// What is in a closed value: its keys, the columns of a table, or the first entries.
-    fn hint(&self, n: u32, room: usize) -> String {
-        let keys = match self.kind(n) {
-            _ if self.is_rows(n) => self.children(n).next().filter(|&c| self.kind(c) == Kind::Object),
-            Kind::Object => Some(n),
-            _ => None,
-        };
-        let mut out = String::new();
-        for c in self.children(keys.unwrap_or(n)) {
-            if out.len() > room {
+    /// What is in a value, in `room` columns: how many entries (`74x `; of an object only when
+    /// they are alike), and `[their keys, …3 more]`, `{its keys}` or `[its values]`.
+    pub fn brief(&self, n: u32, room: usize) -> (String, String) {
+        let rows = self.is_rows(n);
+        let object = self.kind(n) == Kind::Object;
+        let count = if rows || !object { format!("{}x ", crate::ui::group_digits(self.count(n) as u64)) } else { String::new() };
+        // (the columns of a table: the keys of its first entry)
+        let first = self.children(n).next().filter(|&c| rows && self.kind(c) == Kind::Object);
+        let (of, keys) = (first.unwrap_or(n), object || first.is_some());
+        let all = self.count(of);
+        let room = room.saturating_sub(count.width() + 2);
+        let more = |left: usize| format!("…{} more", crate::ui::group_digits(left as u64));
+        let (mut out, mut used) = (String::new(), 0);
+        for (i, c) in self.children(of).enumerate() {
+            let item = match self.kind(c) {
+                _ if keys => crate::table::shown(&self.key(c)).into_owned(),
+                Kind::Object => if self.opens(c) { "{…}" } else { "{}" }.to_string(),
+                Kind::List => if self.opens(c) { "[…]" } else { "[]" }.to_string(),
+                _ => crate::table::shown(&self.raw(c).chars().take(room + 1).collect::<String>()).into_owned(),
+            };
+            let sep = if i > 0 { 2 } else { 0 };
+            // (room for how many are left, unless this is the last)
+            let rest = if i + 1 < all { 2 + more(all - i - 1).width() } else { 0 };
+            if used + sep + item.width() + rest > room {
+                out += if i > 0 { ", " } else { "" };
+                out += &more(all - i);
                 break;
             }
-            if !out.is_empty() {
-                out += ", ";
-            }
-            match self.kind(c) {
-                _ if keys.is_some() => out += &crate::table::shown(&self.key(c)),
-                Kind::Object => out += if self.opens(c) { "{…}" } else { "{}" },
-                Kind::List => out += if self.opens(c) { "[…]" } else { "[]" },
-                _ => out.extend(self.raw(c).chars().take(room + 1)),
-            }
+            out += if i > 0 { ", " } else { "" };
+            out += &item;
+            used += sep + item.width();
         }
-        out
+        (count, if object { format!("{{{out}}}") } else { format!("[{out}]") })
+    }
+
+    /// A value on one line, as much of it as may show.
+    pub fn peek(&self, n: u32) -> String {
+        let raw = self.raw(n);
+        let end = raw.char_indices().nth(2000).map_or(raw.len(), |x| x.0);
+        if self.kind(n) == Kind::Text { self.value(n) } else { compact(&raw[..end]) }
     }
 
     /// The path in the line below the tree.
@@ -617,7 +653,16 @@ impl<'a> Made<'a> {
         let raw = self.json.raw(n);
         match self.json.kind(n) {
             Kind::Text => unquoted(raw),
-            Kind::Object | Kind::List => Cow::Owned(compact(raw)),
+            Kind::Object | Kind::List => {
+                // (long ones, and tables: what is in them; copying takes the whole)
+                let j = self.json;
+                let plain = raw.len() <= PLAIN_CELL * 4 && j.children(n).all(|c| !j.opens(c));
+                let whole = plain.then(|| compact(raw)).filter(|s| s.len() <= PLAIN_CELL);
+                Cow::Owned(whole.unwrap_or_else(|| {
+                    let (count, what) = j.brief(n, PLAIN_CELL);
+                    count + &what
+                }))
+            }
             _ => Cow::Borrowed(raw),
         }
     }
@@ -846,7 +891,7 @@ mod tests {
     }
 
     fn screen(j: &Json, open: &HashSet<u32>, found: Option<&Found>) -> Vec<String> {
-        j.rows(|n| open.contains(&n) || found.is_some_and(|f| f.path.contains(&n)), found).iter().map(|r| j.line(r, 60).spans.iter().map(|s| s.content.as_ref()).collect::<String>().trim_end().to_string()).collect()
+        j.rows(|n| open.contains(&n) || found.is_some_and(|f| f.path.contains(&n)), found).iter().map(|r| j.line(r, 18, 60).spans.iter().map(|s| s.content.as_ref()).collect::<String>().chars().skip(3).collect::<String>().trim_end().to_string()).collect()
     }
 
     const CONFIG: &str = r#"{
@@ -867,19 +912,20 @@ mod tests {
         assert_eq!(
             screen(&j, &j.first_open(), None),
             [
-                "  version   3",
-                "▾ settings  {3}",
-                "    theme  \"dark\"",
-                "    scale  1.25",
-                "  ▸ tags   [2]  \"a\", \"b\"",
-                "▸ items     2 rows  id, name, size",
-                "  nothing   {}",
-                "▸ odd key   2 rows  1, 2".replace("1, 2", "[…], […]").as_str(),
+                "  version      3",
+                "▾ settings",
+                "    theme      \"dark\"",
+                "    scale      1.25",
+                "  ▸ tags 2x [\"a\", \"b\"]",
+                "▸ items 2x [id, name, size]",
+                "  nothing {}",
+                "▸ odd key 2x [[…], […]]",
             ]
         );
         let last = j.rows(|_| true, None).last().unwrap().node;
         assert_eq!((j.path(last), j.value(last)), (".[\"odd key\"][1][1]".into(), "4".into()));
-        let name = j.cell(j.at_line(4), 1, "name").unwrap();
+        let entry = j.children(j.at_line(4)).nth(1).unwrap();
+        let name = j.cell(entry, "name").unwrap();
         assert_eq!((j.path(name), j.value(name), j.line_of(name)), (".items[1].name".into(), "chair \"red\"".into(), 6));
         assert_eq!(j.raw(j.at_line(3)), "{ \"theme\": \"dark\", \"scale\": 1.25, \"tags\": [\"a\", \"b\"], }");
     }
@@ -892,7 +938,7 @@ mod tests {
         assert_eq!(t.columns.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["id", "name", "size.w", "size.h", "tags"]);
         assert_eq!((0..5).map(|c| t.cell(1, c)).collect::<Vec<_>>(), ["2", "chair \"red\"", "", "", "[\"x\", \"y\"]"]);
         assert_eq!((t.len(), t.line_of(0), t.line_of(1)), (2, 5, 6));
-        assert_eq!(j.path(j.cell(items, 0, "size.h").unwrap()), ".items[0].size.h");
+        assert_eq!(j.path(j.cell(items + 1, "size.h").unwrap()), ".items[0].size.h");
         // objects by id, and lists of lists
         let j = json(r#"{"a": {"x": 1}, "b": {"x": 2.5}, "c": {"x": 3, "y": "1\n2"}}"#);
         assert!(j.is_rows(0));
@@ -910,11 +956,31 @@ mod tests {
     fn words_are_found_in_keys_and_values_with_what_they_are_in() {
         let j = json(CONFIG);
         let find = |w: &[&str]| screen(&j, &HashSet::new(), Some(&j.find(&w.iter().map(|s| s.to_string()).collect::<Vec<_>>())));
-        assert_eq!(find(&["lamp"]), ["▾ items     2 rows", "  ▾ 0  {3}", "      name  \"lamp\""]);
-        assert_eq!(find(&["settings", "a"]), ["▾ settings  {3}", "    theme  \"dark\"", "    scale  1.25", "  ▾ tags   [2]", "      0  \"a\""]);
+        assert_eq!(find(&["lamp"]), ["▾ items", "  ▾ 0", "      name     \"lamp\""]);
+        assert_eq!(find(&["settings", "a"]), ["▾ settings", "    theme      \"dark\"", "    scale      1.25", "  ▾ tags", "      0  \"a\""]);
         assert!(find(&["nowhere"]).is_empty());
         let j = json(r#"["\u00c4pfel", "x"]"#);
         assert_eq!(j.find(&["äpf".into()]).hits.len(), 1);
+    }
+
+    #[test]
+    fn closed_values_say_what_is_in_them() {
+        let j = json(r#"{"a": {"one": 1, "two": 2, "three": 3}, "b": [1, 2, 3, 4, 5, 6], "c": [], "x": {"p": {"v": 1}, "q": {"v": 2}, "r": {"v": 3}}}"#);
+        let brief = |key: &str, room| {
+            let (count, what) = j.brief(j.cell(0, key).unwrap(), room);
+            count + &what
+        };
+        assert_eq!(brief("a", 40), "{one, two, three}");
+        assert_eq!(brief("a", 15), "{one, …2 more}");
+        assert_eq!(brief("a", 3), "{…3 more}");
+        assert_eq!(brief("b", 40), "6x [1, 2, 3, 4, 5, 6]");
+        assert_eq!(brief("b", 18), "6x [1, 2, …4 more]");
+        assert_eq!(brief("x", 40), "3x {v}");
+        // in a table: short lists as they are, long ones and tables by what is in them
+        let long = (0..40).map(|i| i.to_string()).collect::<Vec<_>>().join(", ");
+        let t = json(&format!(r#"[{{"l": ["a"], "k": [{{"t": 1}}, {{"t": 2}}]}}, {{"l": [{long}], "k": []}}]"#)).table(0);
+        assert_eq!((t.cell(0, 0), t.cell(0, 1), t.cell(1, 1)), ("[\"a\"]".into(), "2x [t]".into(), "[]".into()));
+        assert!(t.cell(1, 0).starts_with("40x [0, 1, ") && t.cell(1, 0).ends_with(" more]"));
     }
 
     #[test]
@@ -931,7 +997,7 @@ mod tests {
         // several values: one after the other, also in a .json
         let j = json("{\"a\": 1}\n{\"a\": 2}\n");
         assert!(j.many && j.count(0) == 2 && j.is_rows(0));
-        assert_eq!(j.path(j.cell(0, 1, "a").unwrap()), ".[1].a");
+        assert_eq!(j.path(j.children(0).nth(1).and_then(|e| j.cell(e, "a")).unwrap()), ".[1].a");
         // deep ones, too
         let deep = "[".repeat(100_000) + &"]".repeat(100_000);
         assert_eq!(json(&deep).len(), 100_000);

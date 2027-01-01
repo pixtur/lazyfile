@@ -639,7 +639,7 @@ const TREE_LINES: usize = 2000;
 fn json(req: &Request, p: &mut Preview) -> bool {
     let Some(text) = whole(req, "JSON", p).and_then(|b| String::from_utf8(b).ok()) else { return false };
     let many = req.path.extension().is_some_and(|e| ["jsonl", "ndjson"].iter().any(|k| e.eq_ignore_ascii_case(k)));
-    let j = match crate::json::Json::parse(text, many) {
+    let mut j = match crate::json::Json::parse(text, many) {
         Ok(j) => j,
         Err(why) => {
             p.facts.push(("JSON".into(), format!("{why}; shown as text")));
@@ -658,9 +658,11 @@ fn json(req: &Request, p: &mut Preview) -> bool {
         p.facts.extend(j.facts());
         let open = j.first_open();
         let rows = j.rows(|n| open.contains(&n), None);
-        let rows = &rows[..rows.len().min(TREE_LINES)];
-        p.body = Body::Text(rows.iter().map(|r| j.line(r, 400)).collect());
-        p.line_map = Some(j.lines_of(rows));
+        let rows = rows[..rows.len().min(TREE_LINES)].to_vec();
+        let at = j.values_at(&rows);
+        p.body = Body::Text(rows.iter().map(|r| j.line(r, at, 200)).collect());
+        p.line_map = Some(j.lines_of(&rows));
+        j.first = (rows, at);
     }
     p.json = Some(Arc::new(j));
     true

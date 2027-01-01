@@ -52,6 +52,12 @@ pub(super) fn marks(words: &[String]) -> Option<regex::Regex> {
 }
 
 pub(super) fn draw_sheet(f: &mut Frame, area: Rect, panel: Rect, app: &mut App) {
+    let below = app.below.take();
+    draw(f, area, panel, app, below.as_ref());
+    app.below = below;
+}
+
+fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&crate::app::tree::Below>) {
     let Mode::Table(s) = &mut app.mode else { return };
     if area.height < 8 || area.width < 12 {
         return;
@@ -80,7 +86,11 @@ pub(super) fn draw_sheet(f: &mut Frame, area: Rect, panel: Rect, app: &mut App) 
     ];
     f.render_widget(Paragraph::new(Line::from(head)), Rect { height: 1, ..area });
 
-    let cell = s.table_row().map(|r| t.cell(r, s.col)).unwrap_or_default();
+    // (JSON: the whole value, unless it shows as a table below)
+    let cell = match (s.at(), &preview.json) {
+        (Some(n), Some(j)) if below.is_none() => j.peek(n),
+        _ => s.table_row().map(|r| t.cell(r, s.col)).unwrap_or_default(),
+    };
     let label = Span::styled(format!("{}  ", trunc(&t.columns[s.col].name, width / 3)), fg(LAVENDER));
     let at = format!("column {} of {}", s.col + 1, t.columns.len());
     // several selected: what the numbers of this column come to, in all of them
@@ -94,6 +104,7 @@ pub(super) fn draw_sheet(f: &mut Frame, area: Rect, panel: Rect, app: &mut App) 
     if body.height == 0 {
         return;
     }
+    let body = tree_view::draw_table_below(f, body, panel, below, app.measure, &mut app.hits.areas);
     // the selected rows out of sight stay at the edges
     if s.follow {
         s.left = t.left_for(s.left, s.col, width, &s.look(app.measure));
@@ -134,7 +145,9 @@ pub(super) fn draw_sheet(f: &mut Frame, area: Rect, panel: Rect, app: &mut App) 
             let mut l = t.line(*r as usize, &layout, &s.shapes);
             if picked.contains(r) {
                 for (span, (c, _)) in l.spans.iter_mut().step_by(2).zip(&layout) {
-                    span.style = fg(if alike[*c] { OVERLAY0 } else { TEXT });
+                    if alike[*c] {
+                        span.style = fg(OVERLAY0);
+                    }
                 }
             }
             re.as_ref().map_or(l.clone(), |re| preview_view::mark_matches(l, re))

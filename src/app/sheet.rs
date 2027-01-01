@@ -43,6 +43,10 @@ pub struct Sheet {
     /// JSON: the value whose entries these rows are, and the tree it was opened from.
     pub node: u32,
     pub back: Option<Box<tree::Tree>>,
+    /// ... or the table one of whose cells these rows are in.
+    pub outer: Option<Box<Sheet>>,
+    /// JSON: the value each row is.
+    entries: Vec<u32>,
 }
 
 /// A number for the next question to a worker.
@@ -79,14 +83,45 @@ impl Sheet {
         let crate::preview::Body::Table(t) = &preview.body else { return None };
         let order = Arc::new((0..t.len() as u32).collect::<Vec<_>>());
         let shapes = vec![Shape::Fitting; t.columns.len()];
-        Some(Sheet { view: order.clone(), order, shapes, preview, filter: TextInput::new(""), typing: false, sort: None, stats: None, picked: Vec::new(), picked_stats: Vec::new(), picked_at: Vec::new(), row: 0, col: 0, top: 0, left: 0, follow: true, working: false, asked: 0, g_pending: false, node: 0, back: None })
+        let entries = preview.json.as_ref().map_or(Vec::new(), |j| j.children(0).collect());
+        Some(Sheet { view: order.clone(), order, shapes, preview, filter: TextInput::new(""), typing: false, sort: None, stats: None, picked: Vec::new(), picked_stats: Vec::new(), picked_at: Vec::new(), row: 0, col: 0, top: 0, left: 0, follow: true, working: false, asked: 0, g_pending: false, node: 0, back: None, outer: None, entries })
     }
 
-    /// The entries of a value in a JSON file, opened from its tree.
-    pub(super) fn inside(preview: Arc<crate::preview::Preview>, node: u32, back: Box<tree::Tree>) -> Result<Sheet, Box<tree::Tree>> {
-        match Sheet::new(preview) {
-            Some(s) => Ok(Sheet { node, back: Some(back), ..s }),
-            None => Err(back),
+    /// The entries of a value in a JSON file.
+    pub(super) fn inside(preview: Arc<crate::preview::Preview>, node: u32) -> Option<Sheet> {
+        let entries = preview.json.as_ref()?.children(node).collect();
+        Some(Sheet { node, entries, ..Sheet::new(preview)? })
+    }
+
+    /// JSON: the value behind a cell. None: nothing there, or the row's own key.
+    fn value(&self, row: usize, col: usize) -> Option<u32> {
+        let json = self.preview.json.as_ref()?;
+        if col == 0 && self.keyed() {
+            return None;
+        }
+        json.cell(*self.entries.get(row)?, &self.table().columns[col].name)
+    }
+
+    /// The first column has the keys of an object.
+    fn keyed(&self) -> bool {
+        self.preview.json.as_ref().is_some_and(|j| j.kind(self.node) == crate::json::Kind::Object)
+    }
+
+    /// JSON: the value the cursor is on.
+    pub fn at(&self) -> Option<u32> {
+        self.value(self.table_row()?, self.col)
+    }
+
+    /// JSON: the entry the cursor's row is.
+    pub fn entry(&self) -> Option<u32> {
+        self.entries.get(self.table_row()?).copied()
+    }
+
+    /// The whole text of a cell, also where the table only says what is in it.
+    fn whole(&self, row: usize, col: usize) -> String {
+        match (self.value(row, col), &self.preview.json) {
+            (Some(n), Some(j)) => j.value(n),
+            _ => self.table().cell(row, col),
         }
     }
 
@@ -260,6 +295,10 @@ impl App {
             self.mode = Mode::Tree(t);
             return;
         }
+        if let Some(o) = s.outer.take() {
+            self.mode = Mode::Table(o);
+            return;
+        }
         let top = s.table_row().map_or(0, |r| r.saturating_sub(s.row.saturating_sub(s.top)));
         self.preview_scroll = Some((s.preview.path.clone(), top, 0));
         self.sheet_kept = Some(s);
@@ -389,6 +428,8 @@ impl App {
             // as wide as its cells, as fits, closed
             KeyCode::Left if size => s.shapes[s.col] = if s.shapes[s.col] == Shape::Full { Shape::Fitting } else { Shape::Closed },
             KeyCode::Right if size => s.shapes[s.col] = if s.shapes[s.col] == Shape::Closed { Shape::Fitting } else { Shape::Full },
+            // (out again, where it was gone into from)
+            KeyCode::Left if s.col == 0 && (s.back.is_some() || s.outer.is_some()) => self.leave_sheet(),
             KeyCode::Left => s.col = s.col.saturating_sub(1),
             KeyCode::Right => s.col = (s.col + 1).min(last),
             KeyCode::Char('c') if ctrl => self.copy_from_sheet(false),
@@ -402,7 +443,11 @@ impl App {
                 self.start_edit();
             }
             KeyCode::Enter if s.typing => s.typing = false,
-            KeyCode::Enter => self.show_in_tree(),
+            KeyCode::Enter => {
+                if !self.enter_below() {
+                    self.show_in_tree();
+                }
+            }
             KeyCode::Esc if s.typing || !s.filter.text().is_empty() => {
                 s.typing = false;
                 s.filter.set("");
@@ -474,11 +519,11 @@ impl App {
         let (text, what) = if column {
             let rows = if s.picked.is_empty() { &s.view[..] } else { &s.picked[..] };
             let n = rows.len();
-            let cells: Vec<String> = rows.iter().map(|&r| t.cell(r as usize, col).replace("\r\n", " ").replace(['\n', '\r'], " ")).collect();
+            let cells: Vec<String> = rows.iter().map(|&r| s.whole(r as usize, col).replace("\r\n", " ").replace(['\n', '\r'], " ")).collect();
             (cells.join("\n"), format!("{} cell{} of {}", crate::ui::group_digits(n as u64), if n == 1 { "" } else { "s" }, t.columns[col].name))
         } else {
             let Some(r) = s.table_row() else { return };
-            (t.cell(r, col), "The cell".to_string())
+            (s.whole(r, col), "The cell".to_string())
         };
         self.copy_text(text, what);
     }

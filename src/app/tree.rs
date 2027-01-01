@@ -19,6 +19,8 @@ pub struct Tree {
     pub typing: bool,
     pub found: Option<Arc<Found>>,
     pub rows: Vec<Row>,
+    /// Where the values stand.
+    pub values_at: usize,
     /// The cursor, one of the rows, and the first one on screen.
     pub row: usize,
     pub top: usize,
@@ -38,14 +40,25 @@ pub struct Tree {
 pub enum Done {
     /// ... with the lines that are left.
     Found(u64, Arc<Found>, Vec<Row>),
-    Table(u64, u32, Box<crate::table::Table>),
+    Table(u64, Box<crate::table::Table>),
+}
+
+/// The table in the value the cursor is on, shown below the tree or the table that is in.
+pub struct Below {
+    json: Arc<Json>,
+    pub node: u32,
+    /// None: still being made.
+    pub table: Option<Arc<crate::preview::Preview>>,
+    asked: u64,
+    /// Gone into as soon as it is there.
+    enter: bool,
 }
 
 impl Tree {
     fn new(preview: Arc<crate::preview::Preview>) -> Option<Tree> {
         let json = preview.json.clone()?;
         let open = json.first_open();
-        let mut t = Tree { preview, json, open, flipped: HashSet::new(), filter: TextInput::new(""), typing: false, found: None, rows: Vec::new(), row: 0, top: 0, follow: true, working: false, asked: 0, g_pending: false, kept: None, from: None };
+        let mut t = Tree { preview, json, open, flipped: HashSet::new(), filter: TextInput::new(""), typing: false, found: None, rows: Vec::new(), values_at: 0, row: 0, top: 0, follow: true, working: false, asked: 0, g_pending: false, kept: None, from: None };
         t.lay();
         Some(t)
     }
@@ -64,6 +77,7 @@ impl Tree {
         let on = self.node();
         let (open, flipped, found) = (&self.open, &self.flipped, self.found.as_deref());
         self.rows = self.json.rows(|n| found.map_or_else(|| open.contains(&n), |f| f.path.contains(&n) != flipped.contains(&n)), found);
+        self.values_at = self.json.values_at(&self.rows);
         if let Some(on) = on
             && !self.go_to(on)
         {
@@ -138,6 +152,7 @@ impl Tree {
         let on = self.node().filter(|n| found.hits.contains(n));
         let first = on.or_else(|| rows.iter().map(|r| r.node).find(|n| found.hits.contains(n)));
         (self.found, self.rows, self.row) = (Some(found), rows, 0);
+        self.values_at = self.json.values_at(&self.rows);
         if let Some(n) = first {
             self.go_to(n);
         }
@@ -205,10 +220,11 @@ impl App {
     /// From a table made of JSON to the cursor's value in the tree.
     pub(super) fn show_in_tree(&mut self) {
         let Mode::Table(s) = &self.mode else { return };
-        let (Some(json), Some(row)) = (s.preview.json.clone(), s.table_row()) else { return };
-        let (list, column) = (s.node, s.table().columns[s.col].name.clone());
-        let Some(node) = json.cell(list, row, &column) else { return };
+        let Some(node) = s.at().or(s.entry()) else { return };
         let Mode::Table(mut s) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
+        while let Some(o) = s.outer.take() {
+            s = o;
+        }
         let tree = match s.back.take() {
             Some(mut t) => {
                 t.kept = Some(s);
@@ -225,35 +241,74 @@ impl App {
         self.mode = Mode::Tree(t);
     }
 
-    /// The list (or object) under the cursor as a table.
-    fn tree_table(&mut self, node: u32) {
-        let Mode::Tree(t) = &mut self.mode else { return };
-        if let Some(mut s) = t.kept.take_if(|s| s.node == node) {
-            let Mode::Tree(t) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
-            s.back = Some(t);
-            self.mode = Mode::Table(s);
+    /// Before drawing: the table in the value the cursor is on is made, big ones in a worker.
+    pub fn look_below(&mut self) {
+        let at = match &self.mode {
+            Mode::Tree(t) => t.node().map(|n| (t.preview.clone(), n)),
+            Mode::Table(s) => s.at().map(|n| (s.preview.clone(), n)),
+            // (asked something meanwhile: stays)
+            _ if !self.reading => None,
+            _ => return,
+        };
+        let Some((preview, json, node)) = at.and_then(|(p, n)| p.json.clone().filter(|j| j.is_rows(n)).map(|j| (p, j, n))) else {
+            self.below = None;
+            return;
+        };
+        if self.below.as_ref().is_some_and(|b| b.node == node && Arc::ptr_eq(&b.json, &json)) {
             return;
         }
-        let json = t.json.clone();
+        let asked = sheet::next_ask();
+        let mut below = Below { json: json.clone(), node, table: None, asked, enter: false };
         if json.inside(node) <= AT_ONCE {
-            let table = json.table(node);
-            return self.enter_table(node, table);
+            below.table = Some(Arc::new(preview.with_table(json.table(node))));
+        } else {
+            let tx = self.tx.clone();
+            std::thread::spawn(move || {
+                let _ = tx.send(Msg::Tree(Done::Table(asked, Box::new(json.table(node)))));
+            });
         }
-        t.asked = sheet::next_ask();
-        t.working = true;
-        let (asked, tx) = (t.asked, self.tx.clone());
-        std::thread::spawn(move || {
-            let _ = tx.send(Msg::Tree(Done::Table(asked, node, Box::new(json.table(node)))));
-        });
+        self.below = Some(below);
     }
 
-    fn enter_table(&mut self, node: u32, table: crate::table::Table) {
-        let Mode::Tree(t) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
-        let preview = Arc::new(t.preview.with_table(table));
-        self.mode = match sheet::Sheet::inside(preview, node, t) {
-            Ok(s) => Mode::Table(Box::new(s)),
-            Err(t) => Mode::Tree(t),
+    /// Into the table shown below; as it was left, if it is the last one. False: there is none.
+    pub(super) fn enter_below(&mut self) -> bool {
+        self.look_below();
+        let Some(b) = &mut self.below else { return false };
+        let Some(preview) = b.table.clone() else {
+            b.enter = true;
+            return true;
         };
+        let node = b.node;
+        match std::mem::replace(&mut self.mode, Mode::Normal) {
+            Mode::Tree(mut t) => {
+                let kept = t.kept.take_if(|s| s.node == node);
+                self.mode = match kept.or_else(|| sheet::Sheet::inside(preview, node).map(Box::new)) {
+                    Some(mut s) => {
+                        s.back = Some(t);
+                        Mode::Table(s)
+                    }
+                    None => Mode::Tree(t),
+                };
+            }
+            Mode::Table(o) => {
+                self.mode = match sheet::Sheet::inside(preview, node) {
+                    Some(mut s) => {
+                        s.outer = Some(o);
+                        Mode::Table(Box::new(s))
+                    }
+                    None => Mode::Table(o),
+                };
+            }
+            m => self.mode = m,
+        }
+        true
+    }
+
+    /// A click in the table below goes into it, to that cell; one on a name sorts by it.
+    pub(super) fn click_below(&mut self, row: Option<usize>, col: usize) {
+        if self.enter_below() && matches!(self.mode, Mode::Table(_)) {
+            self.click_sheet(row, col);
+        }
     }
 
     pub(super) fn tree_done(&mut self, done: Done) {
@@ -265,13 +320,19 @@ impl App {
                     t.take(asked, found, rows);
                 }
             }
-            // (left meanwhile, or something else asked for: not any more)
-            Done::Table(asked, node, table) => {
-                if let Mode::Tree(t) = &mut self.mode
-                    && t.asked == asked
-                {
-                    t.working = false;
-                    self.enter_table(node, *table);
+            Done::Table(asked, table) => {
+                let Some(b) = self.below.as_mut().filter(|b| b.asked == asked) else { return };
+                let of = match &self.mode {
+                    Mode::Tree(t) => &t.preview,
+                    Mode::Table(s) => &s.preview,
+                    _ => {
+                        self.below = None;
+                        return;
+                    }
+                };
+                b.table = Some(Arc::new(of.with_table(*table)));
+                if b.enter {
+                    self.enter_below();
                 }
             }
         }
@@ -382,8 +443,6 @@ impl App {
                 let Some(r) = on.filter(|r| t.json.opens(r.node)) else { return };
                 if r.open {
                     t.step(1);
-                } else if t.json.is_rows(r.node) {
-                    self.tree_table(r.node);
                 } else {
                     self.turn_tree();
                 }
@@ -398,7 +457,11 @@ impl App {
                 }
             }
             KeyCode::Enter if t.typing => t.typing = false,
-            KeyCode::Enter => self.turn_tree(),
+            KeyCode::Enter => {
+                if !self.enter_below() {
+                    self.turn_tree();
+                }
+            }
             KeyCode::Char('c') if ctrl => self.copy_from_tree(false),
             KeyCode::Char('C') if plain && !typing => self.copy_from_tree(true),
             KeyCode::Char('F') if plain && !typing => self.toggle_full(),

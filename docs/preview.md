@@ -25,7 +25,7 @@ the hits of a search, doesn't flash: the next three files the way you go are pre
 
 A `.csv` or `.tsv` file shows as a table. The names of the columns stay above the rows; below each
 name is what its numbers come to (`Ø` the average, see `A` below) or its type (date or text) and,
-where there is room, how many cells are empty. Numbers stand right. Columns
+where there is room, how many cells are empty. Numbers stand right, in the colors of the JSON tree, as texts and dates. Columns
 are as wide as they need to be; when that is too much, the widest are cut with `…`, and when there
 are too many, `+12 ›` says how many are left out (`→` widens the preview).
 
@@ -66,11 +66,16 @@ A click on a cell goes there, one on a column's name sorts by it, one on the ave
 ### JSON
 
 A `.json`, `.jsonl`, `.ndjson`, `.jsonc` or `.geojson` file shows as a tree: the outer levels open,
-what is closed with the number of its entries and a hint of what is in it. Comments and commas too
-many are let pass. A list of similar objects is a table (`1 204 rows`), as are lists of lists of the
-same length and objects of similar objects, by an id for instance; a file that is such a list as a
-whole, as most `.jsonl` are, shows [as one](#tables) at once. Objects inside the rows become
-columns of their own (`size.w`).
+closed objects as `{theme, scale, …3 more}`, closed lists as `3x [1, 2, 3]`. The bar on the left
+says how many values are in an entry, compared with the biggest outer one: where the data is.
+Comments and commas too many are let pass.
+
+A list of similar objects is a table, and its columns stand in the brackets: `74x [id, name, size]`.
+So are lists of lists of the same length and objects of similar objects, by an id for instance. Inside
+the file, the table under the cursor shows in the lower part, and `Enter` goes into it. Objects in
+the rows become columns of their own (`size.w`); a longer list in a cell shows as what is in it, and
+when that is a table too, it is the one below. A file that is such a list as a whole, as most
+`.jsonl` are, shows [as a table](#tables) at once.
 
 A file with a mistake in it shows as text, and the preview says in which line. The sizes are those
 of tables (50 MB, on slow drives 4 MB). `V` (vim: `v`) shows the file as it is written.
@@ -80,9 +85,9 @@ of tables (50 MB, on slow drives 4 MB). `V` (vim: `v`) shows the file as it is w
 
 | Key | |
 |---|---|
-| `→` (vim: `l`) | open; an open one: to its first entry. What is a table opens as one, `Esc` comes back |
+| `→` (vim: `l`) | open; an open one: to its first entry |
 | `←` (vim: `h`) | close; then to what the value is in |
-| `Enter` | open and close, also what would be a table. In a table: show this cell in the tree |
+| `Enter` | into the table shown below; `←` in its first column or `Esc` comes back. Without one: open and close, and in a table show this cell in the tree |
 | `Ctrl+→` `←` (macOS: `Shift+→` `←`; vim: `L` `H`) | open or close everything below |
 | typing (vim: `/` first) | only the values with these words in them or in the keys on the way there: `items lamp`. `Esc` shows all again, the cursor staying where it is |
 | `Ctrl+C` | copy the value |

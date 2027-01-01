@@ -26,6 +26,7 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
         draw_editor(f, area, app);
         return;
     }
+    app.look_below();
     if matches!(app.mode, Mode::Table(_)) {
         f.render_widget(panel_block(LAVENDER), panel);
         sheet_view::draw_sheet(f, area, panel, app);
@@ -347,7 +348,13 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
             };
             let wraps = app.wrap && table.is_none() && p.json.is_none();
             let total = table.as_ref().map_or(t.len(), |(t, _)| t.len());
-            let line = |n: usize| table.as_ref().map_or_else(|| t[n].clone(), |(t, layout)| t.line(n, layout, &[]));
+            // (a tree: made for the width there is)
+            let tree = p.json.as_ref().filter(|j| table.is_none() && j.first.0.len() == t.len());
+            let line = |n: usize| match (&table, tree) {
+                (Some((t, layout)), _) => t.line(n, layout, &[]),
+                (_, Some(j)) => j.line(&j.first.0[n], j.first.1, body.width as usize),
+                _ => t[n].clone(),
+            };
             // `/` while reading: the text looked for, the match shown; its bar takes the
             // last row
             let find = app.read_find.as_ref().filter(|_| app.reading).map(|f| (f.input.text(), f.typing, f.current.as_ref().filter(|(q, _)| *q == e.path).map(|c| c.1)));

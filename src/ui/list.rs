@@ -487,7 +487,7 @@ pub(super) const BAR_W: usize = 5;
 const RAMP: f32 = 8.0;
 
 /// `part` of `whole` as a bar of `width` columns, in eighths (▏ … █); empty where none.
-pub(super) fn size_bar(part: u64, whole: u64, width: usize) -> String {
+pub(crate) fn size_bar(part: u64, whole: u64, width: usize) -> String {
     let eighths = if whole == 0 { 0 } else { ((part as f64 / whole as f64) * (width * 8) as f64).round() as usize };
     let mut s = "█".repeat(eighths / 8);
     if eighths % 8 > 0 {

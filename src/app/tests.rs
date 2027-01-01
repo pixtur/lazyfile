@@ -11439,7 +11439,7 @@ fn selected_rows_of_a_table_are_compared_and_count_alone() {
         let i = (0..b.content.len()).find(|&i| (word.chars().enumerate()).all(|(k, c)| b.content.get(i + k).is_some_and(|x| x.symbol() == c.to_string()))).unwrap();
         b.content[i].fg
     };
-    assert_eq!((color("blue"), color("sofa")), (crate::theme::OVERLAY0, crate::theme::TEXT));
+    assert_eq!((color("blue"), color("sofa")), (crate::theme::OVERLAY0, crate::theme::GREEN));
     // Esc: the filter (above), the selection, out
     assert_eq!(picked(&app).len(), 2);
     app.on_key(key(KeyCode::Esc));
@@ -11530,7 +11530,7 @@ fn a_json_file_is_a_tree_with_tables_in_it() {
     };
     let s = csv_screen(&mut app);
     show(&s);
-    assert!(s.contains("object, 3 keys") && s.contains("3 rows  id, name, size, tags") && s.contains("▾ settings"), "{s}");
+    assert!(s.contains("object, 3 keys") && s.contains("items 3x [id, name, size, tags]") && s.contains("▾ settings"), "{s}");
     app.on_key(key(KeyCode::Right));
     assert_eq!(tree_at(&app), ".version");
     // ← closes, or goes to what it is in; → opens, or goes in
@@ -11549,7 +11549,10 @@ fn a_json_file_is_a_tree_with_tables_in_it() {
     // a list of similar objects: a table, and back
     app.on_key(key(KeyCode::End));
     assert_eq!(tree_at(&app), ".items");
-    app.on_key(key(KeyCode::Right));
+    let s = csv_screen(&mut app);
+    show(&s);
+    assert!(s.contains("├─ .items  3 rows") && s.contains("size.w") && s.contains("enter into the table"), "its table below: {s}");
+    app.on_key(key(KeyCode::Enter));
     assert_eq!(sheet_rows(&app), ["1", "2", "3"]);
     let s = csv_screen(&mut app);
     show(&s);
@@ -11563,13 +11566,14 @@ fn a_json_file_is_a_tree_with_tables_in_it() {
     assert_eq!(tree_at(&app), ".items[0]");
     (0..3).for_each(|_| app.on_key(key(KeyCode::Left)));
     assert_eq!(tree_at(&app), ".items");
-    app.on_key(key(KeyCode::Right));
+    app.on_key(key(KeyCode::Enter));
     assert_eq!(sheet_rows(&app), ["1"]);
     app.on_key(key(KeyCode::Esc));
-    app.on_key(key(KeyCode::Esc));
+    // ← in the first column: back
+    (0..5).for_each(|_| app.on_key(key(KeyCode::Left)));
     assert_eq!(tree_at(&app), ".items");
-    // Enter opens it in the tree instead
-    app.on_key(key(KeyCode::Enter));
+    // → opens it in the tree
+    app.on_key(key(KeyCode::Right));
     app.on_key(key(KeyCode::Right));
     assert_eq!(tree_at(&app), ".items[0]");
     app.on_key(key(KeyCode::Esc));
@@ -11610,10 +11614,10 @@ fn a_tree_is_filtered_by_keys_and_values() {
     });
     app.on_key(ch('L'));
     let s = csv_screen(&mut app);
-    assert!(s.contains("▾ tags"), "{s}");
+    assert!(s.contains("▾ 0"), "{s}");
     app.on_key(ch('H'));
     let s = csv_screen(&mut app);
-    assert!(!s.contains("lamp") && s.contains("3 rows"), "{s}");
+    assert!(s.contains("items 3x [id"), "{s}");
 }
 
 #[test]
@@ -11633,4 +11637,44 @@ fn a_json_list_of_objects_opens_as_a_table_and_a_broken_file_as_text() {
     let (_d, mut app) = reading_file("broken.json", "{\n  \"a\": 1\n  \"b\": 2\n}\n", "commander");
     let s = csv_screen(&mut app);
     assert!(s.contains("line 3: a comma expected") && s.contains("\"b\": 2"), "{s}");
+}
+
+#[test]
+fn a_table_in_a_cell_shows_below_and_is_gone_into() {
+    let keys = |n: usize| (0..n).map(|i| format!("{{\"time\": {i}, \"value\": {i}.5}}")).collect::<Vec<_>>().join(", ");
+    let text = format!("{{\"curves\": [{{\"name\": \"rise\", \"keys\": [{}]}}, {{\"name\": \"fall\", \"keys\": [{}]}}], \"odd\": [1, 2]}}", keys(4), keys(2));
+    let (_d, mut app) = reading_file("curves.json", &text, "commander");
+    app.on_key(key(KeyCode::Right));
+    csv_screen(&mut app);
+    app.on_key(key(KeyCode::Enter));
+    assert!(!csv_screen(&mut app).contains("├─"), "a name has no table");
+    app.on_key(key(KeyCode::Right));
+    let s = csv_screen(&mut app);
+    if std::env::var_os("SHOW").is_some() {
+        println!("{s}");
+    }
+    assert!(s.contains("4x [time, value]") && s.contains(".curves[0].keys  4 rows") && s.contains("Ø 1.5"), "{s}");
+    // all of it is copied, not what the cell says
+    app.on_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
+    assert!(app.edit_clip.starts_with("[{\"time\": 0,"), "{}", app.edit_clip);
+    // a click below goes in there
+    let hit = app.hits.areas.iter().rev().find(|(_, c)| *c == OnClick::Below(Some(2), 1)).unwrap().0;
+    app.on_mouse(MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: hit.x, row: hit.y, modifiers: KeyModifiers::NONE });
+    assert_eq!(sheet_rows(&app), ["0", "1", "2", "3"]);
+    let Mode::Table(s) = &app.mode else { panic!() };
+    assert_eq!((s.row, s.col), (2, 1));
+    // out with ←: the table it is in, then the tree
+    app.on_key(key(KeyCode::Left));
+    app.on_key(key(KeyCode::Left));
+    assert_eq!(sheet_rows(&app), ["rise", "fall"]);
+    app.on_key(key(KeyCode::Left));
+    app.on_key(key(KeyCode::Left));
+    assert_eq!(tree_at(&app), ".curves");
+    // from deep inside to the tree at once
+    app.on_key(key(KeyCode::Enter));
+    app.on_key(key(KeyCode::Right));
+    app.on_key(key(KeyCode::Enter));
+    app.on_key(key(KeyCode::Down));
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(tree_at(&app), ".curves[0].keys[1].time");
 }

@@ -16,8 +16,9 @@
   average and range of the cursor's column stand at the bottom.
 - JSON files show as a tree in the preview, and `→` once more goes into it: open and close, type to
   find keys and values, `Ctrl+C` copies the value and `C` the way to it as `jq` writes it
-  (`.items[3].name`). Lists of similar objects open as a table, with all that tables can do;
-  `.jsonl` files mostly are one at once. Files with a mistake say in which line.
+  (`.items[3].name`). A bar on the left says where most of the data is. Lists of similar
+  objects, also inside the cells of others, show as a table below; `Enter` goes into it, with all
+  that tables can do. `.jsonl` files mostly are one at once. Files with a mistake say in which line.
 - `F` (vim: `f`, `:full_width`) reads a file over the whole width, without the list.
 - `V` (vim: `v`, `:raw`) switches between the table and the file as it is written; the same for
   JSON, Markdown and HTML.
