@@ -99,11 +99,19 @@ impl Setup {
         Setup { missing: Part::ALL.into_iter().filter(|p| !there(*p)).collect(), manager: Manager::find(), remote, terminal: Terminal::find(|v| std::env::var(v).unwrap_or_default()), font_page: false }
     }
 
+    /// The terminal shows pictures as blocks only, whatever is installed here.
+    pub fn no_pictures(&self) -> bool {
+        self.terminal == Terminal::Apple
+    }
+
     /// What Enter runs (None: nothing missing, or no package manager it knows).
     pub fn command(&self) -> Option<String> {
         self.manager?.command(&self.missing)
     }
 }
+
+/// Which terminals show pictures (docs/preview.md).
+pub const PICTURES_PAGE: &str = "github.com/pixtur/lazyfile/blob/main/docs/preview.md#sharp-pictures";
 
 /// `command` as it runs in the terminal: what it said stays until Enter. (Through `sh`,
 /// whatever the user's shell is.)

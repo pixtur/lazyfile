@@ -20,6 +20,8 @@ the hits of a search, doesn't flash: the next three files the way you go are pre
 | Folders | total size, file count, when the files were modified (a calendar bar: years, months or the days of one month, whichever fits), extensions and a size histogram (click any of them to search for those files) | |
 | Binary | a hex dump of the first 1 KB, 16 bytes a row where the pane is wide enough (else 8) | |
 
+### Sharp pictures
+
 Images use kitty graphics, sixel or iTerm2, Konsole's directly, otherwise half blocks:
 coarse, as in the Terminal app of macOS, which shows no pictures. iTerm2, Ghostty, kitty and
 WezTerm show them sharp.

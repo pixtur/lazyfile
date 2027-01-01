@@ -28,6 +28,8 @@
 - Ejecting on Linux: the drive stays in the jump list, with the spinner, until the last file is
   written. It vanished when unmounting began, and a stick pulled out then had empty files on
   it. What couldn't be written is an error now, and quitting meanwhile warns first.
+- `:setup` in the Terminal app of macOS says that it shows pictures only as blocks, and where
+  the terminals are listed that show them sharp.
 - `Ctrl+F` in the jump list searches in the folder the list beside shows.
 - Jump list: a drive's `(add index)` stands at the right, away from its name, and it and the
   star that makes a bookmark stand out under the mouse, so neither is clicked by accident.

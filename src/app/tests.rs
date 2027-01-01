@@ -11065,3 +11065,15 @@ fn ctrl_f_in_the_jump_list_searches_what_it_shows() {
     app.on_key(ctrl_f);
     assert!(app.search().is_some() && app.cwd == r.join("src"), "{:?}", app.cwd);
 }
+
+#[test]
+fn setup_says_where_pictures_are_only_blocks() {
+    use crate::setup::{PICTURES_PAGE, Setup, Terminal};
+    let (_d, mut app) = fixture();
+    for (terminal, said) in [(Terminal::Apple, true), (Terminal::ITerm, false)] {
+        app.mode = Mode::Setup(Setup { missing: vec![], manager: None, remote: false, terminal, font_page: false });
+        assert_eq!(screen(&mut app).contains(PICTURES_PAGE), said, "{terminal:?}");
+    }
+    // (the page has the heading the link goes to)
+    assert!(include_str!("../../docs/preview.md").contains("\n### Sharp pictures\n"));
+}

@@ -430,6 +430,11 @@ pub(super) fn draw_setup(f: &mut Frame, main: Rect, s: &crate::setup::Setup) {
             };
             lines.push(Line::from(vec![Span::styled(format!("   {mark} "), fg(c).bold()), Span::styled(format!("{:<11}", p.name()), fg(TEXT).bold()), Span::styled(format!("{:<32}", p.what()), fg(SUBTEXT)), Span::styled(state, fg(c))]));
         }
+        if s.no_pictures() {
+            lines.push(Line::raw(""));
+            lines.push(text(format!("{} shows pictures only as blocks. These show them sharp:", s.terminal.name())));
+            lines.push(Line::styled(format!("   {}", crate::setup::PICTURES_PAGE), fg(TEXT)));
+        }
         lines.push(Line::raw(""));
         match s.command() {
             Some(c) => {
