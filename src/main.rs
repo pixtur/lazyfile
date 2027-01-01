@@ -46,6 +46,7 @@ mod snapshot;
 mod bookmarks;
 mod phones;
 mod session;
+mod settle;
 mod setup;
 mod taken;
 mod theme;

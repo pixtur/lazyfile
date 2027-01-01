@@ -458,6 +458,11 @@ drive you're on). An external drive also says whether it has an [index](#folder-
 `(indexing…)`, or `(add index)`, which a click or `Ctrl+X` does (`(finish index)`: one stopped
 halfway). A drive you use often can be a bookmark with a number like any folder.
 
+On Linux, what is copied, moved or unpacked to a stick, a card or a USB disk is written out as it goes:
+the bar shows what has arrived there, not what waits in the computer's memory, and the
+copy is done when all of it is on the drive. So a stick's real speed shows. Eject it
+before pulling it out all the same.
+
 Before copying onto another disk, lazyfile checks, and refuses before writing anything:
 - that it fits in the free space;
 - on FAT32 (most small sticks): that no file is over 4 GB;
@@ -475,7 +480,7 @@ move only offers collecting (its originals would go): copy instead.
 the end of its row. While it waits for a copy the icon is a dot, then a spinner until the
 drive is gone. lazyfile waits until running copies are
 done, leaves the drive if you're on it, writes out what's still cached (after a big copy
-this can take minutes: wait for the message), unmounts it and powers the stick off, through `udisksctl` when installed (else `gio` or
+by another program this can take minutes: wait for the message), unmounts it and powers the stick off, through `udisksctl` when installed (else `gio` or
 `umount`; on macOS `diskutil`). The message tells you when it's safe to pull out. The jump list stays open.
 If another program still has a folder or file open on the drive, the message names it
 (`in use by doublecmd: close it there, then eject again`).

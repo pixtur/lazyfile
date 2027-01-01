@@ -736,6 +736,8 @@ pub fn run(req: Request, ctx: &mut Ctx) -> (Batch, Option<String>) {
         }
     };
     ctx.trash.end();
+    let written = crate::settle::finish();
+    let res = res.and_then(|()| written.map_err(|e| anyhow!("not everything could be written to the drive ({e}): check what was copied{}", if moving { "; the originals are in the trash" } else { "" })));
     let skipped = SKIPPED.with(|n| n.get());
     if skipped > 0 {
         let s = if skipped == 1 { "" } else { "s" };
@@ -788,6 +790,10 @@ fn do_step(p: Planned, batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
     }
     let detail = serde_json::to_value(&p).unwrap_or_default();
     ctx.journal.write("step", &batch.label, &detail);
+    crate::settle::step(match &p {
+        Planned::Copy(_, to) | Planned::Move(_, to) | Planned::Extract(_, to) => Some(to),
+        _ => None,
+    });
     let step = match p {
         Planned::Copy(from, to) => {
             // (where in it the copy is, for the marks: relative to this item)
@@ -2050,6 +2056,8 @@ fn start_item(ctx: &mut Ctx, name: &str) {
 }
 
 fn report(ctx: &mut Ctx, bytes: u64, force: bool) {
+    // (on the stick first, then counted as done)
+    crate::settle::wrote(bytes);
     let p = PROGRESS.with(|p| {
         let mut p = p.borrow_mut();
         p.done += bytes;
@@ -2546,6 +2554,26 @@ mod tests {
         t.write("r/docs/report.txt", "edited since");
         let (_, e) = t.run(Request::Sync { copies: Vec::new(), moves: vec![moves[0].clone()] });
         assert!(e.is_some_and(|e| e.contains("changed since")));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_copy_to_a_stick_is_over_when_it_is_written() {
+        let t = setup();
+        fs::create_dir(t.p("stick")).unwrap();
+        fs::write(t.p("photo-001.jpg"), "x").unwrap();
+        let times = || crate::settle::TIMES.with(|n| n.replace(0));
+        let copy = |to: &str| {
+            let (_, e) = t.run(copy_of(&t, "photo-001.jpg", to, Conflict::Skip, Names::Refuse));
+            assert!(e.is_none(), "{e:?}");
+        };
+        crate::drives::TEST_FS.with(|f| *f.borrow_mut() = Some("exfat".into()));
+        times();
+        copy("stick");
+        assert_eq!(times(), 1);
+        // nothing copied: nothing to wait for
+        let (_, e) = t.run(Request::Trash { paths: vec![t.p("stick/photo-001.jpg")] });
+        assert!(e.is_none() && times() == 0, "{e:?}");
     }
 
     #[test]
