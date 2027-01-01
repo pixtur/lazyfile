@@ -56,90 +56,105 @@ pub(super) fn draw_sheet(f: &mut Frame, area: Rect, panel: Rect, app: &mut App) 
     f.render_widget(Paragraph::new(rows), Rect { y: bottom.y + 1, height: low - 2, ..bottom });
     let row = Rect { y: area.bottom() - 1, height: 1, ..area };
     let at = format!("column {} of {}", s.col + 1, t.columns.len());
+    // several selected: what the numbers of this column come to, in all of them
+    let sum = s.picked_stats.get(s.col).filter(|_| s.picked.len() > 1).map_or(String::new(), |k| t.summary(s.col, k));
+    let sum = if sum.is_empty() || sum.width() + at.width() + 32 > width { String::new() } else { format!("{sum}  ") };
     let filter = if s.filter.text().is_empty() && !s.typing {
         Line::styled(if app.cfg.vim_keys() { "/ filters the rows" } else { "type to filter the rows" }, fg(OVERLAY0))
     } else {
-        let mut l = input_line(&s.filter, width.saturating_sub(at.width() + 6));
+        let mut l = input_line(&s.filter, width.saturating_sub(at.width() + sum.width() + 6));
         l.spans.insert(0, Span::styled("/ ", fg(LAVENDER).bold()));
         l
     };
     f.render_widget(Paragraph::new(filter), row);
-    let w = at.width() as u16;
-    f.render_widget(Paragraph::new(Line::styled(at, fg(OVERLAY0))), Rect { x: row.right().saturating_sub(w), width: w, ..row });
+    let w = (at.width() + sum.width()) as u16;
+    f.render_widget(Paragraph::new(Line::from(vec![Span::styled(sum, fg(YELLOW).bold()), Span::styled(at, fg(OVERLAY0))])), Rect { x: row.right().saturating_sub(w), width: w, ..row });
 
     // the table: the cursor's column and row on screen
     let body = Rect { y: area.y + 4, height: area.height.saturating_sub(4 + low), ..area };
     if body.height == 0 {
         return;
     }
-    // the selected rows stay above, at most half of it
-    let most = (body.height as usize / 2).max(1);
-    let over = s.picked.len() > most;
-    let kept = if over { most - 1 } else { s.picked.len() };
-    let above = Rect { height: (kept + usize::from(over)) as u16, ..body };
-    let body = Rect { y: body.y + above.height, height: body.height - above.height, ..body };
-    let h = body.height as usize;
+    // the selected rows out of sight stay at the edges
     if s.follow {
         s.left = t.left_for(s.left, s.col, width, &s.look(app.measure));
-        s.top = s.top.clamp((s.row + 1).saturating_sub(h), s.row);
     }
-    s.top = s.top.min(s.view.len().saturating_sub(h));
+    s.place(body.height as usize);
+    let stuck = s.stuck(s.top, body.height as usize);
+    let h = body.height as usize - stuck.lines_above - stuck.lines_below;
     let layout = t.layout_from(s.left, width, &s.look(app.measure));
     f.render_widget(Paragraph::new(t.head(&layout, width, &s.look(app.measure)).to_vec()), Rect { y: area.y + 2, height: 2, ..area });
     let words: Vec<String> = s.words().iter().map(|w| regex::escape(w)).collect();
     let re = (!words.is_empty()).then(|| regex::RegexBuilder::new(&words.join("|")).case_insensitive(true).build().ok()).flatten();
-    let shown: Vec<Line> = (s.view.iter().skip(s.top).take(h))
-        .map(|&r| {
-            let l = t.line(r as usize, &layout, &s.shapes);
+    // all lines, each with its row of the table (None: the one that counts the rest)
+    let scrolled = s.view.iter().skip(s.top).take(h).copied();
+    let rest = h - s.view.len().saturating_sub(s.top).min(h);
+    let mut rows: Vec<Option<u32>> = Vec::with_capacity(body.height as usize);
+    let (more_above, more_below) = (stuck.above.len() > stuck.lines_above, stuck.below.len() > stuck.lines_below);
+    let kept = stuck.lines_above - usize::from(more_above);
+    rows.extend(more_above.then_some(None));
+    rows.extend(stuck.above[stuck.above.len() - kept..].iter().map(|&r| Some(r)));
+    rows.extend(scrolled.map(Some));
+    rows.extend(std::iter::repeat_n(None, rest));
+    let kept = stuck.lines_below - usize::from(more_below);
+    rows.extend(stuck.below[..kept].iter().map(|&r| Some(r)));
+    rows.extend(more_below.then_some(None));
+    // (selected ones compared: what is the same in all of them is faint)
+    let alike = t.alike(&s.picked[..s.picked.len().min(1000)]);
+    let picked: std::collections::HashSet<u32> = s.picked.iter().copied().collect();
+    let more = |n: usize| Line::styled(format!("{} more selected", group_digits(n as u64)), fg(YELLOW));
+    let last = rows.len().saturating_sub(1);
+    let shown: Vec<Line> = (rows.iter().enumerate())
+        .map(|(k, r)| {
+            let Some(r) = r else {
+                return match k {
+                    0 if more_above => more(stuck.above.len() + 1 - stuck.lines_above),
+                    k if k == last && more_below => more(stuck.below.len() + 1 - stuck.lines_below),
+                    _ => Line::raw(""),
+                };
+            };
+            let mut l = t.line(*r as usize, &layout, &s.shapes);
+            if picked.contains(r) {
+                for (span, (c, _)) in l.spans.iter_mut().step_by(2).zip(&layout) {
+                    span.style = fg(if alike[*c] { OVERLAY0 } else { TEXT });
+                }
+            }
             re.as_ref().map_or(l.clone(), |re| preview_view::mark_matches(l, re))
         })
         .collect();
-    let empty = shown.is_empty();
     f.render_widget(Paragraph::new(shown), body);
-    if empty {
-        let why = if s.view.len() < t.len() { format!("No row has this. Esc shows all {}", group_digits(t.len() as u64)) } else { "No rows".into() };
-        f.render_widget(Paragraph::new(Line::styled(why, fg(OVERLAY0))), body);
+    let empty = s.view.is_empty();
+    if empty && h > 0 {
+        let why = if t.len() > 0 { format!("No row has this. Esc shows all {}", group_digits(t.len() as u64)) } else { "No rows".into() };
+        f.render_widget(Paragraph::new(Line::styled(why, fg(OVERLAY0))), Rect { y: body.y + stuck.lines_above as u16, height: 1, ..body });
     }
-    let tint = blend(YELLOW, BASE, 0.12);
-    if above.height > 0 {
-        // (compared: what is the same in all of them is faint)
-        let alike = t.alike(&s.picked[..s.picked.len().min(1000)]);
-        let mut rows: Vec<Line> = s.picked[..kept].iter().map(|&r| t.line(r as usize, &layout, &s.shapes)).collect();
-        for l in &mut rows {
-            for (span, (c, _)) in l.spans.iter_mut().step_by(2).zip(&layout) {
-                span.style = fg(if alike[*c] { OVERLAY0 } else { TEXT });
-            }
-        }
-        if over {
-            rows.push(Line::styled(format!("and {} more selected", s.picked.len() - kept), fg(OVERLAY0)));
-        }
-        f.render_widget(Paragraph::new(rows).style(Style::default().bg(tint)), above);
-    }
-    for (k, r) in s.view.iter().skip(s.top).take(h).enumerate() {
-        if s.picked.contains(r) {
-            f.buffer_mut().set_style(Rect { y: body.y + k as u16, height: 1, ..body }, fg(YELLOW));
+    // selected rows tinted, their cells in the cursor's column (what the sum is of) more so
+    let places = preview_view::table_places(&layout, body.x);
+    for (k, _) in rows.iter().enumerate().filter(|(_, r)| r.is_some_and(|r| picked.contains(&r))) {
+        let y = body.y + k as u16;
+        f.buffer_mut().set_style(Rect { y, height: 1, ..body }, Style::default().bg(blend(YELLOW, BASE, 0.12)));
+        for (_, x, w) in places.iter().filter(|p| p.0 == s.col) {
+            f.buffer_mut().set_style(Rect { x: *x, y, width: *w, height: 1 }, fg(YELLOW).bg(blend(YELLOW, BASE, 0.28)).bold());
         }
     }
     // the cursor: its row faintly, its cell and the column's name clearly
     if (s.top..s.top + h).contains(&s.row) && !empty {
-        let y = body.y + (s.row - s.top) as u16;
-        let places = preview_view::table_places(&layout, body.x);
+        let y = body.y + (stuck.lines_above + s.row - s.top) as u16;
+        let on_picked = s.table_row().is_some_and(|r| picked.contains(&(r as u32)));
+        let bg = if on_picked { blend(YELLOW, BASE, 0.22) } else { blend(SURFACE0, BASE, 0.6) };
         for (c, x, w) in places {
             let on = c == s.col;
-            f.buffer_mut().set_style(Rect { x, y, width: w, height: 1 }, if on { fg(BASE).bg(LAVENDER) } else { Style::default().bg(blend(SURFACE0, BASE, 0.6)) });
+            f.buffer_mut().set_style(Rect { x, y, width: w, height: 1 }, if on { fg(BASE).bg(LAVENDER) } else { Style::default().bg(bg) });
             if on {
                 f.buffer_mut().set_style(Rect { x, y: area.y + 2, width: w, height: 1 }, Style::default().underlined());
             }
         }
     }
-    let (view, top, picked) = (s.view.clone(), s.top, s.picked[..kept].to_vec());
-    let n = above.height as usize;
-    preview_view::table_clicks(&mut app.hits.areas, &layout, Rect { y: area.y + 2, height: body.height + above.height + 2, ..body }, |k| match k {
-        k if k < kept => Some(picked[k] as usize),
-        // (the line that counts the rest: nothing there)
-        k if k < n => picked.last().map(|&r| r as usize),
-        k => view.get(top + k - n).map(|&r| r as usize),
-    });
-    app.hits.preview = body;
-    scrollbar(f, &mut app.hits.scrollbars, Rect { y: body.y, height: body.height, ..panel }, crate::app::Scrolls::Sheet, [view.len(), h, top], SURFACE1);
+    let (len, top) = (s.view.len(), s.top);
+    // (a line without a row: a click there goes to the nearest one)
+    let near = |k: usize| rows.get(k).copied().flatten().or_else(|| if k == 0 { rows.get(1).copied().flatten() } else { None });
+    let lines = if rest > 0 && stuck.lines_below == 0 { rows.len() - rest } else { rows.len() };
+    preview_view::table_clicks(&mut app.hits.areas, &layout, Rect { y: area.y + 2, height: lines as u16 + 2, ..body }, |k| near(k).map(|r| r as usize));
+    app.hits.preview = Rect { height: h as u16, ..body };
+    scrollbar(f, &mut app.hits.scrollbars, Rect { y: body.y, height: body.height, ..panel }, crate::app::Scrolls::Sheet, [len, h, top], SURFACE1);
 }

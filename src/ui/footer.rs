@@ -769,11 +769,11 @@ pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
         if app.cfg.vim_keys() && s.typing {
             &[("type", "filter"), ("enter", "done"), ("esc", "clear")]
         } else if app.cfg.vim_keys() {
-            &[("/", "filter"), ("space", "select"), ("s", "sort"), ("a", "μ Σ"), ("H L", "width"), ("f", "full"), ("v", "raw"), ("ctrl-c", "copy"), ("c", "column"), ("f4", "edit"), ("esc", "back")]
+            &[("/", "filter"), ("space", "select"), ("s", "sort"), ("a", "avg/sum"), ("H L", "width"), ("f", "full"), ("v", "raw"), ("ctrl-c", "copy"), ("c", "column"), ("f4", "edit"), ("esc", "back")]
         } else if app.mac_keys {
-            &[("type", "filter"), ("space", "select"), ("S", "sort"), ("A", "μ Σ"), ("shift-←→", "width"), ("F", "full"), ("V", "raw"), ("ctrl-c", "copy"), ("C", "column"), ("f4", "edit"), ("esc", "back")]
+            &[("type", "filter"), ("space", "select"), ("S", "sort"), ("A", "avg/sum"), ("shift-←→", "width"), ("F", "full"), ("V", "raw"), ("ctrl-c", "copy"), ("C", "column"), ("f4", "edit"), ("esc", "back")]
         } else {
-            &[("type", "filter"), ("space", "select"), ("S", "sort"), ("A", "μ Σ"), ("ctrl-←→", "width"), ("F", "full"), ("V", "raw"), ("ctrl-c", "copy"), ("C", "column"), ("f4", "edit"), ("esc", "back")]
+            &[("type", "filter"), ("space", "select"), ("S", "sort"), ("A", "avg/sum"), ("ctrl-←→", "width"), ("F", "full"), ("V", "raw"), ("ctrl-c", "copy"), ("C", "column"), ("f4", "edit"), ("esc", "back")]
         }
     } else if let Mode::Edit(_) = app.mode {
         &[("ctrl-s", "save"), ("esc", "done"), ("shift-↑↓ alt-shift-←→ ctrl-l", "select"), ("ctrl-c/x/v", "copy"), ("ctrl-z/y", "undo/redo"), ("ctrl-f", "find"), ("alt-↑↓", "move line"), ("alt-z", "wrap")]

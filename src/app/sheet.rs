@@ -22,10 +22,12 @@ pub struct Sheet {
     pub view: Arc<Vec<u32>>,
     /// What the numbers of those come to (None: all rows are shown).
     pub stats: Option<Arc<Vec<Stat>>>,
-    /// The selected rows, in the order of the table: they stay above the others, whatever the
-    /// filter.
+    /// The selected rows, in the order of the table: those out of sight stay at the edge they
+    /// left by, those the filter hides on top.
     pub picked: Vec<u32>,
-    picked_stats: Vec<Stat>,
+    pub picked_stats: Vec<Stat>,
+    /// Where each of them is among the rows shown; None: the filter hides it.
+    picked_at: Vec<Option<usize>>,
     /// The cursor: which of the rows shown, which column.
     pub row: usize,
     pub col: usize,
@@ -38,6 +40,15 @@ pub struct Sheet {
     pub working: bool,
     asked: u64,
     g_pending: bool,
+}
+
+/// The selected rows out of sight, in the order of the table, and how many lines they get: fewer
+/// than rows, and one of the lines says how many more there are.
+pub struct Stuck {
+    pub above: Vec<u32>,
+    pub below: Vec<u32>,
+    pub lines_above: usize,
+    pub lines_below: usize,
 }
 
 /// The rows a worker sorted and filtered: for which question, all sorted, those shown.
@@ -53,7 +64,7 @@ impl Sheet {
         let crate::preview::Body::Table(t) = &preview.body else { return None };
         let order = Arc::new((0..t.len() as u32).collect::<Vec<_>>());
         let shapes = vec![Shape::Fitting; t.columns.len()];
-        Some(Sheet { view: order.clone(), order, shapes, preview, filter: TextInput::new(""), typing: false, sort: None, stats: None, picked: Vec::new(), picked_stats: Vec::new(), row: 0, col: 0, top: 0, left: 0, follow: true, working: false, asked: 0, g_pending: false })
+        Some(Sheet { view: order.clone(), order, shapes, preview, filter: TextInput::new(""), typing: false, sort: None, stats: None, picked: Vec::new(), picked_stats: Vec::new(), picked_at: Vec::new(), row: 0, col: 0, top: 0, left: 0, follow: true, working: false, asked: 0, g_pending: false })
     }
 
     pub fn table(&self) -> &Table {
@@ -84,13 +95,8 @@ impl Sheet {
         match self.picked.iter().position(|&p| p == r) {
             Some(at) => {
                 self.picked.remove(at);
-                self.top = self.top.saturating_sub(1);
             }
-            None => {
-                self.picked.push(r);
-                // (one row more above: the others stay where they are)
-                self.top += 1;
-            }
+            None => self.picked.push(r),
         }
         self.picked_again();
         self.step(1);
@@ -103,6 +109,53 @@ impl Sheet {
             self.picked = self.order.iter().copied().filter(|r| set.contains(r)).collect();
         }
         self.picked_stats = self.table().stats_of(Some(&self.picked));
+        let at: HashMap<u32, usize> = match self.picked.is_empty() {
+            true => HashMap::new(),
+            false => {
+                let set: HashSet<u32> = self.picked.iter().copied().collect();
+                self.view.iter().enumerate().filter(|(_, r)| set.contains(r)).map(|(i, r)| (*r, i)).collect()
+            }
+        };
+        self.picked_at = self.picked.iter().map(|r| at.get(r).copied()).collect();
+    }
+
+    /// With `top` as the first row that scrolls, on `height` lines: the selected rows that are
+    /// out of sight above and below, and the lines those get (at most half of all).
+    pub fn stuck(&self, top: usize, height: usize) -> Stuck {
+        let most = height / 2;
+        let above: Vec<u32> = self.picked.iter().zip(&self.picked_at).filter(|(_, at)| at.is_none_or(|at| at < top)).map(|(r, _)| *r).collect();
+        let (mut lines_above, mut lines_below) = (above.len().min(most), 0);
+        // (lines for those below hide more rows, maybe selected ones)
+        loop {
+            let end = top + height - lines_above - lines_below;
+            let below: Vec<u32> = self.picked.iter().zip(&self.picked_at).filter(|(_, at)| at.is_some_and(|at| at >= end)).map(|(r, _)| *r).collect();
+            let a = above.len().min(most - below.len().min(most / 2));
+            let b = below.len().min(most - a);
+            if (a, b) == (lines_above, lines_below) {
+                return Stuck { above, below, lines_above, lines_below };
+            }
+            (lines_above, lines_below) = (a, b);
+        }
+    }
+
+    /// The first row that scrolls, so that the cursor is on screen and no room is left at the
+    /// end.
+    pub fn place(&mut self, height: usize) {
+        let end = |s: &Sheet, top: usize| {
+            let k = s.stuck(top, height);
+            top + height - k.lines_above - k.lines_below
+        };
+        let len = self.view.len();
+        self.top = self.top.min(len.saturating_sub(1));
+        if self.follow {
+            self.top = self.top.clamp((self.row + 1).saturating_sub(height), self.row);
+            while self.top < self.row && self.row >= end(self, self.top) {
+                self.top += 1;
+            }
+        }
+        while self.top > 0 && end(self, self.top - 1) >= len {
+            self.top -= 1;
+        }
     }
 
     /// Onto row `r` of the table, if it is shown.
@@ -119,6 +172,7 @@ impl Sheet {
     fn show_all(&mut self) {
         self.filter.set("");
         (self.view, self.stats) = (self.order.clone(), None);
+        self.picked_again();
     }
 
     fn take(&mut self, rows: Rows) {
@@ -317,6 +371,7 @@ impl App {
             }
             KeyCode::Esc if !s.picked.is_empty() => {
                 s.picked.clear();
+                s.picked_again();
                 self.info("Nothing selected");
             }
             KeyCode::Esc => self.leave_sheet(),

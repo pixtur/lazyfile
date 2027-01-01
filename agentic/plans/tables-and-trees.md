@@ -35,12 +35,13 @@ and its shape, find a row or a key, copy a value.
 - **Rounded for the eye only** (user, 2027-01-01): about five digits, by the size of nine in ten
   numbers of the column, never below two decimals (money). The cell line, copying, sorting and a
   column made wide have the number as written. A tiny one shows as `1.2e-7`, never as 0.
-- **Below the names stands a measure, not "number"** (user, 2027-01-01): `μ`, `Σ` or the range, of
+- **Below the names stands a measure, not "number"** (user, 2027-01-01): `Ø` (`μ` wasn't understood), `Σ` or the range, of
   the rows shown. One that doesn't fit is shortened (`6.18M`) or left out, never cut.
 - **`V`: raw or rendered**, one switch for all files that have both (CSV, Markdown, HTML); it stays
   until switched back, and the facts say so.
 
-- **Selected rows stay on top** (user, 2027-01-01), at most half the room, and the selection comes
+- **Selected rows stay in sight** (user, 2027-01-01): where they are while in view, else at the edge
+  they left by, those filtered out on top; at most half the room. The selection comes
   first as everywhere: sums and copying are of it. `Space` selects as in the list, also while
   filtering (pick one, filter for the next), so words are joined with `&`.
 
@@ -51,12 +52,17 @@ and its shape, find a row or a key, copy a value.
       type and empty cells per column.
 - [x] 2. Going into the table: a cell cursor, the whole cell in a line below, `Shift+←` `→`
       collapse and expand a column, typing filters rows, sorting, copying a cell or a column.
+- JSON in practice (user, 2027-01-01): mostly deep structures that become arrays of data, tables,
+  further down. So the tree comes first, and `→` on a list of similar objects (or an object of
+  them, keyed by id) opens it as a table, `Esc` goes back to the tree.
 - [ ] 3. JSON as a tree: `→` `←` expand and collapse, typing filters keys and values, copying
       the path of an entry as jq writes it (`.items[3].name`). Lists of similar objects as a table.
       Also `.jsonl`.
 
 ## Later
 
+- A tiny histogram of the cursor's number column, in the blank line above the names (user,
+  2027-01-01: an idea, maybe too noisy).
 - Row numbers, shaded, left of the table where there is room (full width) (user, 2027-01-01).
 
 ## Open questions

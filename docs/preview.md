@@ -24,7 +24,7 @@ the hits of a search, doesn't flash: the next three files the way you go are pre
 ### Tables
 
 A `.csv` or `.tsv` file shows as a table. The names of the columns stay above the rows; below each
-name is what its numbers come to (`μ` the average, see `A` below) or its type (date or text) and,
+name is what its numbers come to (`Ø` the average, see `A` below) or its type (date or text) and,
 where there is room, how many cells are empty. Numbers stand right. Columns
 are as wide as they need to be; when that is too much, the widest are cut with `…`, and when there
 are too many, `+12 ›` says how many are left out (`→` widens the preview).
@@ -50,9 +50,9 @@ column cuts off.
 |---|---|
 | `↑` `↓` `←` `→` (vim: `h` `j` `k` `l`) | to another cell; `PgUp` `PgDn` a page, `Home` `End` the first and last row, `Ctrl+Home` `End` the first and last column |
 | typing (vim: `/` first) | only the rows with this; several words with `&` between them (`blue&lamp`), in any column and order. `Esc` shows all again |
-| `Space` `Insert` | select the row (or not) and go on. Selected rows stay above the others, whatever the filter, to compare them: what is the same in all of them is faint. The average, the sum and `C` are of these rows alone then. `Esc` (after the filter) drops the selection |
+| `Space` `Insert` | select the row (or not) and go on. Selected rows that scroll out of view stay at the top or bottom edge, those the filter hides on top. They are compared: what is the same in all of them is faint. `C` and the line below the names are of these rows alone then, and at the bottom are the sum, the average and the range of the cursor's column. `Esc` (after the filter) drops the selection |
 | `S` (vim: `s`) | sort by this column: up, down, as in the file. Numbers and dates by value, empty cells last |
-| `A` (vim: `a`) | below the names of number columns: the average `μ`, the sum `Σ`, the smallest and largest number. Of the rows shown: filter, and it is the sum of those |
+| `A` (vim: `a`) | below the names of number columns: the average `Ø`, the sum `Σ`, the smallest and largest number. Of the rows shown: filter, and it is the sum of those |
 | `Ctrl+←` `→` (macOS: `Shift+←` `→`; vim: `H` `L`) | the column narrower (down to a mark) or wider (as wide as its cells) |
 | `Ctrl+C` | copy the cell |
 | `C` (vim: `c`) | copy the column: the selected rows, else those shown, a line each |

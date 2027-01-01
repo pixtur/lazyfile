@@ -97,7 +97,7 @@ impl Measure {
 
     pub fn says(self) -> &'static str {
         match self {
-            Measure::Average => "μ: the average of each number column",
+            Measure::Average => "Ø: the average of each number column",
             Measure::Sum => "Σ: the sum of each number column",
             Measure::Range => "Smallest – largest of each number column",
         }
@@ -309,6 +309,15 @@ impl Table {
 
     /// Column `c`'s average, sum or range as it stands below its name; `brief`: big numbers as
     /// 6.18M.
+    pub fn summary(&self, c: usize, s: &Stat) -> String {
+        let of = |m| self.measured(c, s, m, false);
+        let bare = |t: String| t.trim_start_matches(['Ø', 'Σ', ' ']).to_string();
+        match s.count {
+            0 | 1 => String::new(),
+            _ => format!("sum {} · average {} · {}", bare(of(Measure::Sum)), bare(of(Measure::Average)), of(Measure::Range)),
+        }
+    }
+
     fn measured(&self, c: usize, s: &Stat, m: Measure, brief: bool) -> String {
         if s.count == 0 {
             return String::new();
@@ -334,7 +343,7 @@ impl Table {
             if col.comma { s.replace('.', ",") + unit } else { s + unit }
         };
         match m {
-            Measure::Average => format!("μ {}", text(s.sum / s.count as f64, true)),
+            Measure::Average => format!("Ø {}", text(s.sum / s.count as f64, true)),
             Measure::Sum => format!("Σ {}", text(s.sum, false)),
             Measure::Range => format!("{} – {}", text(s.min, false), text(s.max, false)),
         }
@@ -957,13 +966,13 @@ mod tests {
             rows(&t, 60),
             [
                 "name                  price  added", //
-                "text        μ 12.5, 1 empty  date",
+                "text        Ø 12.5, 1 empty  date",
                 "lamp                   12.5  2026-01-02",
                 "chair, red                   2026-01-03",
             ]
         );
         // (no room for how many are empty: the type alone)
-        assert_eq!(rows(&t, 32)[1], "text        μ 12.5  date");
+        assert_eq!(rows(&t, 32)[1], "text        Ø 12.5  date");
         assert_eq!(t.columns.iter().zip(&t.stats).map(|(c, s)| (c.kind, s.empty)).collect::<Vec<_>>(), [(Type::Text, 0), (Type::Number, 1), (Type::Date, 0)]);
         assert_eq!(t.facts()[0].1, "2 rows × 3 columns");
     }
@@ -1077,8 +1086,8 @@ mod tests {
             let stats = rows.map(|r| t.stats_of(Some(r)));
             t.about(0, &Look { shapes: &[], stats: stats.as_deref(), measure }, w)
         };
-        assert_eq!(below(None, Measure::Average, 40), "μ 2.3333, 1 empty");
-        assert_eq!(below(None, Measure::Average, 10), "μ 2.3333");
+        assert_eq!(below(None, Measure::Average, 40), "Ø 2.3333, 1 empty");
+        assert_eq!(below(None, Measure::Average, 10), "Ø 2.3333");
         assert_eq!(below(None, Measure::Average, 5), "", "no number cut in the middle");
         assert_eq!(below(None, Measure::Sum, 40), "Σ 7, 1 empty");
         assert_eq!(below(None, Measure::Range, 8), "1 – 4");

@@ -11142,7 +11142,7 @@ fn a_csv_file_shows_as_a_table_that_scrolls_under_its_header() {
     if std::env::var_os("SHOW").is_some() {
         println!("{}", s.join("\n"));
     }
-    assert!(has(&s, "200 rows × 4 columns") && has(&s, "semicolon") && has(&s, "μ 704"), "{}", s.join("\n"));
+    assert!(has(&s, "200 rows × 4 columns") && has(&s, "semicolon") && has(&s, "Ø 704"), "{}", s.join("\n"));
     assert!(has(&s, "item-001") && !has(&s, "item-200"));
     // reading: to the end, the names still there
     app.on_key(key(KeyCode::Right));
@@ -11255,7 +11255,7 @@ fn a_sums_up_the_rows_shown_and_v_shows_the_file_as_it_is() {
     if std::env::var_os("SHOW").is_some() {
         println!("{s}");
     }
-    assert!(s.contains("μ 0.2912") && s.contains("score  0.123456789"), "{s}");
+    assert!(s.contains("Ø 0.2912") && s.contains("score  0.123456789"), "{s}");
     app.on_key(shift('A'));
     assert!(csv_screen(&mut app).contains("Σ 0.8735"));
     type_text(&mut app, "lamp");
@@ -11395,7 +11395,7 @@ fn f_gives_the_file_the_whole_width_until_back_in_the_list() {
 }
 
 #[test]
-fn selected_rows_of_a_table_stay_above_and_count_alone() {
+fn selected_rows_of_a_table_are_compared_and_count_alone() {
     let (_d, mut app) = reading_csv("item,color,price\nlamp,blue,10\nchair,red,20\nsofa,blue,40\ntable,green,80\n", "commander");
     app.on_key(key(KeyCode::Right));
     let picked = |app: &App| match &app.mode {
@@ -11411,7 +11411,7 @@ fn selected_rows_of_a_table_stay_above_and_count_alone() {
     if std::env::var_os("SHOW").is_some() {
         println!("{s}");
     }
-    assert!(s.contains("lamp") && !s.contains("chair") && s.contains("2 selected") && s.contains("μ 25"), "{s}");
+    assert!(s.contains("lamp") && !s.contains("chair") && s.contains("2 selected") && s.contains("Ø 25"), "{s}");
     // sorting sorts them, too; C copies them alone
     app.on_key(key(KeyCode::Esc));
     app.on_key(KeyEvent::new(KeyCode::End, KeyModifiers::CONTROL));
@@ -11424,6 +11424,7 @@ fn selected_rows_of_a_table_stay_above_and_count_alone() {
     // `&` between words
     type_text(&mut app, "blue&la");
     assert_eq!(sheet_rows(&app), ["lamp"]);
+    app.on_key(key(KeyCode::Esc));
     // what is the same is faint, what differs isn't
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(130, 24)).unwrap();
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
@@ -11433,19 +11434,65 @@ fn selected_rows_of_a_table_stay_above_and_count_alone() {
         b.content[i].fg
     };
     assert_eq!((color("blue"), color("sofa")), (crate::theme::OVERLAY0, crate::theme::TEXT));
-    // Esc: the filter, the selection, out
-    app.on_key(key(KeyCode::Esc));
+    // Esc: the filter (above), the selection, out
     assert_eq!(picked(&app).len(), 2);
     app.on_key(key(KeyCode::Esc));
     assert!(picked(&app).is_empty());
     app.on_key(key(KeyCode::Esc));
     assert!(matches!(app.mode, Mode::Normal));
-    // many of them: at most half of the room
+}
+
+#[test]
+fn selected_rows_stay_at_the_edge_they_scroll_out_by() {
+    let text: String = (1..=60).map(|i| format!("row-{i:02},{i}\n")).collect();
+    let (_d, mut app) = reading_csv(&format!("item,price\n{text}"), "commander");
     app.on_key(key(KeyCode::Right));
+    app.on_key(KeyEvent::new(KeyCode::End, KeyModifiers::CONTROL));
+    let times = |app: &mut App, code, n| (0..n).for_each(|_| app.on_key(key(code)));
+    // the rows on screen, top to bottom
+    let rows = |app: &mut App| -> Vec<u32> {
+        let s = csv_screen(app);
+        s.lines().filter_map(|l| l.split("row-").nth(1)?.get(..2)?.parse().ok()).collect()
+    };
+    app.on_key(ch(' ')); // 1
+    times(&mut app, KeyCode::Down, 1);
+    app.on_key(ch(' ')); // 3
+    let (first, end) = (rows(&mut app), csv_screen(&mut app));
+    assert!(first.windows(2).all(|w| w[1] == w[0] + 1 || w[1] == 4 || w[0] == *first.iter().max().unwrap()), "in view: not repeated {first:?}");
+    assert_eq!(first[0], 1);
+    assert!(end.contains("sum 4 · average 2 · 1 – 3"), "{end}");
+    // out of view: on top, and the cursor always on screen, step by step
+    for down in [true, false] {
+        for _ in 0..60 {
+            times(&mut app, if down { KeyCode::Down } else { KeyCode::Up }, 1);
+            let seen = rows(&mut app);
+            let Mode::Table(s) = &app.mode else { panic!() };
+            let on = s.table_row().unwrap() as u32 + 1;
+            // (the line below the table doesn't name the item: the cursor is in the price)
+            assert!([1, 3, on].iter().all(|r| seen.iter().filter(|x| *x == r).count() == 1), "{on}: {seen:?}");
+            assert!(seen.is_sorted(), "{seen:?}");
+        }
+        if down {
+            assert_eq!(rows(&mut app)[..2], [1, 3]);
+            assert_eq!(rows(&mut app).last(), Some(&60));
+        }
+    }
+    // one further down: at the bottom when back on top
+    app.on_key(key(KeyCode::End));
+    app.on_key(ch(' '));
+    if std::env::var_os("SHOW").is_some() {
+        println!("{}", csv_screen(&mut app));
+    }
     app.on_key(key(KeyCode::Home));
-    (0..4).for_each(|_| app.on_key(ch(' ')));
-    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(130, 14)).unwrap();
-    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
-    let s: String = term.backend().buffer().content.iter().map(|c| c.symbol()).collect();
+    let seen = rows(&mut app);
+    assert!(seen[..3] == [1, 2, 3] && seen[seen.len() - 2] < 59 && seen.last() == Some(&60), "{seen:?}");
+    if std::env::var_os("SHOW").is_some() {
+        println!("{}", csv_screen(&mut app));
+    }
+    // many: at most half of the room, and how many more
+    (0..40).for_each(|_| app.on_key(ch(' ')));
+    let s = csv_screen(&mut app);
     assert!(s.contains("more selected"), "{s}");
+    let seen = rows(&mut app);
+    assert!(seen.contains(&40) && seen.contains(&60), "{seen:?}");
 }
