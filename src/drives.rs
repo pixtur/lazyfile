@@ -369,9 +369,14 @@ pub fn cant_eject(d: &Drive) -> Option<String> {
 /// Unmount (flushing what's still being written), then power the stick off when udisks is
 /// there. Ok(powered off) or the last error.
 pub fn eject(d: &Drive) -> Result<bool, String> {
-    if cfg!(windows) {
-        return Err("lazyfile can't eject on Windows yet: use Safely Remove Hardware".into());
-    }
+    #[cfg(windows)]
+    return win::eject(&d.root);
+    #[cfg(not(windows))]
+    eject_by_command(d)
+}
+
+#[cfg(not(windows))]
+fn eject_by_command(d: &Drive) -> Result<bool, String> {
     if d.fs == crate::phones::FS {
         crate::phones::ejected(&d.root);
     }
@@ -407,6 +412,7 @@ pub fn eject(d: &Drive) -> Result<bool, String> {
 
 /// The programs (their names) with a folder or file open below `root`; not lazyfile
 /// itself. Linux only (from /proc); elsewhere none.
+#[cfg_attr(windows, allow(dead_code))]
 pub fn users_of(root: &Path) -> Vec<String> {
     let me = std::process::id().to_string();
     let mut out: Vec<String> = Vec::new();
@@ -451,6 +457,12 @@ pub fn space(p: &Path) -> Option<(u64, u64)> {
 #[cfg(not(any(unix, windows)))]
 pub fn space(_p: &Path) -> Option<(u64, u64)> {
     None
+}
+
+/// Whether `p` is on a stick, card or external disk, which may have no Recycle Bin.
+#[cfg(windows)]
+pub fn may_lack_trash(p: &Path) -> bool {
+    win::volume_root(p).is_some_and(|r| win::leaves(&r))
 }
 
 /// Whether the file system holding `p` is mounted read-only (nothing there can be
@@ -528,7 +540,9 @@ pub fn scan(_roots: &[PathBuf]) -> Vec<Drive> {
         .filter_map(|c| {
             let root = PathBuf::from(format!("{c}:\\"));
             let internal = match win::drive_type(&root) {
-                win::DRIVE_FIXED | win::DRIVE_RAMDISK => true,
+                // (Windows calls an external hard disk fixed too)
+                win::DRIVE_FIXED => !win::external(&root),
+                win::DRIVE_RAMDISK => true,
                 win::DRIVE_REMOVABLE | win::DRIVE_CDROM => false,
                 _ => return None,
             };
@@ -546,6 +560,12 @@ pub fn scan(_roots: &[PathBuf]) -> Vec<Drive> {
 mod win {
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
     use std::path::{Path, PathBuf};
+    use windows_sys::Win32::Devices::DeviceAndDriverInstallation::*;
+    use windows_sys::Win32::Devices::Properties::DEVPKEY_Device_InstanceId;
+    use windows_sys::Win32::Foundation::{CloseHandle, GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Storage::FileSystem::{BusType1394, BusTypeUsb, CreateFileW, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING};
+    use windows_sys::Win32::System::IO::DeviceIoControl;
+    use windows_sys::Win32::System::Ioctl::*;
 
     pub const DRIVE_REMOVABLE: u32 = 2;
     pub const DRIVE_FIXED: u32 = 3;
@@ -620,6 +640,188 @@ mod win {
         }
         let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
         Some(PathBuf::from(std::ffi::OsString::from_wide(&buf[..end])))
+    }
+
+    /// Whether a drive is taken out by the user: a stick, a card, a disc, an external disk.
+    pub fn leaves(root: &Path) -> bool {
+        matches!(drive_type(root), DRIVE_REMOVABLE | DRIVE_CDROM) || external(root)
+    }
+
+    /// Whether the disk of the drive `root` (`E:\`) is connected over USB or FireWire; the
+    /// drive Windows runs from never counts.
+    pub fn external(root: &Path) -> bool {
+        let Some(letter) = letter(root) else { return false };
+        if std::env::var("SystemDrive").is_ok_and(|s| s.eq_ignore_ascii_case(&letter)) {
+            return false;
+        }
+        Device::open(&format!(r"\\.\{letter}"), 0).and_then(|d| d.bus()).is_some_and(|b| b == BusTypeUsb || b == BusType1394)
+    }
+
+    /// `E:` of `E:\`.
+    fn letter(root: &Path) -> Option<String> {
+        let s = root.to_str()?.trim_end_matches('\\');
+        (s.len() == 2 && s.ends_with(':')).then(|| s.to_string())
+    }
+
+    fn wide_str(s: &str) -> Vec<u16> {
+        wide(Path::new(s))
+    }
+
+    /// An open volume or disk; closed when dropped.
+    struct Device(HANDLE);
+
+    impl Drop for Device {
+        fn drop(&mut self) {
+            // SAFETY: a handle this opened
+            unsafe { CloseHandle(self.0) };
+        }
+    }
+
+    impl Device {
+        /// `access` 0: to ask about it only, which needs no rights and reads nothing.
+        fn open(name: &str, access: u32) -> Option<Device> {
+            let name = wide_str(name);
+            // SAFETY: a NUL-terminated wide string; the other pointers may be null
+            let h = unsafe { CreateFileW(name.as_ptr(), access, FILE_SHARE_READ | FILE_SHARE_WRITE, std::ptr::null(), OPEN_EXISTING, 0, std::ptr::null_mut()) };
+            (h != INVALID_HANDLE_VALUE).then_some(Device(h))
+        }
+
+        /// Ask or tell the driver something: what goes in, and room for what comes out.
+        fn control(&self, code: u32, give: &[u8], take: &mut [u8]) -> bool {
+            let mut got = 0;
+            // SAFETY: both buffers come with their lengths
+            unsafe { DeviceIoControl(self.0, code, give.as_ptr().cast(), give.len() as u32, take.as_mut_ptr().cast(), take.len() as u32, &mut got, std::ptr::null_mut()) != 0 }
+        }
+
+        /// What it is connected by (`BusTypeUsb`, …).
+        fn bus(&self) -> Option<i32> {
+            // STORAGE_PROPERTY_QUERY: the device's description, as a standard query
+            let ask = [0u8; std::mem::size_of::<STORAGE_PROPERTY_QUERY>()];
+            let mut answer = [0u8; 1024];
+            let at = std::mem::offset_of!(STORAGE_DEVICE_DESCRIPTOR, BusType);
+            self.control(IOCTL_STORAGE_QUERY_PROPERTY, &ask, &mut answer).then(|| i32::from_ne_bytes(answer[at..at + 4].try_into().unwrap()))
+        }
+
+        /// The disk it is on: (device type, number).
+        fn disk(&self) -> Option<(u32, u32)> {
+            let mut a = [0u8; std::mem::size_of::<STORAGE_DEVICE_NUMBER>()];
+            let n = |a: &[u8], i: usize| u32::from_ne_bytes(a[i..i + 4].try_into().unwrap());
+            self.control(IOCTL_STORAGE_GET_DEVICE_NUMBER, &[], &mut a).then(|| (n(&a, 0), n(&a, 4)))
+        }
+    }
+
+    /// Make the drive `root` safe to pull out. Ok(true): the whole device is off.
+    pub fn eject(root: &Path) -> Result<bool, String> {
+        let letter = letter(root).ok_or("not a drive letter")?;
+        if !leaves(root) {
+            return Err("a built-in disk: nothing to eject".into());
+        }
+        match drive_type(root) {
+            DRIVE_FIXED => eject_disk(&letter).map(|()| true),
+            kind => eject_media(&letter, kind == DRIVE_CDROM).map(|()| false),
+        }
+    }
+
+    /// A stick, a card, a disc: the volume alone. Locking it writes out what is cached, and
+    /// fails while a file there is open. (Not the device: a card reader would be off too.)
+    fn eject_media(letter: &str, disc: bool) -> Result<(), String> {
+        let access = if disc { GENERIC_READ } else { GENERIC_READ | GENERIC_WRITE };
+        let d = Device::open(&format!(r"\\.\{letter}"), access).ok_or_else(|| format!("can't open it: {}", std::io::Error::last_os_error()))?;
+        // (lazyfile's own watcher and previews may take a moment to let go)
+        let locked = (0..10).any(|i| {
+            if i > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+            d.control(FSCTL_LOCK_VOLUME, &[], &mut [])
+        });
+        if !locked {
+            return Err(IN_USE.into());
+        }
+        if !d.control(FSCTL_DISMOUNT_VOLUME, &[], &mut []) {
+            return Err(format!("can't unmount it: {}", std::io::Error::last_os_error()));
+        }
+        // (unmounted is safe to pull: these two may fail)
+        d.control(IOCTL_STORAGE_MEDIA_REMOVAL, &[0], &mut []);
+        d.control(IOCTL_STORAGE_EJECT_MEDIA, &[], &mut []);
+        Ok(())
+    }
+
+    /// An external disk, as Safely Remove Hardware does it: Windows unmounts all its drives
+    /// and turns it off, or refuses.
+    fn eject_disk(letter: &str) -> Result<(), String> {
+        let disk = Device::open(&format!(r"\\.\{letter}"), 0).and_then(|d| d.disk()).ok_or("can't tell which disk it is on")?;
+        let node = disk_node(disk).and_then(removable_above).ok_or("Windows doesn't say how to remove it")?;
+        for i in 0..10 {
+            if i > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+            let (mut veto, mut name) = (0, [0u16; 260]);
+            // SAFETY: an i32 and a buffer with its length to fill. With them given, Windows
+            // shows no message of its own
+            let r = unsafe { CM_Request_Device_EjectW(node, &mut veto, name.as_mut_ptr(), name.len() as u32, 0) };
+            if r == CR_SUCCESS && veto == 0 {
+                return Ok(());
+            }
+        }
+        Err(IN_USE.into())
+    }
+
+    const IN_USE: &str = "still in use: close the files and programs open on it, then eject again";
+
+    /// The device of a disk, found among all disks by its number.
+    fn disk_node(disk: (u32, u32)) -> Option<u32> {
+        let mut len = 0;
+        // SAFETY: a u32 to fill
+        if unsafe { CM_Get_Device_Interface_List_SizeW(&mut len, &GUID_DEVINTERFACE_DISK, std::ptr::null(), CM_GET_DEVICE_INTERFACE_LIST_PRESENT) } != CR_SUCCESS {
+            return None;
+        }
+        let mut list = vec![0u16; len as usize];
+        // SAFETY: a buffer with its length
+        if unsafe { CM_Get_Device_Interface_ListW(&GUID_DEVINTERFACE_DISK, std::ptr::null(), list.as_mut_ptr(), len, CM_GET_DEVICE_INTERFACE_LIST_PRESENT) } != CR_SUCCESS {
+            return None;
+        }
+        let name = list.split(|c| *c == 0).filter(|n| !n.is_empty()).map(String::from_utf16_lossy).find(|n| Device::open(n, 0).and_then(|d| d.disk()) == Some(disk))?;
+        let (mut kind, mut id) = (0, [0u16; 512]);
+        let mut size = std::mem::size_of_val(&id) as u32;
+        let mut node = 0;
+        // SAFETY: NUL-terminated wide strings (the buffer starts as zeros and is longer than
+        // any id), and a buffer with its size in bytes
+        unsafe {
+            if CM_Get_Device_Interface_PropertyW(wide_str(&name).as_ptr(), &DEVPKEY_Device_InstanceId, &mut kind, id.as_mut_ptr().cast(), &mut size, 0) != CR_SUCCESS {
+                return None;
+            }
+            (CM_Locate_DevNodeW(&mut node, id.as_ptr(), CM_LOCATE_DEVNODE_NORMAL) == CR_SUCCESS).then_some(node)
+        }
+    }
+
+    /// The nearest device above a disk that can be taken out: the case or stick itself,
+    /// never the hub it is plugged into.
+    fn removable_above(disk: u32) -> Option<u32> {
+        let mut node = disk;
+        for _ in 0..3 {
+            let mut up = 0;
+            // SAFETY: a u32 to fill
+            if unsafe { CM_Get_Parent(&mut up, node, 0) } != CR_SUCCESS {
+                return None;
+            }
+            node = up;
+            let (mut can, mut size) = (0u32, 4u32);
+            // SAFETY: a u32 to fill, with its size
+            let r = unsafe { CM_Get_DevNode_Registry_PropertyW(node, CM_DRP_CAPABILITIES, std::ptr::null_mut(), (&raw mut can).cast(), &mut size, 0) };
+            if r == CR_SUCCESS && can & CM_DEVCAP_REMOVABLE != 0 {
+                return Some(node);
+            }
+        }
+        None
+    }
+
+    /// The calls [`eject_disk`] makes up to the last, for the disk of a built-in drive:
+    /// (bus, whether its device is found, whether something above it can be taken out).
+    #[cfg(test)]
+    pub fn look_up(root: &Path) -> (Option<i32>, bool, bool) {
+        let d = Device::open(&format!(r"\\.\{}", letter(root).unwrap()), 0).unwrap();
+        let node = d.disk().and_then(disk_node);
+        (d.bus(), node.is_some(), node.and_then(removable_above).is_some())
     }
 
     /// Free (for this user) and total bytes of the file system holding `p`.
@@ -785,6 +987,19 @@ tmpfs /run/media/me/tmp tmpfs rw 0 0
         assert!(fs_uuid(&here.dev).is_some(), "a serial number for its index");
         assert!(same_fs(d.path(), &here.root));
         assert_eq!(fs_type(d.path()).as_deref(), Some(here.fs.as_str()));
+    }
+
+    /// Everything up to the eject itself, on the disk Windows runs from, which is refused.
+    #[cfg(windows)]
+    #[test]
+    fn the_system_disk_is_found_but_never_ejected() {
+        let root = PathBuf::from(format!("{}\\", std::env::var("SystemDrive").unwrap()));
+        let (bus, device, _) = win::look_up(&root);
+        assert!(bus.is_some_and(|b| b > 0), "what it is connected by: {bus:?}");
+        assert!(device, "its device");
+        assert!(!win::external(&root) && !win::leaves(&root));
+        assert!(win::eject(&root).unwrap_err().contains("built-in"));
+        assert!(scan(&[]).iter().any(|d| d.root == root && d.internal));
     }
 
     #[test]

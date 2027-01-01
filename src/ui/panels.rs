@@ -602,7 +602,7 @@ fn has_star(r: &crate::app::JumpRow) -> bool {
 
 /// A row of the jump list for a drive lazyfile can eject.
 fn can_eject(app: &App, r: &crate::app::JumpRow) -> bool {
-    r.kind == JumpKind::Drive && !cfg!(windows) && app.drives.iter().any(|d| d.root == r.path && !d.internal)
+    r.kind == JumpKind::Drive && app.drives.iter().any(|d| d.root == r.path && !d.internal)
 }
 
 // ----- left: path -----

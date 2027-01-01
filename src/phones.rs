@@ -60,6 +60,7 @@ static MOUNTED: Mutex<Vec<(String, PathBuf)>> = Mutex::new(Vec::new());
 static EJECTED: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 
 /// A phone was ejected: leave it until it's plugged in again.
+#[cfg_attr(windows, allow(dead_code))]
 pub fn ejected(root: &Path) {
     let Ok(m) = MOUNTED.lock() else { return };
     if let Some((u, _)) = m.iter().find(|(_, p)| p == root)

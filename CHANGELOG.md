@@ -22,6 +22,9 @@
   the desktop are there. A faint row below them adds the folder you're in.
 - macOS: USB sticks, cards and external disks are in the jump list, and can be ejected there.
   Names and sizes a FAT drive can't hold are found before copying.
+- Windows: sticks, cards and external disks can be ejected. External hard disks over USB are
+  no longer taken for built-in ones. A failed delete on a stick says that it may have no
+  Recycle Bin.
 - macOS: `§`, the key above `Tab` on European Mac keyboards, opens the jump list too.
 - macOS: back and forward are `Shift+←` `→` instead of `Alt+←` `→`, which often don't reach
   lazyfile there. In text fields, `Option+←` `→` of the Terminal app move by words.

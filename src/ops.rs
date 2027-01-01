@@ -471,6 +471,10 @@ impl TrashBin for SystemTrash {
             // the OS's words, not the debug form
             #[cfg(all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android")))]
             trash::Error::FileSystem { source, .. } => anyhow!("can't move it to the trash: {source}"),
+            #[cfg(windows)]
+            trash::Error::Os { description, .. } if crate::drives::may_lack_trash(p) => {
+                anyhow!("can't move it to the Recycle Bin: {description} (sticks often have none; Shift+Del deletes for good)")
+            }
             trash::Error::Os { description, .. } | trash::Error::Unknown { description } => {
                 anyhow!("can't move it to the trash: {description}")
             }

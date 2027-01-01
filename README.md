@@ -486,10 +486,11 @@ aren't drives.
 
 **Windows:** the drive letters are the drives: built-in disks (`C: Windows`, `D:`) as
 well as sticks and card readers with a card in, each with its label (built-in disks
-without the stick's icon).
-Built-in disks are never ejected. lazyfile
-can't eject a stick on Windows yet: use Safely Remove Hardware. Network drives aren't
-listed (`drive_roots` has no effect).
+without the stick's icon). A disk connected over USB counts as external; one over
+Thunderbolt looks built-in to lazyfile. Built-in disks are never ejected. Ejecting an
+external disk turns the whole disk off, with all its drive letters, as Safely Remove
+Hardware does; a stick or card is only unmounted, and its empty letter may stay in
+Explorer. Network drives aren't listed (`drive_roots` has no effect).
 
 **iPhone and iPad:** plugged in over USB, unlocked and trusted, a phone shows up as a
 drive under its name, with the folders a desktop file manager shows (`DCIM` for photos,
