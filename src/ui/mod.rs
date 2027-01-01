@@ -456,6 +456,7 @@ use sidebar::*;
 use editor_view::*;
 use list::*;
 use search_view::*;
+pub(crate) use preview_view::group_digits;
 use preview_view::*;
 use footer::*;
 use dialogs::*;

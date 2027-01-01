@@ -18,6 +18,8 @@ use std::time::SystemTime;
 pub enum Body {
     Text(Vec<Line<'static>>),
     Image(DynamicImage),
+    /// A CSV or TSV file.
+    Table(crate::table::Table),
     /// Nothing to show beyond the facts.
     None,
 }
@@ -51,6 +53,9 @@ pub struct Preview {
 impl Preview {
     /// The shown line where source line `src` (0-based) is.
     pub fn shown_line(&self, src: usize) -> usize {
+        if let Body::Table(t) = &self.body {
+            return t.row_at(src);
+        }
         match &self.line_map {
             Some(m) => m.iter().rposition(|&s| s <= src).unwrap_or(0),
             None => src,
@@ -59,6 +64,9 @@ impl Preview {
 
     /// The source line shown line `shown` starts at.
     pub fn source_line(&self, shown: usize) -> usize {
+        if let Body::Table(t) = &self.body {
+            return t.line_of(shown);
+        }
         match &self.line_map {
             Some(m) => m.get(shown).or(m.last()).copied().unwrap_or(0),
             None => shown,
@@ -76,6 +84,8 @@ pub struct Request {
     pub is_dir: bool,
     pub kind: Kind,
     pub max_bytes: u64,
+    /// A CSV or TSV file up to this size is read whole, as a table.
+    pub table_bytes: u64,
     /// Images are scaled to fit this many pixels (the preview area).
     pub max_px: (u32, u32),
     /// Also encode images for the terminal, and how.
@@ -224,6 +234,9 @@ fn worker(pool: &(Mutex<Pool>, Condvar), ahead: usize, make: fn(&Request) -> Pre
     }
 }
 
+/// What the tables in the cache may take together (the last one stays, whatever its size).
+const TABLES_KEPT: usize = 64 * 1024 * 1024;
+
 type CacheKey = (PathBuf, u32);
 
 struct Cache {
@@ -252,6 +265,19 @@ impl Cache {
         if self.order.len() > 40 {
             let old = self.order.remove(0);
             self.map.remove(&old);
+        }
+        // big tables: only the last ones
+        let mut room = TABLES_KEPT;
+        let mut newest = true;
+        for key in self.order.clone().into_iter().rev() {
+            let Some(Body::Table(t)) = self.map.get(&key).map(|m| &m.preview.body) else { continue };
+            let weight = t.weight();
+            if weight > room && !newest {
+                self.map.remove(&key);
+                self.order.retain(|k| *k != key);
+            }
+            room = room.saturating_sub(weight);
+            newest = false;
         }
     }
 }
@@ -341,6 +367,9 @@ fn make(req: &Request) -> Preview {
         && let Some(format) = crate::archive::detect(&req.path)
     {
         archive(&req.path, format, &mut p);
+        return p;
+    }
+    if crate::table::is_table(&req.path) && table(req, &mut p) {
         return p;
     }
     match req.kind {
@@ -555,6 +584,32 @@ pub fn theme_set() -> &'static syntect::highlighting::Theme {
         }
         t
     })
+}
+
+/// A CSV or TSV file as a table. Returns false when it is to be shown as text (the facts say
+/// why).
+fn table(req: &Request, p: &mut Preview) -> bool {
+    let Ok(size) = std::fs::metadata(&req.path).map(|m| m.len()) else { return false };
+    if size == 0 {
+        return false;
+    }
+    if size > req.table_bytes.min(u32::MAX as u64) {
+        p.facts.push(("Table".into(), format!("over {}, shown as text", human_size(req.table_bytes))));
+        return false;
+    }
+    let Ok(bytes) = std::fs::read(&req.path) else { return false };
+    match crate::table::Table::read(bytes, &req.path) {
+        Some(Ok(t)) => {
+            p.facts.extend(t.facts());
+            p.body = Body::Table(t);
+            true
+        }
+        Some(Err(why)) => {
+            p.facts.push(("Table".into(), format!("{why}, shown as text")));
+            false
+        }
+        None => false,
+    }
 }
 
 fn text(path: &Path, max: u64, p: &mut Preview) {
@@ -1171,7 +1226,7 @@ pub(crate) mod tests {
 
     /// A request nothing is read for, and a maker that takes 60 ms and counts how many run.
     fn asked(name: &str) -> Request {
-        Request { path: name.into(), modified: None, is_dir: false, kind: Kind::Video, max_bytes: 0, max_px: (1, 1), encode: Encode::No, enlarge: 1, page: 0, previewers: Default::default() }
+        Request { path: name.into(), modified: None, is_dir: false, kind: Kind::Video, max_bytes: 0, table_bytes: 1 << 20, max_px: (1, 1), encode: Encode::No, enlarge: 1, page: 0, previewers: Default::default() }
     }
 
     static RUN: Mutex<Vec<(PathBuf, usize)>> = Mutex::new(Vec::new());
@@ -1363,7 +1418,7 @@ pub(crate) mod tests {
 
     fn req(path: &Path, is_dir: bool) -> Request {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        Request { path: path.to_path_buf(), modified: None, is_dir, kind: theme::kind_of(&name, is_dir), max_bytes: 4096, max_px: (0, 0), encode: Encode::Png, enlarge: 1, page: 0, previewers: Default::default() }
+        Request { path: path.to_path_buf(), modified: None, is_dir, kind: theme::kind_of(&name, is_dir), max_bytes: 4096, table_bytes: 1 << 20, max_px: (0, 0), encode: Encode::Png, enlarge: 1, page: 0, previewers: Default::default() }
     }
 
     #[test]

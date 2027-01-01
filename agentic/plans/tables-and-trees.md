@@ -1,6 +1,6 @@
 # Plan: CSV as a table, JSON as a tree
 
-Written 2027-01-01. Nothing built yet.
+Written 2027-01-01. Stage 1 built.
 
 ## Goal
 
@@ -17,7 +17,10 @@ and its shape, find a row or a key, copy a value.
 - **Bigger files show as text, as now**, and the facts say why: `Table: over 50 MB, shown as
   text`.
 - **Only the shown rows are laid out.** Column widths come from a sample of the rows.
-- **Only the file under the cursor is parsed whole**, not the ones prepared ahead.
+- **Big files are read only once they are under the cursor**: prepared ahead are those up to 2 MB.
+  On slow drives tables go up to 4 MB, as a file being read holds up the previews after it there.
+- **The text stays as it is in memory**, with 8 bytes per row; cells are split when drawn. The
+  preview cache keeps 64 MB of tables.
 - **Broken files show as text** with the line of the error; a CSV row with too few or too many
   cells is shown and counted.
 - **One table for both**: a JSON list of similar objects uses the CSV one.
@@ -26,7 +29,7 @@ and its shape, find a row or a key, copy a value.
 
 ## Stages
 
-- [ ] 1. CSV and TSV as a table: separator found (`,` `;` tab), quoted cells, header kept in
+- [x] 1. CSV and TSV as a table: separator found (`,` `;` tab), quoted cells, header kept in
       view, long cells cut with `…`, numbers to the right. Facts: rows × columns, separator,
       type and empty cells per column.
 - [ ] 2. Going into the table: a cell cursor, the whole cell in a line below, `Shift+←` `→`

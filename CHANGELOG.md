@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- CSV and TSV files show as a table in the preview: columns lined up, their names staying above
+  the rows, long cells cut with `…`. It says how many rows and columns there are, and below each
+  name its type and how many cells are empty. Separator and encoding are found by themselves.
+  Up to 50 MB (`table_max_bytes`); bigger files show as text, as before.
+
 ## [0.2.1] - 2027-01-01
 
 lazyfile is at home on the Mac now, as an app too, and copying to sticks and external disks is done when

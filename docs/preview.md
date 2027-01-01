@@ -8,6 +8,7 @@ the hits of a search, doesn't flash: the next three files the way you go are pre
 | Kind | Shown as | Needs |
 |---|---|---|
 | Text and code | syntax highlighted, the first 5000 lines | |
+| CSV, TSV | a [table](#tables) | |
 | Markdown, HTML | a page: headings, lists, links, tables, code | |
 | Documents | Word, OpenDocument, PowerPoint, Excel, EPUB, RTF read like a page | |
 | Images | the terminal's own graphics, turned upright, with EXIF facts and where they were taken | |
@@ -19,6 +20,23 @@ the hits of a search, doesn't flash: the next three files the way you go are pre
 | Archives | contents, sizes, how much is packed; `→` goes into one ([Archives](../README.md#archives)) | |
 | Folders | total size, file count, when the files were modified (a calendar bar: years, months or the days of one month, whichever fits), extensions and a size histogram (click any of them to search for those files) | |
 | Binary | a hex dump of the first 1 KB, 16 bytes a row where the pane is wide enough (else 8) | |
+
+### Tables
+
+A `.csv` or `.tsv` file shows as a table. The names of the columns stay above the rows; below each
+name is its type (number, date or text) and, where there is room, how many cells are empty. Numbers stand right. Columns
+are as wide as they need to be; when that is too much, the widest are cut with `…`, and when there
+are too many, `+12 ›` says how many are left out (`→` widens the preview).
+
+- The separator (`,` `;` tab `|`) is found from the first rows, and so is whether the first row has
+  the names; without names the columns are numbered.
+- Files that aren't UTF-8 are read as UTF-16 or Windows-1252, as Excel writes them.
+- Rows with more or fewer cells than the first are shown, and counted under **Uneven**.
+- Files over 50 MB show as text (`table_max_bytes` in the [config](config.md)), on sticks,
+  external disks and network drives those over 4 MB; so do files that can't be read as a table.
+  The preview says so.
+
+`/` finds in all rows while reading; quick edit shows the file as it is.
 
 ### Sharp pictures
 

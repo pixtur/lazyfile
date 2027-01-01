@@ -11107,3 +11107,65 @@ fn right_goes_into_a_zip_by_any_name() {
     app.on_key(key(KeyCode::Right));
     assert!(app.reading && app.cwd == r);
 }
+
+#[test]
+fn a_csv_file_shows_as_a_table_that_scrolls_under_its_header() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let mut csv = String::from("id;item;price;note\n");
+    for i in 1..=200 {
+        csv.push_str(&format!("{i};item-{i:03};{},50;{}\n", i * 7, if i % 10 == 0 { "" } else { "a note" }));
+    }
+    std::fs::write(r.join("list.csv"), &csv).unwrap();
+    app.reload();
+    app.go_to_item(&r.join("list.csv"));
+    let wait = |app: &mut App, done: &dyn Fn(&App) -> bool| {
+        let end = Instant::now() + Duration::from_secs(10);
+        while !done(app) {
+            assert!(Instant::now() < end, "the preview never came");
+            if let Ok(m) = app.rx.recv_timeout(Duration::from_millis(20)) {
+                app.on_msg(m);
+            }
+        }
+    };
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(130, 24)).unwrap();
+    let mut screen = |app: &mut App| {
+        term.draw(|f| crate::ui::draw(f, app)).unwrap();
+        let b = term.backend().buffer();
+        b.content.chunks(b.area.width as usize).map(|row| row.iter().map(|c| c.symbol()).collect::<String>()).collect::<Vec<_>>()
+    };
+    let has = |s: &[String], t: &str| s.iter().any(|l| l.contains(t));
+    screen(&mut app);
+    app.ask_preview();
+    wait(&mut app, &|app| app.preview.as_ref().is_some_and(|p| p.path.ends_with("list.csv")));
+    let s = screen(&mut app);
+    if std::env::var_os("SHOW").is_some() {
+        println!("{}", s.join("\n"));
+    }
+    assert!(has(&s, "200 rows × 4 columns") && has(&s, "semicolon") && has(&s, "text, 20 empty"), "{}", s.join("\n"));
+    assert!(has(&s, "item-001") && !has(&s, "item-200"));
+    // reading: to the end, the names still there
+    app.on_key(key(KeyCode::Right));
+    app.on_key(key(KeyCode::End));
+    let s = screen(&mut app);
+    if std::env::var_os("SHOW").is_some() {
+        println!("{}", s.join("\n"));
+    }
+    assert!(has(&s, "item-200") && !has(&s, "item-001") && has(&s, "price"), "{}", s.join("\n"));
+    // one up moves it at once, and / finds in rows not shown
+    app.on_key(KeyEvent::new(KeyCode::Up, KeyModifiers::SHIFT));
+    assert!(!has(&screen(&mut app), "item-200"));
+    app.on_key(ch('/'));
+    type_text(&mut app, "ITEM-042");
+    let s = screen(&mut app);
+    assert!(has(&s, "item-042") && has(&s, "1/1"), "{}", s.join("\n"));
+    // too big for a table: text, and it says so
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(key(KeyCode::Left));
+    app.cfg.table_max_bytes = 1000;
+    std::fs::write(r.join("list.csv"), csv + "201;last;1;\n").unwrap();
+    app.reload();
+    app.ask_preview();
+    wait(&mut app, &|app| app.preview.as_ref().is_some_and(|p| matches!(p.body, crate::preview::Body::Text(_))));
+    assert!(has(&screen(&mut app), "shown as text"));
+}

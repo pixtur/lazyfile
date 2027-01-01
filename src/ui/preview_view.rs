@@ -310,16 +310,33 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
         return;
     };
     match &p.body {
-        crate::preview::Body::Text(t) => {
+        text @ (crate::preview::Body::Text(_) | crate::preview::Body::Table(_)) => {
             // a binary file: 16 bytes a row where they fit (else the 8 of the body)
             let wide;
-            let t = match &p.hex {
-                Some(b) if body.width as usize >= crate::preview::hexdump_width(16) => {
+            let t: &[Line<'static>] = match (text, &p.hex) {
+                (_, Some(b)) if body.width as usize >= crate::preview::hexdump_width(16) => {
                     wide = crate::preview::hexdump(b, 16);
                     &wide
                 }
-                _ => t,
+                (crate::preview::Body::Text(t), _) => t,
+                _ => &[],
             };
+            // a table: its columns' names stay above the rows, which are made as they show
+            // (and never wrap)
+            let table = match text {
+                crate::preview::Body::Table(t) => Some((t, t.layout(body.width as usize))),
+                _ => None,
+            };
+            let body = match &table {
+                Some((t, layout)) if body.height > 3 => {
+                    f.render_widget(Paragraph::new(t.head(layout, body.width as usize).to_vec()), Rect { height: 2, ..body });
+                    Rect { y: body.y + 2, height: body.height - 2, ..body }
+                }
+                _ => body,
+            };
+            let wraps = app.wrap && table.is_none();
+            let total = table.as_ref().map_or(t.len(), |(t, _)| t.len());
+            let line = |n: usize| table.as_ref().map_or_else(|| t[n].clone(), |(t, layout)| t.line(n, layout));
             // `/` while reading: the text looked for, the match shown; its bar takes the
             // last row
             let find = app.read_find.as_ref().filter(|_| app.reading).map(|f| (f.input.text(), f.typing, f.current.as_ref().filter(|(q, _)| *q == e.path).map(|c| c.1)));
@@ -327,9 +344,9 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
             // the wheel over it scrolls
             let h = body.height as usize;
             // (wrapping: the rows are counted below, from the line on top)
-            let at = app.preview_offset(&e.path).min(if app.wrap { t.len().saturating_sub(1) } else { t.len().saturating_sub(h) });
+            let at = app.preview_offset(&e.path).min(if wraps { total.saturating_sub(1) } else { total.saturating_sub(h) });
             app.hits.preview = body;
-            app.hits.preview_lines = t.len();
+            app.hits.preview_lines = total;
             // a content search hit: its line marked (or the match found with /)
             let grep_mark = app.grep_line(&e.path).map(|l| p.shown_line(l.saturating_sub(1) as usize));
             let mark = match &find {
@@ -347,7 +364,7 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
             let re = grep.as_ref().and_then(|g| regex::RegexBuilder::new(&regex::escape(g)).case_insensitive(true).build().ok());
             // a line as shown: the marked line's background, the searched text
             let decorate = |n: usize| {
-                let l = if Some(n) == mark { t[n].clone().style(Style::default().bg(blend(PEACH, BASE, 0.18))) } else { t[n].clone() };
+                let l = if Some(n) == mark { line(n).style(Style::default().bg(blend(PEACH, BASE, 0.18))) } else { line(n) };
                 match &re {
                     Some(re) => mark_matches(l, re),
                     None => l,
@@ -355,7 +372,7 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
             };
             // (the line on top, and how many of its rows are above)
             let mut first_row = (at, 0);
-            let shown: Vec<Line> = if app.wrap && !t.is_empty() {
+            let shown: Vec<Line> = if wraps && !t.is_empty() {
                 // long lines wrap, like in quick edit (Alt+Z switches both); Markdown items
                 // hang under their text. The rows are made here, so scrolling goes by rows.
                 let (w, md) = (body.width as usize, p.line_map.is_some());
@@ -364,7 +381,7 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
                 let (mut top, mut sub) = (at, app.preview_sub(&e.path).min(first.len().saturating_sub(1)));
                 let mut rows: Vec<Line> = first.into_iter().skip(sub).collect();
                 let mut n = at + 1;
-                while rows.len() < h && n < t.len() {
+                while rows.len() < h && n < total {
                     rows.extend(wrap(n));
                     n += 1;
                 }
@@ -377,7 +394,7 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
                     sub -= 1;
                     rows.insert(0, wrap(top)[sub].clone());
                 }
-                app.hits.preview_end = n >= t.len() && rows.len() <= h;
+                app.hits.preview_end = n >= total && rows.len() <= h;
                 rows.truncate(h);
                 first_row = (top, sub);
                 if app.preview_scroll.is_some() && (top, sub) != (app.preview_offset(&e.path), app.preview_sub(&e.path)) {
@@ -386,15 +403,19 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
                 rows
             } else {
                 app.hits.preview_end = false;
-                (at..t.len().min(at + h)).map(decorate).collect()
+                // (the view got taller at the end: scrolled no further than shown)
+                if let Some(s) = app.preview_scroll.as_mut().filter(|s| s.0 == e.path) {
+                    s.1 = at;
+                }
+                (at..total.min(at + h)).map(decorate).collect()
             };
             let widths: Vec<usize> = shown.iter().map(|l| l.width()).collect();
             f.render_widget(Paragraph::new(shown), body);
             // a folder's items: a click goes into a folder, onto a file
             let (mut n, mut above) = first_row;
             let mut y = 0;
-            while can_go && y < h && n < p.items.len().min(t.len()) {
-                let rows = if app.wrap { crate::markdown::wrap_rows(t[n].clone(), body.width as usize, false).len().saturating_sub(above) } else { 1 }.min(h - y);
+            while can_go && y < h && n < p.items.len().min(total) {
+                let rows = if wraps { crate::markdown::wrap_rows(line(n), body.width as usize, false).len().saturating_sub(above) } else { 1 }.min(h - y);
                 let (dir, name) = &p.items[n];
                 let to = e.path.join(name);
                 let wide = widths[y..].iter().take(rows).max().map_or(0, |w| (*w).min(body.width as usize)) as u16;
@@ -404,7 +425,7 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
                 above = 0;
             }
             // not wrapping: a faint › where a line goes on past the edge
-            if !app.wrap && body.width > 0 {
+            if !wraps && body.width > 0 {
                 for (i, _) in widths.iter().enumerate().filter(|(i, w)| **w > body.width as usize && (*i as u16) < body.height) {
                     if let Some(c) = f.buffer_mut().cell_mut((body.x + body.width - 1, body.y + i as u16)) {
                         c.set_symbol("›").set_fg(OVERLAY0);
@@ -413,12 +434,12 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
             }
             let bar = Rect { y: body.y, height: body.height, ..panel };
             // (wrapped, the last lines take more rows: at the end, the bar is too)
-            let at = if app.hits.preview_end { t.len().saturating_sub(h) } else { at };
-            scrollbar(f, &mut app.hits.scrollbars, bar, crate::app::Scrolls::Preview, [t.len(), h, at], SURFACE1);
+            let at = if app.hits.preview_end { total.saturating_sub(h) } else { at };
+            scrollbar(f, &mut app.hits.scrollbars, bar, crate::app::Scrolls::Preview, [total, h, at], SURFACE1);
             // where the matches are in the whole text: a tick each in the scrollbar
-            if t.len() > h && bar.width > 0 && bar.height > 0 {
-                for &l in &ticks {
-                    let y = bar.y + (l * bar.height as usize / t.len()) as u16;
+            if total > h && bar.width > 0 && bar.height > 0 {
+                for &l in ticks.iter() {
+                    let y = bar.y + (l * bar.height as usize / total) as u16;
                     if let Some(c) = f.buffer_mut().cell_mut((bar.x + bar.width - 1, y)) {
                         c.set_symbol("━").set_fg(if Some(l) == mark { PEACH } else { blend(PEACH, BASE, 0.6) });
                     }
@@ -494,7 +515,7 @@ pub(super) fn mark_matches(line: Line<'static>, re: &regex::Regex) -> Line<'stat
 }
 
 /// 1234567 → "1 234 567".
-pub fn group_digits(n: u64) -> String {
+pub(crate) fn group_digits(n: u64) -> String {
     let s = n.to_string();
     let mut out = String::new();
     for (i, c) in s.chars().enumerate() {

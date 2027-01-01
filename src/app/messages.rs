@@ -4,6 +4,12 @@ use super::*;
 /// How long the undo popup stays after the last press.
 const UNDO_SHOWN: Duration = Duration::from_millis(2500);
 
+/// CSV files on a slow drive show as a table up to this size: a bigger one would hold up the
+/// previews after it.
+const SLOW_TABLE: u64 = 4 * 1024 * 1024;
+/// ... and are prepared ahead up to this one.
+const TABLE_AHEAD: u64 = 2 * 1024 * 1024;
+
 impl App {
     pub fn info(&mut self, m: impl Into<String>) {
         self.message = Some((m.into(), false, Instant::now()));
@@ -394,9 +400,11 @@ impl App {
             let (on, back): (Vec<_>, Option<usize>) = if going_up { ((1..=n).filter_map(up).collect(), down(1)) } else { ((1..=n).filter_map(down).collect(), up(1)) };
             on.into_iter().chain(back)
         };
+        // (a big table only once it is the one to show)
+        let small = |e: &Entry| e.size <= TABLE_AHEAD || !crate::table::is_table(&e.path);
         let mut files: Vec<crate::preview::Request> = match &self.mode {
-            Mode::Normal => near(self.cursor).filter_map(|r| self.row(r)).map(|n| self.preview_request(n)).collect(),
-            Mode::Search(s) => near(s.cursor).filter_map(|r| s.path_at(r)).filter_map(|p| Entry::from_path(&p)).map(|n| self.preview_request(&n)).collect(),
+            Mode::Normal => near(self.cursor).filter_map(|r| self.row(r)).filter(|n| small(n)).map(|n| self.preview_request(n)).collect(),
+            Mode::Search(s) => near(s.cursor).filter_map(|r| s.path_at(r)).filter_map(|p| Entry::from_path(&p)).filter(|n| small(n)).map(|n| self.preview_request(&n)).collect(),
             _ => Vec::new(),
         };
         if !self.paged(e) {
@@ -524,13 +532,14 @@ impl App {
     }
 
     /// The shown lines of `path`'s preview text that contain `q` (any case).
-    pub fn find_lines(&self, path: &Path, q: &str) -> Vec<usize> {
+    pub fn find_lines(&self, path: &Path, q: &str) -> Arc<Vec<usize>> {
         let q = q.to_lowercase();
         match self.preview.as_ref().filter(|p| p.path == path && !q.is_empty()).map(|p| &p.body) {
             Some(crate::preview::Body::Text(t)) => {
-                t.iter().enumerate().filter(|(_, l)| l.spans.iter().map(|s| s.content.as_ref()).collect::<String>().to_lowercase().contains(&q)).map(|(i, _)| i).collect()
+                t.iter().enumerate().filter(|(_, l)| l.spans.iter().map(|s| s.content.as_ref()).collect::<String>().to_lowercase().contains(&q)).map(|(i, _)| i).collect::<Vec<_>>().into()
             }
-            _ => vec![],
+            Some(crate::preview::Body::Table(t)) => t.find(&q),
+            _ => Default::default(),
         }
     }
 
@@ -541,7 +550,7 @@ impl App {
         let shift = k.modifiers.contains(KeyModifiers::SHIFT);
         let plain = !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
         let Some(f) = self.read_find.as_mut() else {
-            let text = self.preview_entry().is_some_and(|e| self.preview.as_ref().is_some_and(|p| p.path == e.path && matches!(p.body, crate::preview::Body::Text(_))));
+            let text = self.preview_entry().is_some_and(|e| self.preview.as_ref().is_some_and(|p| p.path == e.path && matches!(p.body, crate::preview::Body::Text(_) | crate::preview::Body::Table(_))));
             if text && plain && k.code == KeyCode::Char('/') {
                 self.read_find = Some(ReadFind { input: TextInput::new(""), typing: true, current: None });
                 return true;
@@ -891,12 +900,14 @@ impl App {
     }
 
     pub(super) fn preview_request(&self, e: &Entry) -> crate::preview::Request {
+        let slow_table = crate::table::is_table(&e.path) && self.slow_drive(&e.path);
         crate::preview::Request {
             path: e.path.clone(),
             modified: e.modified,
             is_dir: e.is_dir,
             kind: e.kind,
             max_bytes: self.cfg.preview_max_bytes,
+            table_bytes: if slow_table { self.cfg.table_max_bytes.min(SLOW_TABLE) } else { self.cfg.table_max_bytes },
             max_px: self.preview_px,
             encode: match self.image_mode {
                 ImageMode::Direct if self.takes_jpeg => crate::preview::Encode::PngOrJpeg,

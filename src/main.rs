@@ -50,6 +50,7 @@ mod phones;
 mod session;
 mod settle;
 mod setup;
+mod table;
 mod taken;
 mod theme;
 mod ui;
