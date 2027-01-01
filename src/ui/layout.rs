@@ -44,6 +44,8 @@ pub struct LayoutInput {
     pub filters: bool,
     /// A file is being read, or command output shows: the preview takes the room.
     pub wide: bool,
+    /// The file being read has the whole width (`F`).
+    pub full: bool,
     /// Command output shows (one list then, and no jump column).
     pub cmd_output: bool,
     /// Rows the selection box takes below the active list (0: none).
@@ -70,6 +72,8 @@ impl LayoutInput {
             searching,
             filters: app.search().is_some_and(|s| s.in_filters),
             wide,
+            // (not while something is asked or typed over the list, or picked in it)
+            full: app.full && app.reading && !app.cmd_output_shown() && matches!(app.mode, Mode::Normal | Mode::Table(_) | Mode::Edit(_) | Mode::Search(_)),
             cmd_output: app.cmd_output_shown(),
             selection_rows,
             renaming: matches!(app.mode, Mode::MultiRename(_)),
@@ -90,6 +94,9 @@ impl LayoutInput {
 /// The panels and their rects, left to right (the selection box last, below the active
 /// list). Panels without room are left out.
 pub fn layout(s: &LayoutInput, main: Rect) -> Vec<(PanelId, Rect)> {
+    if s.full {
+        return vec![(PanelId::Preview, main)];
+    }
     // two panels (not while command output shows): the active list wide, the other
     // narrow; the sidebar and the preview at 70% of their width, the preview giving way
     // first, then the sidebar, when that leaves the lists too little
@@ -321,7 +328,7 @@ mod tests {
     use PanelId::*;
 
     fn base() -> LayoutInput {
-        LayoutInput { two: false, active_left: true, jump: false, commands: false, searching: false, filters: false, wide: false, cmd_output: false, selection_rows: 0, renaming: false }
+        LayoutInput { two: false, active_left: true, jump: false, commands: false, searching: false, filters: false, wide: false, full: false, cmd_output: false, selection_rows: 0, renaming: false }
     }
     const MAIN: Rect = Rect { x: 0, y: 0, width: 160, height: 40 };
 

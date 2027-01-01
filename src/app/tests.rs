@@ -1164,7 +1164,7 @@ fn ctrl_n_bound_in_the_config_does_that() {
 
 #[test]
 fn bindings_from_the_config() {
-    let toml = "keys = \"vim\"\nunbind = [\"d\"]\n[bindings]\ntrash = \"x\"\ngoto = \"ctrl-o\"\nfilter = \"f\"\n";
+    let toml = "keys = \"vim\"\nunbind = [\"d\"]\n[bindings]\ntrash = \"x\"\ngoto = \"ctrl-o\"\nfilter = \"z\"\n";
     let cfg: Config = toml::from_str(toml).unwrap();
     assert_eq!(cfg.keys, "vim");
     let (d, mut app) = fixture_with(cfg);
@@ -1183,7 +1183,7 @@ fn bindings_from_the_config() {
     app.on_key(k);
     assert!(matches!(app.mode, Mode::Input { kind: InputKind::GoTo, .. }));
     app.on_key(key(KeyCode::Esc));
-    app.on_key(ch('f'));
+    app.on_key(ch('z'));
     assert!(app.filtering, "f: the filter, as /");
 }
 
@@ -11261,7 +11261,7 @@ fn a_sums_up_the_rows_shown_and_v_shows_the_file_as_it_is() {
     type_text(&mut app, "lamp");
     assert!(csv_screen(&mut app).contains("Σ 0.3735"));
     // made wide: not rounded
-    app.on_key(KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT));
+    app.on_key(KeyEvent::new(KeyCode::Right, KeyModifiers::CONTROL));
     assert_eq!(csv_screen(&mut app).matches("0.123456789").count(), 2);
     // a click on it: the next one
     let r = app.hits.areas.iter().find(|(_, c)| *c == OnClick::Measure).unwrap().0;
@@ -11292,7 +11292,7 @@ fn cells_and_columns_are_copied() {
     app.on_key(key(KeyCode::Right));
     let ctrl = |c| KeyEvent::new(c, KeyModifiers::CONTROL);
     app.on_key(key(KeyCode::End));
-    app.on_key(ctrl(KeyCode::Right));
+    app.on_key(ctrl(KeyCode::End));
     app.on_key(ctrl(KeyCode::Char('c')));
     assert_eq!(app.edit_clip, "two, lines\nof it");
     // a column: only the rows shown, one line each
@@ -11344,9 +11344,11 @@ fn closed_columns_scrolling_and_quick_edit_of_a_table() {
     let (_d, mut app) = reading_csv(&csv, "commander");
     app.on_key(key(KeyCode::Right));
     app.on_key(key(KeyCode::Right));
-    app.on_key(KeyEvent::new(KeyCode::Left, KeyModifiers::SHIFT));
+    app.on_key(KeyEvent::new(KeyCode::Left, KeyModifiers::CONTROL));
     let s = csv_screen(&mut app);
     assert!(!s.contains("row 1 "), "{s}");
+    // (on the Mac: Shift)
+    app.mac_keys = true;
     app.on_key(KeyEvent::new(KeyCode::Right, KeyModifiers::SHIFT));
     app.on_key(key(KeyCode::End));
     let s = csv_screen(&mut app);
@@ -11364,4 +11366,30 @@ fn closed_columns_scrolling_and_quick_edit_of_a_table() {
     app.on_key(key(KeyCode::F(4)));
     let Mode::Edit(ed) = &app.mode else { panic!("quick edit") };
     assert!(ed.lines.len() > 25_000);
+}
+
+#[test]
+fn f_gives_the_file_the_whole_width_until_back_in_the_list() {
+    let (_d, mut app) = reading_csv(LAMPS, "commander");
+    let f = KeyEvent::new(KeyCode::Char('F'), KeyModifiers::SHIFT);
+    assert!(csv_screen(&mut app).contains("alpha.txt"));
+    app.on_key(f);
+    assert!(!csv_screen(&mut app).contains("alpha.txt"));
+    app.on_key(key(KeyCode::Right));
+    let s = csv_screen(&mut app);
+    if std::env::var_os("SHOW").is_some() {
+        println!("{s}");
+    }
+    assert!(!s.contains("alpha.txt") && s.contains("column 1 of 3") && s.contains("esc back"), "{s}");
+    app.on_key(f);
+    assert!(csv_screen(&mut app).contains("alpha.txt"), "the list beside it again");
+    app.on_key(f);
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(key(KeyCode::Esc));
+    assert!(!app.full && csv_screen(&mut app).contains("alpha.txt"));
+    // from the list at once; what is typed over the list shows it
+    app.on_key(f);
+    assert!(app.reading && !csv_screen(&mut app).contains("alpha.txt"));
+    app.on_key(KeyEvent::new(KeyCode::Char('R'), KeyModifiers::SHIFT));
+    assert!(csv_screen(&mut app).contains("alpha.txt"), "renaming is done in the list");
 }

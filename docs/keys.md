@@ -73,7 +73,7 @@ unbind = ["D"]                 # D no longer trashes
 [bindings]
 trash = "x"
 rename = ["F2", "ctrl-e"]      # several keys
-filter = "f"
+filter = "z"
 bookmark_1 = "alt-1"
 ```
 
@@ -144,6 +144,7 @@ Each action is also a command: `:trash`, `:hidden`, `:new_folder`.
 | `invert` | `I` | `i` | Invert the sort |
 | `reload` | `ctrl-r` | `ctrl-r` | Reload |
 | `wrap` | `alt-z` | `w` | Long lines wrap in the preview |
+| `full_width` | `F` | `f` | Read the file over the whole width, without the list; again: beside it |
 | `raw` | `V` | `v` | The preview raw: CSV, Markdown and HTML files as they are written, not as a [table](preview.md#tables) or a page; again: back |
 | `two_panels` | `tab` | `tab` | Two panels (the focused folder on the right); with two: switch lists |
 | `panel` | `ctrl-left` | `ctrl-left` | Two panels; with two: the folder goes left (the focused one, or the other list's) |

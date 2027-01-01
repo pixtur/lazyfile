@@ -51,6 +51,10 @@ and its shape, find a row or a key, copy a value.
       the path of an entry as jq writes it (`.items[3].name`). Lists of similar objects as a table.
       Also `.jsonl`.
 
+## Later
+
+- Row numbers, shaded, left of the table where there is room (full width) (user, 2027-01-01).
+
 ## Open questions
 
 - Memory: a parsed JSON takes several times its file size. To be measured with a 50 MB file in

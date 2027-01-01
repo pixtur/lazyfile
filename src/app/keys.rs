@@ -1459,6 +1459,7 @@ impl App {
                 }
             }
             'V' => self.toggle_raw(),
+            'F' => self.toggle_full(),
             'Q' => self.request_quit(),
             'M' => self.move_or_copy(true),
             'C' => self.move_or_copy(false),

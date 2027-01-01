@@ -220,12 +220,13 @@ impl App {
         let page = (self.hits.preview.height as isize - 1).max(1);
         let Mode::Table(s) = &mut self.mode else { return };
         s.follow = true;
-        let shift = k.modifiers.contains(KeyModifiers::SHIFT);
+        // (macOS keeps Ctrl with the arrows for its desktops; some terminals Shift for theirs)
+        let mac = self.mac_keys;
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         let plain = !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
         let g = std::mem::take(&mut s.g_pending);
         // the vim keys, while nothing is typed: as the others
-        let (code, shift) = match k.code {
+        let (code, size) = match k.code {
             KeyCode::Char(c) if vim && plain && !s.typing => match c {
                 'h' => (KeyCode::Left, false),
                 'j' => (KeyCode::Down, false),
@@ -241,10 +242,11 @@ impl App {
                 'c' => (KeyCode::Char('C'), true),
                 'a' => (KeyCode::Char('A'), true),
                 'v' => (KeyCode::Char('V'), true),
-                'S' | 'C' | 'A' | 'V' => (k.code, true),
+                'f' => (KeyCode::Char('F'), true),
+                'S' | 'C' | 'A' | 'V' | 'F' => (k.code, true),
                 _ => return,
             },
-            c => (c, shift),
+            c => (c, ctrl || mac && k.modifiers.contains(KeyModifiers::SHIFT)),
         };
         let last = s.table().columns.len().saturating_sub(1);
         let typing = vim && s.typing;
@@ -253,19 +255,20 @@ impl App {
             KeyCode::Down => s.step(1),
             KeyCode::PageUp => s.step(-page),
             KeyCode::PageDown => s.step(page),
+            KeyCode::Home if ctrl => s.col = 0,
+            KeyCode::End if ctrl => s.col = last,
             KeyCode::Home => s.step(isize::MIN),
             KeyCode::End => s.step(isize::MAX),
             // as wide as its cells, as fits, closed
-            KeyCode::Left if shift => s.shapes[s.col] = if s.shapes[s.col] == Shape::Full { Shape::Fitting } else { Shape::Closed },
-            KeyCode::Right if shift => s.shapes[s.col] = if s.shapes[s.col] == Shape::Closed { Shape::Fitting } else { Shape::Full },
-            KeyCode::Left if ctrl => s.col = 0,
-            KeyCode::Right if ctrl => s.col = last,
+            KeyCode::Left if size => s.shapes[s.col] = if s.shapes[s.col] == Shape::Full { Shape::Fitting } else { Shape::Closed },
+            KeyCode::Right if size => s.shapes[s.col] = if s.shapes[s.col] == Shape::Closed { Shape::Fitting } else { Shape::Full },
             KeyCode::Left => s.col = s.col.saturating_sub(1),
             KeyCode::Right => s.col = (s.col + 1).min(last),
             KeyCode::Char('c') if ctrl => self.copy_from_sheet(false),
             KeyCode::Char('C') if plain && !typing => self.copy_from_sheet(true),
             KeyCode::Char('S') if plain && !typing => self.sort_sheet(),
             KeyCode::Char('A') if plain && !typing => self.next_measure(),
+            KeyCode::Char('F') if plain && !typing => self.toggle_full(),
             KeyCode::Char('V') if plain && !typing => self.toggle_raw(),
             KeyCode::F(4) => {
                 self.leave_sheet();
@@ -294,6 +297,17 @@ impl App {
     pub(super) fn next_measure(&mut self) {
         self.measure = self.measure.next();
         self.info(self.measure.says());
+    }
+
+    /// The file read over the whole width, without the list; from the list, the focused file.
+    pub(super) fn toggle_full(&mut self) {
+        if !self.reading {
+            if !self.focused().is_some_and(|e| !e.is_dir) {
+                return self.info("Full width is for reading a file");
+            }
+            self.reading = true;
+        }
+        self.full = !self.full;
     }
 
     /// A CSV file as a table or as it is written, Markdown and HTML as a page or as written;

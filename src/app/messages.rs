@@ -699,6 +699,7 @@ impl App {
                 self.wrap = !self.wrap;
                 self.info(if self.wrap { "Long lines wrap" } else { "Long lines run on (scroll sideways in quick edit)" });
             }
+            KeyCode::Char('F') if !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => self.toggle_full(),
             KeyCode::Char('V') if !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => self.toggle_raw(),
             KeyCode::Left | KeyCode::Esc => self.reading = false,
             // what only hands the file out (drag, the clipboard, its paths, its app, the
@@ -744,6 +745,7 @@ impl App {
         if self.reading && matches!(self.mode, Mode::Normal) && self.loading.is_none() && self.view.is_empty() {
             self.reading = false;
         }
+        self.full &= self.reading;
         let Some((folder, two)) = &self.read_on else { return };
         let same = match &self.mode {
             Mode::Normal => folder.as_ref() == Some(&self.cwd) && *two == self.panel.is_some() && !self.view.is_empty(),

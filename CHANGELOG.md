@@ -8,9 +8,10 @@
   rounded to about five digits. Separator and encoding are found by themselves.
   Up to 50 MB (`table_max_bytes`); bigger files show as text, as before.
 - `→` once more goes into the table: a cell cursor, the whole cell below, typing filters the rows,
-  `S` (or a click on a name) sorts by a column, `Shift+←` `→` makes it narrower or wider, `Ctrl+C`
+  `S` (or a click on a name) sorts by a column, `Ctrl+←` `→` (macOS: `Shift`) makes it narrower or wider, `Ctrl+C`
   copies the cell and `C` the column. `A` (or a click) shows the sum instead of the average, or
   the range, of the rows shown. `F4` is quick edit there.
+- `F` (vim: `f`, `:full_width`) reads a file over the whole width, without the list.
 - `V` (vim: `v`, `:raw`) switches between the table and the file as it is written; the same for
   Markdown and HTML.
 

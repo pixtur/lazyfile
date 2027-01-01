@@ -752,11 +752,11 @@ pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
     } else if app.reading && matches!(app.mode, Mode::Normal | Mode::Search(_)) {
         // what Shift+↑↓ do depends on what's shown: scroll text, turn pages, seek in a video
         match app.preview.as_ref().and_then(|p| p.pages.map(|_| crate::theme::kind_of(&p.path.to_string_lossy(), false))) {
-            Some(crate::theme::Kind::Video) => &[("↑↓", "other file"), ("shift-↑↓", "seek"), ("enter", "open")],
-            Some(_) => &[("↑↓", "other file"), ("shift-↑↓", "turn pages"), ("enter", "open")],
-            None if matches!(app.preview.as_ref().map(|p| &p.body), Some(crate::preview::Body::Table(_))) => &[("↑↓", "other file"), ("shift-↑↓", "scroll"), ("→", "into the table"), ("/", "find"), ("V", "raw"), ("enter", "open"), ("f4", "edit"), ("E", "$EDITOR")],
-            None if app.cfg.external_editor() => &[("↑↓", "other file"), ("shift-↑↓", "scroll"), ("→ E", "$EDITOR"), ("enter", "open"), ("alt-z", "wrap")],
-            None => &[("↑↓", "other file"), ("shift-↑↓", "scroll"), ("→", "edit"), ("enter", "open"), ("E", "$EDITOR"), ("alt-z", "wrap")],
+            Some(crate::theme::Kind::Video) => &[("↑↓", "other file"), ("shift-↑↓", "seek"), ("enter", "open"), ("F", "full width")],
+            Some(_) => &[("↑↓", "other file"), ("shift-↑↓", "turn pages"), ("enter", "open"), ("F", "full width")],
+            None if matches!(app.preview.as_ref().map(|p| &p.body), Some(crate::preview::Body::Table(_))) => &[("↑↓", "other file"), ("shift-↑↓", "scroll"), ("→", "into the table"), ("/", "find"), ("F", "full width"), ("V", "raw"), ("enter", "open"), ("f4", "edit"), ("E", "$EDITOR")],
+            None if app.cfg.external_editor() => &[("↑↓", "other file"), ("shift-↑↓", "scroll"), ("→ E", "$EDITOR"), ("enter", "open"), ("F", "full width"), ("alt-z", "wrap")],
+            None => &[("↑↓", "other file"), ("shift-↑↓", "scroll"), ("→", "edit"), ("enter", "open"), ("F", "full width"), ("E", "$EDITOR"), ("alt-z", "wrap")],
         }
     } else if let Mode::Compare(_) = app.mode {
         match &app.mode {
@@ -766,12 +766,14 @@ pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
             _ => &[("↑↓", "move"), ("→", "differences"), ("space a", "choose"), ("< >", "direction"), ("c", "sync"), ("f", "filter"), ("[ ]", "one way"), ("b", "content / quick"), ("F5", "again"), ("w", "wrap"), ("ctrl-x", "swap"), ("esc", "back")],
         }
     } else if let Mode::Table(s) = &app.mode {
-        if app.cfg.vim_keys() && !s.typing {
-            &[("h j k l", "move"), ("/", "filter"), ("s", "sort"), ("a", "average, sum, range"), ("H L", "narrower / wider"), ("ctrl-c", "copy cell"), ("c", "copy column"), ("v", "raw"), ("f4", "edit"), ("esc", "back")]
-        } else if app.cfg.vim_keys() {
+        if app.cfg.vim_keys() && s.typing {
             &[("type", "filter"), ("enter", "done"), ("esc", "clear")]
+        } else if app.cfg.vim_keys() {
+            &[("/", "filter"), ("s", "sort"), ("a", "average, sum"), ("H L", "column width"), ("f", "full width"), ("v", "raw"), ("ctrl-c", "copy"), ("c", "copy column"), ("f4", "edit"), ("esc", "back")]
+        } else if app.mac_keys {
+            &[("type", "filter"), ("S", "sort"), ("A", "average, sum"), ("shift-←→", "column width"), ("F", "full width"), ("V", "raw"), ("ctrl-c", "copy"), ("C", "copy column"), ("f4", "edit"), ("esc", "back")]
         } else {
-            &[("type", "filter"), ("↑↓ ← →", "move"), ("S", "sort"), ("A", "average, sum, range"), ("shift-←→", "narrower / wider"), ("ctrl-c", "copy cell"), ("C", "copy column"), ("V", "raw"), ("f4", "edit"), ("esc", "back")]
+            &[("type", "filter"), ("S", "sort"), ("A", "average, sum"), ("ctrl-←→", "column width"), ("F", "full width"), ("V", "raw"), ("ctrl-c", "copy"), ("C", "copy column"), ("f4", "edit"), ("esc", "back")]
         }
     } else if let Mode::Edit(_) = app.mode {
         &[("ctrl-s", "save"), ("esc", "done"), ("shift-↑↓ alt-shift-←→ ctrl-l", "select"), ("ctrl-c/x/v", "copy"), ("ctrl-z/y", "undo/redo"), ("ctrl-f", "find"), ("alt-↑↓", "move line"), ("alt-z", "wrap")]

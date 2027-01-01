@@ -48,13 +48,14 @@ column cuts off.
 
 | Key | |
 |---|---|
-| `↑` `↓` `←` `→` (vim: `h` `j` `k` `l`) | to another cell; `PgUp` `PgDn` a page, `Home` `End` the first and last row, `Ctrl+←` `→` the first and last column |
+| `↑` `↓` `←` `→` (vim: `h` `j` `k` `l`) | to another cell; `PgUp` `PgDn` a page, `Home` `End` the first and last row, `Ctrl+Home` `End` the first and last column |
 | typing (vim: `/` first) | only the rows with these words, in any column and order; `Esc` shows all again |
 | `S` (vim: `s`) | sort by this column: up, down, as in the file. Numbers and dates by value, empty cells last |
 | `A` (vim: `a`) | below the names of number columns: the average `μ`, the sum `Σ`, the smallest and largest number. Of the rows shown: filter, and it is the sum of those |
-| `Shift+←` `→` (vim: `H` `L`) | the column narrower (down to a mark) or wider (as wide as its cells) |
+| `Ctrl+←` `→` (macOS: `Shift+←` `→`; vim: `H` `L`) | the column narrower (down to a mark) or wider (as wide as its cells) |
 | `Ctrl+C` | copy the cell |
 | `C` (vim: `c`) | copy the column: the rows shown, a line each |
+| `F` (vim: `f`) | the whole width for the table, without the list |
 | `V` (vim: `v`) | the file as it is written |
 | `F4` | quick edit |
 | `Esc` | back to reading; sorting and widths are still there when you go in again |
@@ -115,6 +116,7 @@ are built in (not JPEG-LS), so going through a series is as quick as through pho
 | `U` `Y` (`Ctrl+Z` `Ctrl+Y`) | undo, redo |
 | `ctrl-d` `ctrl-u` | half a page (vim), as `PgDn` `PgUp` |
 | `Alt+Z` (vim: `w`) | wrap long lines or not |
+| `F` (vim: `f`) | the whole width for the file, without the list; again: beside it. From the list: reads the file so at once |
 | `/` | find in the text as you type, from the top line shown; `↓` `↑` next / previous, `Enter` done, then `n` `N` (`F3` `Shift+F3`) step, `Esc` closes; each match is a tick in the scrollbar |
 | `→` | edit it (quick edit); into a [table](#tables) |
 | `Ctrl+G` `Ctrl+C` `P` `O` `E` | drag it, onto the clipboard, its path, its app, the editor: still reading |

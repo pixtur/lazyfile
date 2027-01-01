@@ -1457,6 +1457,8 @@ pub struct App {
     sheet_kept: Option<Box<sheet::Sheet>>,
     /// What stands below the names of number columns.
     pub measure: crate::table::Measure,
+    /// The file being read has the whole width, until back in the list.
+    pub full: bool,
     /// CSV, Markdown and HTML files as they are written.
     pub raw: bool,
     /// Switched just now: the source line to have on top once the preview comes.
@@ -1605,6 +1607,7 @@ impl App {
             read_find: None,
             sheet_kept: None,
             measure: Default::default(),
+            full: false,
             raw: false,
             raw_top: None,
             panel: None,
