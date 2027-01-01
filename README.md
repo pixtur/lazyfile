@@ -481,7 +481,7 @@ hold, `l` also puts them in the collection to look at later, `Esc` copies nothin
 move only offers collecting (its originals would go): copy instead.
 
 **Eject:** `Ctrl+E` on the drive in the [jump list](#jump-list), or a click on the eject icon at
-the end of its row. While it waits for a copy the icon is a dot, then a spinner until the
+the end of its row. The same icon stands before a drive's name in the path above both lists. While it waits for a copy the icon is a dot, then a spinner until the
 drive is gone. lazyfile waits until running copies are
 done, leaves the drive if you're on it, writes out what's still cached (after a big copy
 by another program this can take minutes: on Linux the time left is shown; wait for the

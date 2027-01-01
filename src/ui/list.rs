@@ -554,8 +554,12 @@ pub(super) fn path_title_of(app: &App, dir: &Path, max: usize, muted: f32) -> Ve
 pub(super) fn path_clicks(app: &App, dir: &Path, max: usize) -> Vec<(usize, usize, crate::app::OnClick)> {
     use crate::app::OnClick;
     let p = path_parts(app, dir, 0.0);
+    let mut out = Vec::new();
+    // the eject icon, and the space after it
+    let tab = if p.eject.is_some() { 2 } else { 0 };
+    out.extend(p.eject.map(|d| (0, tab, OnClick::Eject(d))));
     if p.last_is_head || p.parts.is_empty() || app.turn.as_ref().is_some_and(|t| t.start.elapsed() < app.turn_len()) {
-        return Vec::new();
+        return out;
     }
     // the folder on the way here that is `up` levels above: going to the one it is in puts
     // the cursor on it
@@ -563,11 +567,10 @@ pub(super) fn path_clicks(app: &App, dir: &Path, max: usize) -> Vec<(usize, usiz
     let n = p.parts.len();
     let head_w: usize = p.head.iter().map(|s| s.width()).sum();
     let from = first_shown(&p.parts, p.absolute, max.saturating_sub(head_w + 1));
-    let mut out = Vec::new();
     let mut x = head_w;
     if p.root.is_some() {
         // (without the space after it)
-        out.extend(above(n - 1).map(|c| (0, head_w.saturating_sub(1), c)));
+        out.extend(above(n - 1).map(|c| (tab, head_w.saturating_sub(tab + 1), c)));
     }
     if from > 0 {
         out.push((x, 1, OnClick::Jump));
@@ -587,6 +590,8 @@ pub(super) fn path_clicks(app: &App, dir: &Path, max: usize) -> Vec<(usize, usiz
 /// folders below it.
 struct PathParts {
     head: Vec<Span<'static>>,
+    /// The drive the head names, if it can be ejected: its icon stands before the tab.
+    eject: Option<std::path::PathBuf>,
     /// Where the head stands (None: no head, the path from `~` or the root).
     root: Option<std::path::PathBuf>,
     parts: Vec<String>,
@@ -598,6 +603,7 @@ struct PathParts {
 
 fn path_parts(app: &App, dir: &Path, muted: f32) -> PathParts {
     let mut head: Vec<Span<'static>> = Vec::new();
+    let mut eject = None;
     // a collection: its name as a flat tab (no path: where its file is kept says nothing)
     if dir.extension().is_some_and(|x| x == crate::collection::EXT) && !dir.is_dir() {
         let tab = blend(SURFACE1, blend(LAVENDER, BASE, 0.75), muted);
@@ -608,7 +614,7 @@ fn path_parts(app: &App, dir: &Path, muted: f32) -> PathParts {
         if let Some(root) = root {
             head.push(Span::styled(format!(" in {}/ ", crate::ui::tilde(&root)), fg(blend(TEXT, BASE, 0.5 - 0.15 * muted))));
         }
-        return PathParts { head, root: None, parts: Vec::new(), absolute: false, last_is_head: true };
+        return PathParts { head, eject, root: None, parts: Vec::new(), absolute: false, last_is_head: true };
     }
     // the bookmark or drive the folder is in (the deeper one, when a bookmark is on a drive)
     let space = app.bookmarks.containing(dir).map(|i| &app.bookmarks.list[i]).map(|b| (b.root.clone(), b.name()));
@@ -631,6 +637,12 @@ fn path_parts(app: &App, dir: &Path, muted: f32) -> PathParts {
             match drive.filter(|d| !d.internal) {
                 // an external drive: its icon, its letter, then its name shaded (`D:ESD-USB`)
                 Some(d) => {
+                    head.push(match app.ejecting.get(&d.root) {
+                        Some(now) => busy_mark(*now, BASE),
+                        None => Span::styled(icons().eject, fg(blend(SUBTEXT, BASE, 0.6 - 0.2 * muted))),
+                    });
+                    head.push(Span::raw(" "));
+                    eject = Some(d.root.clone());
                     let icon = icons().drive;
                     head.push(Span::styled(if icon.is_empty() { " ".to_string() } else { format!(" {icon} ") }, ground));
                     match d.label.split_once(' ') {
@@ -667,7 +679,7 @@ fn path_parts(app: &App, dir: &Path, muted: f32) -> PathParts {
     // an absolute path starts with "" for the root
     let absolute = parts.first().is_some_and(|p| p.is_empty());
     let parts: Vec<String> = if absolute { parts.into_iter().skip(1).filter(|p| !p.is_empty()).collect() } else { parts };
-    PathParts { head, root, parts, absolute, last_is_head }
+    PathParts { head, eject, root, parts, absolute, last_is_head }
 }
 
 /// The first folder shown when `room` is too little for all: leading ones are dropped

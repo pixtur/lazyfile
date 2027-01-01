@@ -10976,3 +10976,50 @@ fn ejecting_shows_the_time_left() {
     app.progress.as_mut().unwrap().dest = Some(d.path().join("out"));
     assert_eq!(app.write_note(&stick), None);
 }
+
+#[test]
+fn the_eject_icon_before_a_drive_in_the_path() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let disk = |internal| crate::drives::Drive { root: r.join("src"), label: "STICK".into(), fs: "exfat".into(), dev: String::new(), free: 1, total: 2, read_only: false, internal };
+    app.drives = vec![disk(false)];
+    app.go_to(&r.join("src"));
+    settle(&mut app);
+    let eject = |app: &App| area_of(app, |c| *c == OnClick::Eject(r.join("src")));
+    for dir in ["src", "src/one"] {
+        std::fs::create_dir_all(r.join(dir)).unwrap();
+        app.go_to(&r.join(dir));
+        settle(&mut app);
+        let screen = screen_text(&mut app);
+        let line = screen.lines().find(|l| l.contains("STICK/")).unwrap().to_string();
+        let at = eject(&app).expect("an icon");
+        assert!(line.chars().skip(at.x as usize).collect::<String>().starts_with(crate::theme::icons().eject), "{line}");
+        // the tab beside it still goes up to the drive
+        let up = area_of(&app, |c| *c == OnClick::Up(r.join("src/one")) || *c == OnClick::Up(r.join("src")));
+        assert!(up.is_none_or(|u| u.x >= at.x + at.width), "{up:?}");
+    }
+    let at = eject(&app).unwrap();
+    // (a copy is running: ejecting only waits, no unmount command runs here)
+    app.pending = 1;
+    assert_eq!(app.clickable(at.x, at.y), Some((at, true)), "red under the mouse");
+    mouse_at(&mut app, at, PRESS);
+    assert_eq!(app.ejecting, HashMap::from([(r.join("src"), false)]));
+    assert!(screen_text(&mut app).lines().any(|l| l.contains("STICK/") && l.contains("· ")), "waits");
+    // in the other list too, whichever is active
+    app.ejecting.clear();
+    app.pending = 0;
+    app.go_to(&r);
+    settle(&mut app);
+    app.open_panel(&r.join("src"));
+    settle(&mut app);
+    screen_text(&mut app);
+    let at = eject(&app).expect("in the other list");
+    app.pending = 1;
+    mouse_at(&mut app, at, PRESS);
+    assert!(app.ejecting.contains_key(&r.join("src")) && app.cwd == r, "ejected, not switched to");
+    // a built-in disk has none
+    app.ejecting.clear();
+    app.drives = vec![disk(true)];
+    screen_text(&mut app);
+    assert_eq!(eject(&app), None);
+}

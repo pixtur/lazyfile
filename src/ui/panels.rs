@@ -44,6 +44,11 @@ pub(super) fn draw_panel(f: &mut Frame, area: Rect, app: &mut App) {
     let line_c = leaving.map_or(SURFACE1, |k| blend(SURFACE1, was, k));
     let mut title = vec![Span::raw(" ")];
     title.extend(path_title_of(app, &p.dir, area.width as usize * 3 / 4, leaving.unwrap_or(1.0)));
+    // (of its path only the eject icon is clicked: the rest switches to this list)
+    if matches!(app.mode, crate::app::Mode::Normal) {
+        let clicks = super::list::path_clicks(app, &p.dir, area.width as usize * 3 / 4).into_iter().filter(|(.., c)| matches!(c, crate::app::OnClick::Eject(_)));
+        app.hits.areas.extend(clicks.map(|(at, w, c)| (Rect { x: area.x + 2 + at as u16, y: area.y, width: w as u16, height: 1 }, c)));
+    }
     title.push(Span::raw(" "));
     let mut block = panel_block(line_c).title(Line::from(title));
     // bottom left, as the active list: its drive's free space, or that it is read-only

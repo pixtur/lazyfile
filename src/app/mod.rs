@@ -972,6 +972,8 @@ pub enum OnClick {
     UndoEarlier,
     /// An index for this drive.
     Index(PathBuf),
+    /// This drive is ejected (the icon before its name in the path).
+    Eject(PathBuf),
     /// This folder is no longer a bookmark, or is one now (its star in the jump list).
     Unbookmark(PathBuf),
     Bookmark(PathBuf),
