@@ -83,10 +83,13 @@ jobs:
           API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
         run: |
-          if [[ -z "$CERTIFICATE_P12" ]]; then
-            echo "::warning::No signing secrets; ${{ matrix.asset }} is neither signed nor notarized."
-            exit 0
-          fi
+          # (an empty secret looks like a set one on GitHub)
+          for name in CERTIFICATE_P12 CERTIFICATE_PASSWORD KEYCHAIN_PASSWORD API_KEY_P8 API_KEY_ID API_ISSUER_ID; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::The signing secret for $name is missing or empty (packaging/README.md)."
+              exit 1
+            fi
+          done
           binary="dist/${{ matrix.asset }}"
 
           # a throwaway keychain holds the certificate for this step only

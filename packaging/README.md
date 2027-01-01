@@ -31,7 +31,8 @@ should allow only `v*` tags:
 | `APPLE_API_KEY_P8` | App Store Connect API key, base64 |
 | `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID` | its key ID and issuer ID |
 
-Without them the release still builds, unsigned, with a warning in the run summary.
+When one is missing or empty, the build of a tag fails and nothing is published. Builds without a
+tag are never signed.
 
 ## After a release (tag `vX.Y.Z` pushed, binaries attached)
 
