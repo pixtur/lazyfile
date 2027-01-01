@@ -570,8 +570,15 @@ impl Json {
         let used: usize = spans.iter().map(|s| s.width()).sum();
         if inside {
             if !r.open {
-                let (count, what) = self.brief(n, width.saturating_sub(used + 1));
-                spans.push(Span::styled(format!(" {count}"), Style::default().fg(if self.is_rows(n) { theme::TEAL } else { theme::SUBTEXT })));
+                // (the space, and the ends of the capsule)
+                let (count, what) = self.brief(n, width.saturating_sub(used + 3));
+                spans.push(Span::raw(" "));
+                if !count.is_empty() {
+                    let (color, ground) = if self.is_rows(n) { (theme::TEAL, theme::blend(theme::TEAL, theme::BASE, 0.22)) } else { (theme::SUBTEXT, theme::SURFACE0) };
+                    let [left, right] = theme::icons().caps;
+                    let end = Style::default().fg(ground);
+                    spans.extend([Span::styled(left, end), Span::styled(count.trim_end().to_string(), Style::default().fg(color).bg(ground)), Span::styled(right, end), Span::raw(" ")]);
+                }
                 spans.push(Span::styled(what, faint));
             }
             return Line::from(spans);
@@ -1026,7 +1033,7 @@ mod tests {
                 "▾ settings",
                 "    theme: \"dark\"",
                 "    scale: 1.25",
-                "  ▸ tags 2× [\"a\", \"b\"]",
+                "  ▸ tags \u{e0b6}2×\u{e0b4} [\"a\", \"b\"]",
                 "▾ items",
                 "   id  name         size.w  size.h  tags",
                 "    1  lamp              3       4",

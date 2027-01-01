@@ -308,6 +308,8 @@ pub struct Icons {
     pub warn: &'static str,
     /// The pointed end of a tab (the space's name in the list's title).
     pub point: &'static str,
+    /// The ends of a capsule around a number.
+    pub caps: [&'static str; 2],
     /// An external drive (a USB stick, a card, a disk), before its name in the path.
     pub drive: &'static str,
     /// Ejects the drive (clickable).
@@ -323,13 +325,14 @@ const NERD: Icons = Icons {
     link: "\u{f0337}", // (a level chain; f0c1 leans)
     warn: "\u{f071}",
     point: "\u{e0b0}",
+    caps: ["\u{e0b6}", "\u{e0b4}"],
     drive: "\u{f287}",
     eject: "\u{f052}",
     star: "\u{f005}",
     no_star: "\u{f006}",
 };
 
-const PLAIN: Icons = Icons { search: "/", filter: ">", link: "@", warn: "!", point: "▌", drive: "", eject: "⏏", star: "★", no_star: "☆" };
+const PLAIN: Icons = Icons { search: "/", filter: ">", link: "@", warn: "!", point: "▌", caps: ["▐", "▌"], drive: "", eject: "⏏", star: "★", no_star: "☆" };
 
 pub fn icons() -> &'static Icons {
     if icon_style() == IconStyle::Nerd { &NERD } else { &PLAIN }

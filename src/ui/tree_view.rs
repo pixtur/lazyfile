@@ -52,7 +52,12 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
         f.render_widget(Paragraph::new(Line::styled("Not found. Esc shows all", fg(OVERLAY0))), body);
     } else if (t.top..t.top + h).contains(&t.row) {
         let y = body.y + (t.row - t.top) as u16;
-        f.buffer_mut().set_style(Rect { y, height: 1, ..body }, Style::default().bg(cursor_bg()));
+        for x in body.left()..body.right() {
+            // (what has a ground of its own, a capsule, keeps it)
+            if let Some(c) = f.buffer_mut().cell_mut((x, y)).filter(|c| matches!(c.bg, Color::Reset | BASE | MANTLE)) {
+                c.set_bg(cursor_bg());
+            }
+        }
     }
     let (len, top) = (t.rows.len(), t.top);
     for k in 0..h.min(len - top.min(len)) {
