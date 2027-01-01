@@ -94,6 +94,8 @@ pub struct Row {
     grounds: u64,
     /// Those of them that end with this line.
     ends: u64,
+    /// Of the names of a table: the columns in which something is open, a bit each.
+    opened: u64,
     /// A row whose only list shows as a table below it.
     pub tab: bool,
     /// In a list: how wide the last number is.
@@ -556,7 +558,7 @@ impl Json {
             if rows > TABLE_ROWS {
                 _ = self.sample(n, rows);
             }
-            out.push(Row { node: n, table: n, depth, grounds, ends: 0, tab: false, pad: 0, open: false, at: 0, part: Part::Names });
+            out.push(Row { node: n, table: n, depth, grounds, ends: 0, opened: 0, tab: false, pad: 0, open: false, at: 0, part: Part::Names });
             Level { what: What::Table(n, rows), next: n + 1, at: 0, pad: 0, only_found: false, depth, grounds }
         };
         let mut out = Vec::new();
@@ -577,7 +579,7 @@ impl Json {
                     }
                 },
                 What::Table(t, rows) if (at as usize) < self.count(*t) => {
-                    let row = Row { node: n, table: *t, depth, grounds, ends: 0, tab: false, pad: 0, open: false, at, part: Part::More(at) };
+                    let row = Row { node: n, table: *t, depth, grounds, ends: 0, opened: 0, tab: false, pad: 0, open: false, at, part: Part::More(at) };
                     if at as usize >= *rows {
                         out.push(row);
                         stack.pop();
@@ -597,7 +599,7 @@ impl Json {
                 }
                 What::Table(t, _) => {
                     // (tables that end together have one for all)
-                    let row = Row { node: out.last().map_or(0, |r: &Row| r.node), table: *t, depth, grounds, ends: 0, tab: false, pad: 0, open: false, at, part: Part::Pad };
+                    let row = Row { node: out.last().map_or(0, |r: &Row| r.node), table: *t, depth, grounds, ends: 0, opened: 0, tab: false, pad: 0, open: false, at, part: Part::Pad };
                     if row.level() > 1 && out.last().is_some_and(|r| r.part != Part::Pad) {
                         out.push(row);
                     }
@@ -614,7 +616,7 @@ impl Json {
                 continue;
             }
             let how = if self.opens(n) { open(n) } else { How::Closed };
-            out.push(Row { node: n, table: n, depth, grounds, ends: 0, tab: false, pad: top.pad, open: how != How::Closed, at, part: Part::Value });
+            out.push(Row { node: n, table: n, depth, grounds, ends: 0, opened: 0, tab: false, pad: top.pad, open: how != How::Closed, at, part: Part::Value });
             // a table: its first rows, unless only what was found in it is to show
             if how == How::Open && self.is_rows(n) && !in_path(n) {
                 stack.push(table(n, depth + 1, grounds, &mut out));
@@ -625,6 +627,14 @@ impl Json {
         for i in 0..out.len() {
             let goes_on = out.get(i + 1).map_or(0, |r| r.grounds);
             out[i].ends = out[i].grounds & !goes_on;
+            let row = out[i];
+            if let (Part::Entry(at), true) = (row.part, row.open)
+                && let Some(names) = out[..i].iter().rposition(|r| r.part == Part::Names && r.table == row.table)
+                && let Some(t) = self.sample(row.table, at as usize + 1)
+            {
+                let open = (0..t.columns.len().min(64)).filter(|&c| t.cell(at as usize, c).starts_with("▸ "));
+                out[names].opened |= open.fold(0, |bits, c| bits | 1 << c);
+            }
         }
         out
     }
@@ -870,10 +880,14 @@ impl Json {
             }
         };
         let mut spans = vec![Span::raw(" ")];
-        for mut s in line.spans {
+        for (k, mut s) in line.spans.into_iter().enumerate() {
             s.style = line.style.patch(s.style);
             s.style.fg = s.style.fg.map(|c| theme::blend(c, ground(r.level()), strength));
             s.style = s.style.remove_modifier(Modifier::BOLD);
+            // (a column and the gap after it by turns)
+            if k % 2 == 0 && layout.get(k / 2).is_some_and(|l| l.0 < 64 && r.opened >> l.0 & 1 == 1) {
+                s.style = s.style.fg(OPEN_COLOR).add_modifier(Modifier::BOLD);
+            }
             if let Some(rest) = s.content.strip_prefix("▸ ").filter(|_| r.open) {
                 let text = format!("▾ {rest}");
                 let used = text.trim_end().len();
