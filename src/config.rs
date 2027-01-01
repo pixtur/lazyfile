@@ -230,6 +230,12 @@ pub fn set_line(p: &std::path::Path, key: &str, value: &str) -> std::io::Result<
     std::fs::rename(&tmp, p)
 }
 
+/// Whether the config file at `p` sets `key` itself (or can't be read as one: then nobody
+/// knows).
+pub fn sets(p: &std::path::Path, key: &str) -> bool {
+    std::fs::read_to_string(p).is_ok_and(|t| t.parse::<toml::Table>().map_or(true, |t| t.contains_key(key)))
+}
+
 /// The config with every setting at its default, commented: what `:config` starts
 /// from and `:config_reset` writes (the README shows it, a test keeps them alike).
 pub const DEFAULT: &str = include_str!("default_config.toml");

@@ -1,5 +1,6 @@
 //! Catppuccin Mocha palette (as lazyissue; the grounds a step darker) and file icons.
 use ratatui::style::Color;
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::OnceLock;
 
 /// The grounds, each a step darker than Mocha has them, for more contrast: the main one is its
@@ -102,6 +103,7 @@ pub fn limit_colors(buf: &mut ratatui::buffer::Buffer) {
 /// How icons are drawn: Nerd Font glyphs, emoji, or plain ASCII.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
+#[repr(u8)]
 pub enum IconStyle {
     #[default]
     Nerd,
@@ -109,15 +111,41 @@ pub enum IconStyle {
     Ascii,
 }
 
-static STYLE: OnceLock<IconStyle> = OnceLock::new();
+impl IconStyle {
+    /// As the config has it.
+    pub fn name(self) -> &'static str {
+        match self {
+            IconStyle::Nerd => "nerd",
+            IconStyle::Emoji => "emoji",
+            IconStyle::Ascii => "ascii",
+        }
+    }
+}
+
+/// The style now (an [`IconStyle`] as a number): the icons question changes it.
+static STYLE: AtomicU8 = AtomicU8::new(IconStyle::Nerd as u8);
+
+/// `LF_NO_ICONS`: plain ones, whatever the config says.
+pub fn no_icons() -> bool {
+    static SET: OnceLock<bool> = OnceLock::new();
+    *SET.get_or_init(|| std::env::var("LF_NO_ICONS").is_ok())
+}
 
 pub fn set_icon_style(s: IconStyle) {
-    let _ = STYLE.set(if std::env::var("LF_NO_ICONS").is_ok() { IconStyle::Ascii } else { s });
+    STYLE.store(s as u8, Ordering::Relaxed);
 }
 
 pub fn icon_style() -> IconStyle {
-    *STYLE.get_or_init(|| if std::env::var("LF_NO_ICONS").is_ok() { IconStyle::Ascii } else { IconStyle::Nerd })
+    match STYLE.load(Ordering::Relaxed) {
+        _ if no_icons() => IconStyle::Ascii,
+        s if s == IconStyle::Emoji as u8 => IconStyle::Emoji,
+        s if s == IconStyle::Ascii as u8 => IconStyle::Ascii,
+        _ => IconStyle::Nerd,
+    }
 }
+
+/// A folder, a picture and a note in the Nerd Font, for the question whether they show.
+pub const NERD_SAMPLE: [&str; 3] = ["\u{f07b}", "\u{f03e}", "\u{f001}"];
 
 /// What kind of file this is, by extension: decides icon, color and preview.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

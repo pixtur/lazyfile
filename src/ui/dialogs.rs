@@ -382,6 +382,27 @@ pub(super) fn draw_keep_folders(f: &mut Frame, list: Rect, main: Rect, app: &App
     );
 }
 
+/// Do the icons show? Each answer with what it gives.
+pub(super) fn draw_icons(f: &mut Frame, main: Rect) {
+    let text = |s: &'static str| Line::styled(s, fg(SUBTEXT));
+    let [folder, picture, note] = crate::theme::NERD_SAMPLE;
+    let mut lines = vec![
+        Line::raw(""),
+        Line::from(vec![Span::styled(format!("   {folder}   {picture}   {note}   "), fg(BLUE).bold()), Span::styled("a folder, a picture, a music note?", fg(TEXT))]),
+        Line::raw(""),
+        text("   Boxes, question marks or nothing there:"),
+        text("   the terminal's font has no icons."),
+        Line::raw(""),
+    ];
+    for (k, d) in [("y enter", "they show"), ("e", "use emoji instead: 📁 🎵 📦"), ("p", "plain, without icons"), ("esc", "leave it (:icons asks again)")] {
+        lines.push(Line::from(vec![Span::styled(format!("   {k:<9}"), fg(LAVENDER).bold()), Span::styled(d, fg(SUBTEXT))]));
+    }
+    let w = lines.iter().map(|l| l.width()).max().unwrap_or(40) as u16 + 5;
+    let r = centered(main, w, lines.len() as u16 + 2);
+    f.render_widget(Clear, r);
+    f.render_widget(Paragraph::new(lines).block(panel_block(LAVENDER).style(Style::default().bg(BASE)).title(Span::styled(" Do you see these icons? ", fg(LAVENDER).bold()))), r);
+}
+
 /// Quit asked while something runs: what runs, and the three ways on.
 pub(super) fn draw_quit_busy(f: &mut Frame, list: Rect, main: Rect, app: &App) {
     let mut lines = vec![Line::raw("")];

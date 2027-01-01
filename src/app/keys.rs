@@ -84,7 +84,7 @@ impl App {
 
     /// Whether Ctrl+C has no other meaning here.
     pub(crate) fn ctrl_c_stops(&self) -> bool {
-        !matches!(self.mode, Mode::Edit(_) | Mode::Confirm { .. } | Mode::QuitBusy) && !(matches!(self.mode, Mode::Command) && self.cmd.running()) && !matches!(&self.mode, Mode::Compare(c) if c.asking.is_some())
+        !matches!(self.mode, Mode::Edit(_) | Mode::Confirm { .. } | Mode::QuitBusy | Mode::Icons) && !(matches!(self.mode, Mode::Command) && self.cmd.running()) && !matches!(&self.mode, Mode::Compare(c) if c.asking.is_some())
     }
 
     fn handle_key(&mut self, k: KeyEvent) {
@@ -193,6 +193,7 @@ impl App {
             crate::keymap::Target::Named("select_missing") => self.select_missing(Want::Missing),
             crate::keymap::Target::Named("select_doubles") => self.select_missing(Want::Doubles),
             crate::keymap::Target::Named("uncollect") => self.uncollect(),
+            crate::keymap::Target::Named("icons") => self.ask_icons(),
             crate::keymap::Target::Named("config") => self.open_config(),
             crate::keymap::Target::Named("config_reset") => self.reset_config(),
             crate::keymap::Target::Named(n) => self.fail(format!("{n}: not built yet")),
@@ -296,6 +297,56 @@ impl App {
             self.mode = Mode::Confirm { question: question.join(" "), request, dont_ask: false };
         }
         Ok(())
+    }
+
+    /// At the first start (no session kept yet, and the config doesn't say which icons):
+    /// whether the terminal's font has them, which can't be found out.
+    pub fn ask_icons_at_first(&mut self) {
+        let new = self.session_path.as_ref().is_some_and(|f| !f.exists());
+        let chosen = self.config_path.as_ref().is_some_and(|p| crate::config::sets(p, "icons"));
+        if new && !chosen && !crate::theme::no_icons() {
+            self.mode = Mode::Icons;
+        }
+    }
+
+    /// `:icons`: the same question, asked again.
+    pub(super) fn ask_icons(&mut self) {
+        if crate::theme::no_icons() {
+            return self.fail("LF_NO_ICONS is set: no icons until lazyfile starts without it");
+        }
+        self.mode = Mode::Icons;
+    }
+
+    pub(super) fn on_icons_key(&mut self, k: KeyEvent) {
+        use crate::theme::IconStyle;
+        let style = match k.code {
+            KeyCode::Char('y' | 'Y') | KeyCode::Enter => IconStyle::Nerd,
+            KeyCode::Char('e' | 'E') => IconStyle::Emoji,
+            KeyCode::Char('p' | 'P') => IconStyle::Ascii,
+            KeyCode::Esc => {
+                self.mode = Mode::Normal;
+                return self.info(":icons asks again");
+            }
+            _ => return,
+        };
+        self.mode = Mode::Normal;
+        if style == self.cfg.icons {
+            return;
+        }
+        self.cfg.icons = style;
+        // (one for the whole program: the tests, side by side, would change each other's)
+        if !cfg!(test) {
+            crate::theme::set_icon_style(style);
+        }
+        // the preview has icons of its own
+        self.preview_asked = None;
+        self.ask_preview();
+        let font = if style == IconStyle::Nerd { "" } else { "\nFor the full icons: install a Nerd Font (nerdfonts.com), pick it in the terminal's settings, then :icons" };
+        let Some(p) = self.config_path.clone() else { return };
+        match crate::config::set_line(&p, "icons", &format!("\"{}\"", style.name())) {
+            Ok(()) => self.info(format!("icons = \"{}\" in {}{font}", style.name(), crate::ui::tilde(&p))),
+            Err(e) => self.fail(format!("Only until lazyfile quits: {} can't be written ({e})", crate::ui::tilde(&p))),
+        }
     }
 
     /// `:config_reset`: the config file back to the defaults, saved like a quick edit (the

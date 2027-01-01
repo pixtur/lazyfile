@@ -10742,3 +10742,41 @@ fn the_tutorial_video_leads_the_help_and_says_its_address() {
     app.on_key(key(KeyCode::Enter));
     assert!(app.message.as_ref().is_some_and(|m| m.0.contains(crate::help::TUTORIAL)), "{:?}", app.message);
 }
+
+#[test]
+fn the_first_start_asks_whether_the_icons_show() {
+    use crate::theme::IconStyle;
+    let (d, mut app) = fixture();
+    let config = d.path().join("side/config.toml");
+    app.ask_icons_at_first();
+    assert!(matches!(app.mode, Mode::Icons));
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 24)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let screen: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
+    assert!(screen.contains("Do you see these icons?") && screen.contains("a folder, a picture, a music note?") && screen.contains(":icons asks again"), "{screen}");
+    // other keys do nothing; "they show" changes nothing, and writes nothing
+    app.on_key(ch('x'));
+    assert!(matches!(app.mode, Mode::Icons));
+    app.on_key(key(KeyCode::Enter));
+    assert!(matches!(app.mode, Mode::Normal) && !config.exists());
+    // emoji: at once, and in the config; the rest of it stays
+    std::fs::write(&config, "wrap = false\n").unwrap();
+    app.ask_icons_at_first();
+    app.on_key(ch('e'));
+    assert!(matches!(app.mode, Mode::Normal) && app.cfg.icons == IconStyle::Emoji);
+    assert_eq!(std::fs::read_to_string(&config).unwrap(), "icons = \"emoji\"\nwrap = false\n");
+    // chosen in the config: not asked; `:icons` asks again
+    app.ask_icons_at_first();
+    assert!(matches!(app.mode, Mode::Normal));
+    app.on_key(ch(':'));
+    type_text(&mut app, "icons");
+    app.on_key(key(KeyCode::Enter));
+    assert!(matches!(app.mode, Mode::Icons));
+    app.on_key(ch('y'));
+    assert_eq!(std::fs::read_to_string(&config).unwrap(), "icons = \"nerd\"\nwrap = false\n");
+    // not the first start
+    std::fs::remove_file(&config).unwrap();
+    app.save_session();
+    app.ask_icons_at_first();
+    assert!(matches!(app.mode, Mode::Normal));
+}

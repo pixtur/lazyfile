@@ -43,6 +43,9 @@ impl Term {
         for v in ["CONFIG", "STATE", "CACHE", "DATA"] {
             cmd.env(format!("XDG_{v}_HOME"), dir.path().join(v));
         }
+        // (the icons are chosen: no question at the first start)
+        std::fs::create_dir_all(dir.path().join("CONFIG/lazyfile")).unwrap();
+        std::fs::write(dir.path().join("CONFIG/lazyfile/config.toml"), "icons = \"nerd\"\n").unwrap();
         let child = cmd.stdin(Stdio::from(side.try_clone().unwrap())).stdout(Stdio::from(side.try_clone().unwrap())).stderr(Stdio::from(side)).spawn().unwrap();
         let mut t = Term { child, pty, dir };
         // it's up once a key gets through

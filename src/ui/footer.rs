@@ -788,6 +788,8 @@ pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
         &[("enter", "keep originals"), ("ctrl-t", "trash originals"), ("→", "edit path"), ("tab", "complete"), ("esc", "cancel")]
     } else if let Mode::Input { .. } = app.mode {
         &[("enter", "ok"), ("esc", "cancel"), ("tab", "complete"), ("ctrl-u", "clear")]
+    } else if let Mode::Icons = app.mode {
+        &[("y/enter", "they show"), ("e", "emoji"), ("p", "plain"), ("esc", "leave it")]
     } else if let Mode::KeepOrTrash { .. } = app.mode {
         &[("enter", "keep"), ("t", "trash"), ("esc", "cancel")]
     } else if let Mode::KeepFolders { .. } = app.mode {

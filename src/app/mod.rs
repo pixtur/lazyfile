@@ -230,6 +230,8 @@ pub enum Mode {
     Confirm { question: String, request: Request, dont_ask: bool },
     /// Quit asked while operations run: wait for them, stop them, or keep working.
     QuitBusy,
+    /// Do the icons show? At the first start, and `:icons`.
+    Icons,
     /// Names exist in the target folder: skip, overwrite or keep both.
     Conflict { request: Request, clashes: Vec<PathBuf> },
     /// A copy or move refused for names the target can't hold (nothing was copied):

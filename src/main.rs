@@ -202,6 +202,7 @@ fn main() -> Result<()> {
 
     let mut terminal = init_terminal();
     setup_images(&mut app);
+    app.ask_icons_at_first();
     let tx = app.tx.clone();
     let tx2 = app.tx.clone();
     drives::watch(
