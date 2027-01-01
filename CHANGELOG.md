@@ -13,6 +13,9 @@
   (`≈`), as renamed ones are. `>` or `<` copies one across, beside the other.
 - `Ctrl+G` with several files and `ripdrag`: they are dragged all together, as on Windows (its
   window dragged them one by one).
+- `:setup` shows whether ffmpeg, poppler and a Nerd Font are there, installs what's missing
+  (Homebrew, or pacman on Arch; the command is shown first), and says where your terminal has
+  its font setting.
 - The first start asks whether the icons show, as not every font has them: if not, emoji or
   none. `:icons` asks again.
 - The jump list no longer starts without bookmarks: the first time, your home folder (`~`) and

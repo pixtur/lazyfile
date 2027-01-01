@@ -46,6 +46,7 @@ mod snapshot;
 mod bookmarks;
 mod phones;
 mod session;
+mod setup;
 mod taken;
 mod theme;
 mod ui;
@@ -426,6 +427,7 @@ fn run_loop(terminal: &mut DefaultTerminal, app: &mut App, direct: &mut kitty::D
         if let Some((command, dir)) = app.shell.take() {
             run_in_terminal(terminal, &command, &dir);
             app.reload();
+            app.setup_again();
         }
         if app.quit {
             return Ok(());

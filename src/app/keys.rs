@@ -84,7 +84,7 @@ impl App {
 
     /// Whether Ctrl+C has no other meaning here.
     pub(crate) fn ctrl_c_stops(&self) -> bool {
-        !matches!(self.mode, Mode::Edit(_) | Mode::Confirm { .. } | Mode::QuitBusy | Mode::Icons) && !(matches!(self.mode, Mode::Command) && self.cmd.running()) && !matches!(&self.mode, Mode::Compare(c) if c.asking.is_some())
+        !matches!(self.mode, Mode::Edit(_) | Mode::Confirm { .. } | Mode::QuitBusy | Mode::Icons | Mode::Setup(_)) && !(matches!(self.mode, Mode::Command) && self.cmd.running()) && !matches!(&self.mode, Mode::Compare(c) if c.asking.is_some())
     }
 
     fn handle_key(&mut self, k: KeyEvent) {
@@ -202,6 +202,7 @@ impl App {
             crate::keymap::Target::Named("select_doubles") => self.select_missing(Want::Doubles),
             crate::keymap::Target::Named("uncollect") => self.uncollect(),
             crate::keymap::Target::Named("icons") => self.ask_icons(),
+            crate::keymap::Target::Named("setup") => self.mode = Mode::Setup(crate::setup::Setup::look()),
             crate::keymap::Target::Named("config") => self.open_config(),
             crate::keymap::Target::Named("config_reset") => self.reset_config(),
             crate::keymap::Target::Named(n) => self.fail(format!("{n}: not built yet")),
@@ -331,6 +332,7 @@ impl App {
             KeyCode::Char('y' | 'Y') | KeyCode::Enter => IconStyle::Nerd,
             KeyCode::Char('e' | 'E') => IconStyle::Emoji,
             KeyCode::Char('p' | 'P') => IconStyle::Ascii,
+            KeyCode::Char('s' | 'S') => return self.mode = Mode::Setup(crate::setup::Setup::look()),
             KeyCode::Esc => {
                 self.mode = Mode::Normal;
                 return self.info(":icons asks again");
@@ -347,14 +349,63 @@ impl App {
             crate::theme::set_icon_style(style);
         }
         // the preview has icons of its own
-        self.preview_asked = None;
-        self.ask_preview();
-        let font = if style == IconStyle::Nerd { "" } else { "\nFor the full icons: install a Nerd Font (nerdfonts.com), pick it in the terminal's settings, then :icons" };
+        self.previews_again();
+        let font = if style == IconStyle::Nerd { "" } else { "\n:setup helps with the font for the full icons" };
         let Some(p) = self.config_path.clone() else { return };
         match crate::config::set_line(&p, "icons", &format!("\"{}\"", style.name())) {
             Ok(()) => self.info(format!("icons = \"{}\" in {}{font}", style.name(), crate::ui::tilde(&p))),
             Err(e) => self.fail(format!("Only until lazyfile quits: {} can't be written ({e})", crate::ui::tilde(&p))),
         }
+    }
+
+    /// `:setup`: install what's missing, see where the font is set, then try the icons.
+    pub(super) fn on_setup_key(&mut self, k: KeyEvent) {
+        let Mode::Setup(s) = &mut self.mode else { return };
+        match k.code {
+            KeyCode::Enter if s.font_page => self.ask_icons_after_setup(),
+            KeyCode::Enter => match s.command() {
+                // (the popup waits: `setup_again`)
+                Some(c) => self.shell = Some((crate::setup::in_terminal(&c), self.cwd.clone())),
+                None => s.font_page = true,
+            },
+            KeyCode::Char('f' | 'F') => s.font_page = true,
+            KeyCode::Left | KeyCode::Backspace if s.font_page => s.font_page = false,
+            KeyCode::Esc => self.mode = Mode::Normal,
+            _ => {}
+        }
+    }
+
+    fn ask_icons_after_setup(&mut self) {
+        self.mode = Mode::Normal;
+        self.ask_icons();
+    }
+
+    /// Back from the terminal: with `:setup` open, look what is there now. The font new:
+    /// on to where it is set.
+    pub fn setup_again(&mut self) {
+        if matches!(self.mode, Mode::Setup(_)) {
+            self.setup_now(crate::setup::Setup::look());
+        }
+    }
+
+    pub(super) fn setup_now(&mut self, mut now: crate::setup::Setup) {
+        use crate::setup::Part;
+        let Mode::Setup(before) = &self.mode else { return };
+        now.font_page = before.missing.contains(&Part::Font) && !now.missing.contains(&Part::Font);
+        let still: Vec<&str> = now.missing.iter().map(|p| p.name()).collect();
+        if !still.is_empty() {
+            self.fail(format!("Still missing: {}", still.join(", ")));
+        }
+        self.mode = Mode::Setup(now);
+        // previews made without the programs: again
+        self.previews_again();
+    }
+
+    /// The previews made so far don't hold any more: the shown one is made again.
+    fn previews_again(&mut self) {
+        crate::preview::start_over();
+        self.preview_asked = None;
+        self.ask_preview();
     }
 
     /// `:config_reset`: the config file back to the defaults, saved like a quick edit (the

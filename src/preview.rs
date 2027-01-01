@@ -207,13 +207,14 @@ fn worker(pool: &(Mutex<Pool>, Condvar), ahead: usize, make: fn(&Request) -> Pre
         };
         p.making.push((r.clone(), later));
         drop(p);
+        let round = round();
         let made = Arc::new(make(&r));
         p = match pool.0.lock() {
             Ok(p) => p,
             Err(_) => return,
         };
         p.making.retain(|(m, _)| !m.same(&r));
-        p.cache.put(&r, made.clone());
+        p.cache.put(&r, made.clone(), round);
         if p.wanted.as_ref().is_some_and(|w| w.same(&r)) {
             p.wanted = None;
             (p.out)(made);
@@ -226,17 +227,25 @@ fn worker(pool: &(Mutex<Pool>, Condvar), ahead: usize, make: fn(&Request) -> Pre
 type CacheKey = (PathBuf, u32);
 
 struct Cache {
-    /// (path, page) → (preview, pixel size it was made for).
-    map: HashMap<CacheKey, (Arc<Preview>, (u32, u32))>,
+    /// By path and page.
+    map: HashMap<CacheKey, Made>,
     order: Vec<CacheKey>,
+}
+
+struct Made {
+    preview: Arc<Preview>,
+    /// The pixel size it was made for.
+    px: (u32, u32),
+    /// The [`round`] it was made in.
+    round: u32,
 }
 
 impl Cache {
     fn get(&self, r: &Request) -> Option<Arc<Preview>> {
-        self.map.get(&(r.path.clone(), r.page)).filter(|(p, px)| p.modified == r.modified && *px == r.max_px && (p.encoded.is_some() || r.encode == Encode::No || !matches!(p.body, Body::Image(_)))).map(|(p, _)| p.clone())
+        self.map.get(&(r.path.clone(), r.page)).filter(|m| m.round == round() && m.preview.modified == r.modified && m.px == r.max_px && (m.preview.encoded.is_some() || r.encode == Encode::No || !matches!(m.preview.body, Body::Image(_)))).map(|m| m.preview.clone())
     }
-    fn put(&mut self, r: &Request, p: Arc<Preview>) {
-        self.map.insert((r.path.clone(), r.page), (p, r.max_px));
+    fn put(&mut self, r: &Request, p: Arc<Preview>, round: u32) {
+        self.map.insert((r.path.clone(), r.page), Made { preview: p, px: r.max_px, round });
         let key = (r.path.clone(), r.page);
         self.order.retain(|x| *x != key);
         self.order.push(key);
@@ -890,8 +899,25 @@ fn gps_text(lat: f64, lon: f64) -> String {
 
 // ----- external tools -----
 
+static FOUND: OnceLock<std::sync::Mutex<HashMap<String, bool>>> = OnceLock::new();
+
+/// Counts up when the previews made so far no longer hold ([`start_over`]).
+static ROUND: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+fn round() -> u32 {
+    ROUND.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Programs were installed, or the icons changed: look for the programs again, and make
+/// the previews again.
+pub fn start_over() {
+    ROUND.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    if let Some(m) = FOUND.get() {
+        m.lock().unwrap().clear();
+    }
+}
+
 pub fn have(tool: &str) -> bool {
-    static FOUND: OnceLock<std::sync::Mutex<HashMap<String, bool>>> = OnceLock::new();
     let m = FOUND.get_or_init(Default::default);
     let mut m = m.lock().unwrap();
     *m.entry(tool.to_string()).or_insert_with(|| Command::new(tool).arg("-version").output().is_ok() || Command::new(tool).arg("-v").output().is_ok())
@@ -1002,7 +1028,7 @@ fn pdf(path: &Path, page: u32, p: &mut Preview) {
     }
     let page = p.pages.map_or(page, |n| page.min(n.saturating_sub(1)));
     if !have("pdftoppm") {
-        p.facts.push(("Preview".into(), "install poppler (pdftoppm) for a picture".into()));
+        p.facts.push(("Preview".into(), "needs poppler (:setup)".into()));
         return;
     }
     if let Some(img) = pdf_page(path, page, 1200) {
@@ -1114,7 +1140,7 @@ fn video(path: &Path, step: u32, fit: (u32, u32), p: &mut Preview) {
     let duration = media_facts(path, p);
     place_facts(path, p);
     if !have("ffmpeg") {
-        p.facts.push(("Preview".into(), "install ffmpeg for a picture".into()));
+        p.facts.push(("Preview".into(), "needs ffmpeg (:setup)".into()));
         return;
     }
     // scrubbing: where we are, as a little timeline

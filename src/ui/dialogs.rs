@@ -394,13 +394,68 @@ pub(super) fn draw_icons(f: &mut Frame, main: Rect) {
         text("   the terminal's font has no icons."),
         Line::raw(""),
     ];
-    for (k, d) in [("y enter", "they show"), ("e", "use emoji instead: 📁 🎵 📦"), ("p", "plain, without icons"), ("esc", "leave it (:icons asks again)")] {
+    for (k, d) in [("y enter", "they show"), ("e", "use emoji instead: 📁 🎵 📦"), ("p", "plain, without icons"), ("s", "set them up: install the font"), ("esc", "leave it (:icons asks again)")] {
         lines.push(Line::from(vec![Span::styled(format!("   {k:<9}"), fg(LAVENDER).bold()), Span::styled(d, fg(SUBTEXT))]));
     }
     let w = lines.iter().map(|l| l.width()).max().unwrap_or(40) as u16 + 5;
     let r = centered(main, w, lines.len() as u16 + 2);
     f.render_widget(Clear, r);
     f.render_widget(Paragraph::new(lines).block(panel_block(LAVENDER).style(Style::default().bg(BASE)).title(Span::styled(" Do you see these icons? ", fg(LAVENDER).bold()))), r);
+}
+
+/// `:setup`: what's there, the command for the rest; or where the font is set.
+pub(super) fn draw_setup(f: &mut Frame, main: Rect, s: &crate::setup::Setup) {
+    use crate::setup::Part;
+    let text = |s: String| Line::styled(format!("   {s}"), fg(SUBTEXT));
+    let mut lines = vec![Line::raw("")];
+    let keys: Vec<(&str, String)>;
+    let title = if s.font_page {
+        if s.remote {
+            lines.push(text("(on the computer in front of you, not over SSH)".into()));
+        }
+        lines.push(text("Any font with \"Nerd Font\" in its name has the icons.".into()));
+        lines.push(Line::raw(""));
+        lines.extend(s.terminal.steps().iter().map(|t| Line::styled(format!("   {t}"), fg(TEXT))));
+        lines.push(Line::raw(""));
+        lines.push(text("Not in the list? Restart the terminal.".into()));
+        keys = vec![("enter", "done: do the icons show?".into()), ("←", "back".into()), ("esc", "close (:setup opens this again)".into())];
+        format!(" Set the font in {} ", s.terminal.name())
+    } else {
+        for p in Part::ALL {
+            let missing = s.missing.contains(&p);
+            let (mark, state, c) = match p {
+                Part::Font if s.remote => ("·", "on the computer in front of you", OVERLAY0),
+                _ if missing => ("×", "missing", PEACH),
+                _ => ("✓", "installed", GREEN),
+            };
+            lines.push(Line::from(vec![Span::styled(format!("   {mark} "), fg(c).bold()), Span::styled(format!("{:<11}", p.name()), fg(TEXT).bold()), Span::styled(format!("{:<32}", p.what()), fg(SUBTEXT)), Span::styled(state, fg(c))]));
+        }
+        lines.push(Line::raw(""));
+        match s.command() {
+            Some(c) => {
+                lines.push(text("This runs in the terminal:".into()));
+                lines.extend(c.split(" && ").map(|c| Line::styled(format!("   {c}"), fg(TEXT).bold())));
+                lines.push(Line::raw(""));
+                keys = vec![("enter", "run it".into()), ("f", "where to set the font".into()), ("esc", "close".into())];
+            }
+            None => {
+                if !s.missing.is_empty() {
+                    lines.push(text("No package manager lazyfile knows here. By hand:".into()));
+                    lines.extend(s.missing.iter().map(|p| Line::from(vec![Span::styled(format!("   {:<11}", p.name()), fg(SUBTEXT)), Span::styled(p.site(), fg(TEXT))])));
+                    lines.push(Line::raw(""));
+                }
+                keys = vec![("enter", "where to set the font".into()), ("esc", "close".into())];
+            }
+        }
+        " Set up previews and icons ".to_string()
+    };
+    for (k, d) in keys {
+        lines.push(Line::from(vec![Span::styled(format!("   {k:<9}"), fg(LAVENDER).bold()), Span::styled(d, fg(SUBTEXT))]));
+    }
+    let w = lines.iter().map(|l| l.width()).max().unwrap_or(40) as u16 + 5;
+    let r = centered(main, w, lines.len() as u16 + 2);
+    f.render_widget(Clear, r);
+    f.render_widget(Paragraph::new(lines).block(panel_block(LAVENDER).style(Style::default().bg(BASE)).title(Span::styled(title, fg(LAVENDER).bold()))), r);
 }
 
 /// Quit asked while something runs: what runs, and the three ways on.

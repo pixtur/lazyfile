@@ -103,12 +103,16 @@ Ready-made binaries for Linux, macOS and Windows are on the
 [packaging](packaging/README.md).
 
 A [Nerd Font](https://www.nerdfonts.com/) gives the file icons. The first start asks whether
-they show, and offers emoji or none instead; `:icons` asks again (or set `icons` in the
+they show, and offers emoji, none, or to set them up; `:icons` asks again (or set `icons` in the
 config, or `LF_NO_ICONS=1`).
 
 Optional tools make the preview richer: `ffmpeg`/`ffprobe` (video frames and facts),
 `pdftoppm`/`pdfinfo` from poppler (PDF pages), `ripdrag` or `dragon-drop` (drag and drop
 into other apps; on Windows it needs nothing extra).
+
+**`:setup`** shows which of ffmpeg, poppler and a Nerd Font are missing and the command that
+installs them, with Homebrew on macOS and pacman on Arch. `Enter` runs it in the terminal;
+elsewhere it has the links. Then it says where your terminal has its font setting.
 
 ### On macOS
 
@@ -124,9 +128,9 @@ sudo mv lazyfile /usr/local/bin/
 lazyfile
 ```
 
-If the icons show as `?` in a box, the terminal's font lacks them. Install a Nerd Font,
-e.g. `brew install --cask font-jetbrains-mono-nerd-font`, and pick it in Terminal under
-**Settings** → **Profiles** → **Font**; or choose emoji with `:icons`.
+If the icons show as `?` in a box, the terminal's font lacks them. `:setup` helps, or by hand:
+install a Nerd Font, e.g. `brew install --cask font-jetbrains-mono-nerd-font`, and pick it in Terminal under
+**Settings** → **Profiles** → **Text** → **Font**; or choose emoji with `:icons`.
 
 The Terminal app before macOS 26 has only 256 colors; lazyfile notices and uses the nearest
 ones. If the colors look wrong elsewhere (over SSH, say), set `colors = "256"`.

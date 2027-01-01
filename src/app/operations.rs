@@ -1336,7 +1336,7 @@ impl App {
 
     pub(super) fn on_mode_key(&mut self, k: KeyEvent) {
         // F1 in a mode: the command panel with its keys first
-        if k.code == KeyCode::F(1) && !matches!(self.mode, Mode::Normal | Mode::Command | Mode::Confirm { .. } | Mode::QuitBusy | Mode::Icons) {
+        if k.code == KeyCode::F(1) && !matches!(self.mode, Mode::Normal | Mode::Command | Mode::Confirm { .. } | Mode::QuitBusy | Mode::Icons | Mode::Setup(_)) {
             return self.open_mode_help();
         }
         // `?` too, where it would mean nothing typed
@@ -1407,6 +1407,7 @@ impl App {
             }
             Mode::QuitBusy => self.on_quit_busy_key(k),
             Mode::Icons => self.on_icons_key(k),
+            Mode::Setup(_) => self.on_setup_key(k),
             Mode::KeepOrTrash { .. } => match k.code {
                 KeyCode::Enter | KeyCode::Char('k' | 'K' | 't' | 'T') => {
                     let Mode::KeepOrTrash { keep, trash, .. } = std::mem::replace(&mut self.mode, Mode::Normal) else { return };

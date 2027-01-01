@@ -73,6 +73,7 @@ pub const ACTIONS: &[Action] = &[
     a("compare", "", "", "Two files selected: their differences. Two panels: compare their folders"),
     a("config", "", "", "Open the config file in quick edit (made with every default, commented, if there's none)"),
     a("config_reset", "", "", "The config file back to the defaults (the old one is kept for undo)"),
+    a("setup", "", "", "Set up previews and icons: installs ffmpeg, poppler and a Nerd Font (shows the command first), and says where the terminal's font is set"),
     a("icons", "", "", "Choose the icons: Nerd Font, emoji or none (asked at the first start)"),
     a("snapshot", "", "", "A snapshot of the selection or the focused folder (names, sizes, dates, checksums), written into the shown folder"),
     a("find_duplicates", "", "", "Find files with the same content in the focused folder (or this one), in the background"),
@@ -302,7 +303,7 @@ fn area_of(name: &str) -> Option<Area> {
         "two_panels" | "panel" | "swap_panel" | "swap_sides" | "compare" => TwoPanels,
         "index_drive" => Drives,
         "hidden" | "sort" | "invert" | "reload" | "wrap" => View,
-        "command_line" | "help" | "tutorial" | "config" | "config_reset" | "icons" | "quit" => App,
+        "command_line" | "help" | "tutorial" | "config" | "config_reset" | "setup" | "icons" | "quit" => App,
         _ => return None,
     })
 }

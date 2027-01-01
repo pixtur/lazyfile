@@ -10855,3 +10855,45 @@ fn the_us_layout_on_an_iso_keyboard_opens_the_jump_list_above_tab() {
     assert!(matches!(app.mode, Mode::History(_)));
     assert_eq!(app.cfg.shift_digits()[1], '@');
 }
+
+#[test]
+fn setup_shows_the_command_runs_it_and_goes_on_to_the_font() {
+    use crate::setup::{Manager, Part, Setup, Terminal};
+    let (_d, mut app) = fixture();
+    let screen = |app: &mut App| {
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 24)).unwrap();
+        term.draw(|f| crate::ui::draw(f, app)).unwrap();
+        term.backend().buffer().content().iter().map(|c| c.symbol()).collect::<String>()
+    };
+    let found = |missing: &[Part], manager| Setup { missing: missing.to_vec(), manager, remote: false, terminal: Terminal::Apple, font_page: false };
+    // from the icons question
+    app.mode = Mode::Icons;
+    app.on_key(ch('s'));
+    assert!(matches!(app.mode, Mode::Setup(_)));
+    // only Enter runs something, and what it runs is on the screen
+    app.mode = Mode::Setup(found(&[Part::Poppler, Part::Font], Some(Manager::Brew)));
+    let text = screen(&mut app);
+    assert!(text.contains("✓ ffmpeg") && text.contains("× poppler") && text.contains("brew install poppler ") && text.contains("brew install --cask font-jetbrains-mono-nerd-font"), "{text}");
+    app.on_key(ch('x'));
+    assert!(app.shell.is_none());
+    app.on_key(key(KeyCode::Enter));
+    let (command, _) = app.shell.take().expect("runs");
+    assert!(command.contains("brew install poppler && brew install --cask font-jetbrains-mono-nerd-font;"), "{command}");
+    // back: poppler failed, the font is there: said, and on to the font
+    app.setup_now(found(&[Part::Poppler], Some(Manager::Brew)));
+    assert!(app.message.as_ref().is_some_and(|m| m.0 == "Still missing: poppler"));
+    let text = screen(&mut app);
+    assert!(text.contains("Set the font in Terminal") && text.contains("Font: Change… → JetBrainsMono Nerd Font"), "{text}");
+    app.on_key(key(KeyCode::Left));
+    assert!(screen(&mut app).contains("× poppler"));
+    app.on_key(ch('f'));
+    app.on_key(key(KeyCode::Enter));
+    assert!(matches!(app.mode, Mode::Icons), "did it work?");
+    // no package manager: links, and Enter runs nothing
+    app.mode = Mode::Setup(found(&[Part::Ffmpeg], None));
+    assert!(screen(&mut app).contains("ffmpeg.org/download.html"));
+    app.on_key(key(KeyCode::Enter));
+    assert!(app.shell.is_none() && matches!(&app.mode, Mode::Setup(s) if s.font_page));
+    app.on_key(key(KeyCode::Esc));
+    assert!(matches!(app.mode, Mode::Normal));
+}

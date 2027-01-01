@@ -232,6 +232,8 @@ pub enum Mode {
     QuitBusy,
     /// Do the icons show? At the first start, and `:icons`.
     Icons,
+    /// `:setup`: programs and the icon font.
+    Setup(crate::setup::Setup),
     /// Names exist in the target folder: skip, overwrite or keep both.
     Conflict { request: Request, clashes: Vec<PathBuf> },
     /// A copy or move refused for names the target can't hold (nothing was copied):

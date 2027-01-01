@@ -384,6 +384,7 @@ fn draw_all(f: &mut Frame, app: &mut App) {
         Mode::KeepOrTrash { .. } => draw_keep_or_trash(f, list_full, main, app),
         Mode::QuitBusy => draw_quit_busy(f, list_full, main, app),
         Mode::Icons => draw_icons(f, main),
+        Mode::Setup(s) => draw_setup(f, main, s),
         Mode::MultiRename(_) => {}
         _ => {}
     }
