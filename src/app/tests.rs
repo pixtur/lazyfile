@@ -9574,7 +9574,7 @@ fn the_jump_list_says_which_drives_have_an_index_and_adds_one() {
         term.draw(|f| crate::ui::draw(f, app)).unwrap();
         screen_row(&term, name)
     };
-    assert!(row(&mut app, "ONE").contains("ONE (add index)"), "{}", row(&mut app, "ONE"));
+    assert!(row(&mut app, "ONE").contains("(add index)  "), "{}", row(&mut app, "ONE"));
     assert!(row(&mut app, "ONE").contains(" free"), "beside its free space");
     assert!(!row(&mut app, "TWO").contains("index") && !row(&mut app, "BUILTIN").contains("index"), "only where one can be made, and helps");
     // a click on it, and Ctrl+X, ask for one (this drive has no device: said)
@@ -9602,7 +9602,7 @@ fn the_jump_list_says_which_drives_have_an_index_and_adds_one() {
         std::thread::sleep(Duration::from_millis(5));
     }
     let text = screen(&mut app);
-    assert!(text.contains("ONE (indexed)"), "{text}");
+    assert!(text.contains("(indexed)  "), "{text}");
 }
 
 /// A collection of two albums and a file elsewhere, opened.
@@ -10959,7 +10959,7 @@ fn ejecting_shows_the_time_left() {
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(140, 30)).unwrap();
     term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
     let text: String = term.backend().buffer().content().iter().map(|c| c.symbol()).collect();
-    assert!(text.contains("STICK (writing… a few s left)"), "{text}");
+    assert!(text.contains("(writing… a few s left)"), "{text}");
     drop(doing);
     assert_eq!(app.write_note(&stick).as_deref(), Some("ejecting…"), "not known, or about over");
     app.ejecting.clear();
@@ -11022,4 +11022,46 @@ fn the_eject_icon_before_a_drive_in_the_path() {
     app.drives = vec![disk(true)];
     screen_text(&mut app);
     assert_eq!(eject(&app), None);
+}
+
+#[test]
+fn what_a_click_does_beside_the_name_stands_out() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    app.on_msg(Msg::Drives(vec![crate::drives::Drive { root: r.join("src"), label: "STICK".into(), fs: "vfat".into(), dev: String::new(), free: 1, total: 2, read_only: false, internal: false }]));
+    app.indexable = vec![r.join("src")];
+    backtick(&mut app);
+    // (drawn at the size the grounds are looked at)
+    ground(&mut app, Rect::default());
+    let index = area_of(&app, |c| matches!(c, OnClick::Index(_))).expect("an offer");
+    let row = app.hits.jump_rows.iter().map(|(r, _)| *r).find(|r| r.y == index.y).unwrap();
+    assert!(index.x > row.x + row.width / 2, "away from the name: {index:?} in {row:?}");
+    let star = area_of(&app, |c| matches!(c, OnClick::Bookmark(_))).expect("the row that adds this folder");
+    app.focused = true;
+    for at in [index, star] {
+        app.mouse = None;
+        let calm = ground(&mut app, at);
+        app.mouse = Some((at.x, at.y));
+        assert_ne!(ground(&mut app, at), calm);
+        assert_eq!(ground(&mut app, at), crate::theme::LAVENDER);
+    }
+    // on the name: the whole row, as before
+    app.mouse = Some((row.x + 4, row.y));
+    assert_ne!(ground(&mut app, index), crate::theme::LAVENDER);
+}
+
+#[test]
+fn ctrl_f_in_the_jump_list_searches_what_it_shows() {
+    let (d, mut app) = fixture();
+    let r = root(&d);
+    let ctrl_f = KeyEvent::new(KeyCode::Char('f'), KeyModifiers::CONTROL);
+    backtick(&mut app);
+    app.on_key(ctrl_f);
+    assert!(app.search().is_some() && app.cwd == r, "where you are");
+    app.on_key(key(KeyCode::Esc));
+    app.mode = Mode::Normal;
+    backtick(&mut app);
+    type_text(&mut app, &format!("{}/src", r.display()));
+    app.on_key(ctrl_f);
+    assert!(app.search().is_some() && app.cwd == r.join("src"), "{:?}", app.cwd);
 }

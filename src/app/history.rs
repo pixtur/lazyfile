@@ -728,6 +728,14 @@ impl App {
                 let Some(dest) = self.history_focused() else { return };
                 return self.jump_to_other_list(dest);
             }
+            // Ctrl+F: search in the folder the list beside shows
+            KeyCode::Char('f') if k.modifiers.contains(KeyModifiers::CONTROL) => {
+                if sending {
+                    return self.info("Pick where it goes first (Esc: not at all), then Ctrl+F searches");
+                }
+                self.jump_stay();
+                return self.start_search();
+            }
             // F7 / Ctrl+N: a new folder in the one under the cursor
             KeyCode::F(7) => return self.jump_new_folder(),
             KeyCode::Char('n') if k.modifiers.contains(KeyModifiers::CONTROL) => return self.jump_new_folder(),

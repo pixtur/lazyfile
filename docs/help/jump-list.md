@@ -15,6 +15,8 @@ bookmarks, the drives, and the folders you visited, newest first.
 - **A path** (starting with `.`, `~` or `/`, or holding a `/`) goes there: `Tab`
   completes, `Enter` goes.
 
+`Ctrl+F` finds files and folders below the folder the list beside shows.
+
 Bookmarks exist only because you added them:
 
 - `W` in the list, or `Insert` here, bookmarks a folder.

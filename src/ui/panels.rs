@@ -456,10 +456,6 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
         let free_w = if tight { 0 } else { free_w };
         let note = writing.map(|t| (std::borrow::Cow::Owned(t), false)).or_else(|| drive.and_then(|d| app.index_note(&d.root)).map(|(t, offer)| (t.into(), offer))).filter(|(t, _)| name.width() + t.width() + 4 + free_w <= w);
         let note_w = note.as_ref().map_or(0, |(t, _)| t.width() + 3);
-        if let Some((t, true)) = &note {
-            let x: usize = spans.iter().map(|s| s.width()).sum::<usize>() + name.width() + 1;
-            notes.push((i, x as u16, t.width() as u16 + 2, r.path.clone()));
-        }
         let w = w.saturating_sub(note_w);
         let here: String = if r.kind == JumpKind::Here || (r.path == origin && !typed && r.kind != JumpKind::Add) {
             " here".into()
@@ -514,12 +510,18 @@ pub(super) fn draw_history(f: &mut Frame, area: Rect, app: &mut App) {
             let (head, count) = name.split_at(if r.kind == JumpKind::Collection { name.find(" (").unwrap_or(name.len()) } else { name.len() });
             mark(head, if r.kind == JumpKind::Add { dim } else { bright }, &ranges(&r.label), 0, &mut spans);
             mark(count, dim, &ranges(&r.label), head.chars().count(), &mut spans);
+            spans.push(Span::styled(here, dim.italic()));
+            spans.push(Span::raw(" ".repeat(pad)));
+            // at the right, before the free space: away from the name, which is clicked to go
+            // there
             if let Some((t, offer)) = note {
+                if offer {
+                    let x: usize = spans.iter().map(|s| s.width()).sum::<usize>() + 1;
+                    notes.push((i, x as u16, t.width() as u16 + 2, r.path.clone()));
+                }
                 // (what can be done: a little brighter than what is)
                 spans.push(Span::styled(format!(" ({t})"), if offer { fg(if marked { LAVENDER } else { blend(LAVENDER, bg, 0.6) }) } else { dim.italic() }));
             }
-            spans.push(Span::styled(here, dim.italic()));
-            spans.push(Span::raw(" ".repeat(pad)));
             let low = drive.filter(|d| !d.read_only).map(|d| free_color(d.free_share(), app.cfg.drive_low_free)).filter(|c| *c != OVERLAY0);
             mark(&parent, low.map_or(dim, |c| dim.fg(c)), &[], 0, &mut spans);
             spans.push(Span::styled(more, dim));        } else {

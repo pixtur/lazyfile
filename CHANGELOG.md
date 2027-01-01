@@ -28,6 +28,9 @@
 - Ejecting on Linux: the drive stays in the jump list, with the spinner, until the last file is
   written. It vanished when unmounting began, and a stick pulled out then had empty files on
   it. What couldn't be written is an error now, and quitting meanwhile warns first.
+- `Ctrl+F` in the jump list searches in the folder the list beside shows.
+- Jump list: a drive's `(add index)` stands at the right, away from its name, and it and the
+  star that makes a bookmark stand out under the mouse, so neither is clicked by accident.
 - An eject icon before the name of an external drive in the path above the lists: a click ejects
   it.
 - The jump list says when a drive is being written to, and the time left: `(writing… ~30s left)`.

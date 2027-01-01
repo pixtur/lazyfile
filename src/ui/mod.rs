@@ -232,9 +232,15 @@ fn light_hovered(f: &mut Frame, app: &App) {
         }
     }
     let Some((r, danger)) = app.mouse.filter(|_| app.focused).and_then(|(x, y)| app.clickable(x, y)) else { return };
+    let own = app.mouse.is_some_and(|(x, y)| app.click_of_its_own(x, y));
     let buf = f.buffer_mut();
     for at in r.intersection(buf.area).positions() {
         let cell = &mut buf[at];
+        // (not what a click on the rest of the row does: it stands out)
+        if own {
+            cell.set_style(Style::default().fg(BASE).bg(LAVENDER).add_modifier(Modifier::BOLD).remove_modifier(Modifier::DIM));
+            continue;
+        }
         let ground = if let Color::Rgb(..) = cell.bg { cell.bg } else { BASE };
         // (the tab of a bookmark is bright already)
         let bright = matches!(ground, Color::Rgb(r, g, b) if r as u16 + g as u16 + b as u16 > 330);

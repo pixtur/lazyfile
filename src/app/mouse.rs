@@ -75,6 +75,12 @@ impl App {
         }
     }
 
+    /// A click here does something else than one on the rest of its row in the jump list,
+    /// where that would be a surprise: a drive's index, a bookmark made.
+    pub(crate) fn click_of_its_own(&self, x: u16, y: u16) -> bool {
+        self.hits.areas.iter().rev().find(|(r, _)| r.contains((x, y).into())).is_some_and(|(_, c)| matches!(c, OnClick::Index(_) | OnClick::Bookmark(_)))
+    }
+
     /// The jump list is open to go somewhere (not to move or copy there): what is beside it
     /// takes clicks.
     fn list_beside_jump(&self) -> bool {

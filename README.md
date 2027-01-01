@@ -433,6 +433,7 @@ the active list. No row is focused when it opens: the list still shows where you
   the jump list and goes there; the wheel scrolls the list and leaves it open.
 - **`Ctrl+E` on a drive** ejects it (see [Drives](#drives)). `Del` never does. `Ctrl+X` gives it an
   index.
+- **`Ctrl+F`** closes the jump list and searches in the folder the list beside shows.
 - Capital letters don't filter (the filter ignores case); `Shift+Q` quits lazyfile.
 - `W` in the list bookmarks the focused folder (on a file: the one shown) in the same way.
   `W` on a bookmarked folder removes the bookmark, and once more brings it back as it was.
