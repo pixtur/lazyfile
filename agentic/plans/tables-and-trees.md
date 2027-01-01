@@ -1,0 +1,44 @@
+# Plan: CSV as a table, JSON as a tree
+
+Written 2027-01-01. Nothing built yet.
+
+## Goal
+
+Look into a `.csv` or `.json` in the preview without opening another program: see its columns
+and its shape, find a row or a key, copy a value.
+
+## Decisions
+
+- **A viewer.** No editing of cells, no formulas, no jq language.
+- **Up to 50 MB** (user, 2027-01-01: bigger ones are super rare). A file is read whole into
+  memory, in the preview worker. So row counts, column types, sorting and filtering always
+  cover the whole file, and nothing has to be read piece by piece. A setting,
+  `table_max_bytes`, as `preview_max_bytes` (256 KB) is far below it.
+- **Bigger files show as text, as now**, and the facts say why: `Table: over 50 MB, shown as
+  text`.
+- **Only the shown rows are laid out.** Column widths come from a sample of the rows.
+- **Only the file under the cursor is parsed whole**, not the ones prepared ahead.
+- **Broken files show as text** with the line of the error; a CSV row with too few or too many
+  cells is shown and counted.
+- **One table for both**: a JSON list of similar objects uses the CSV one.
+- **A click on a header sorts.** Copying a column has its own key: a click must not replace the
+  clipboard by accident.
+
+## Stages
+
+- [ ] 1. CSV and TSV as a table: separator found (`,` `;` tab), quoted cells, header kept in
+      view, long cells cut with `…`, numbers to the right. Facts: rows × columns, separator,
+      type and empty cells per column.
+- [ ] 2. Going into the table: a cell cursor, the whole cell in a line below, `Shift+←` `→`
+      collapse and expand a column, typing filters rows, sorting, copying a cell or a column.
+- [ ] 3. JSON as a tree: `→` `←` expand and collapse, typing filters keys and values, copying
+      the path of an entry as jq writes it (`.items[3].name`). Lists of similar objects as a table.
+      Also `.jsonl`.
+
+## Open questions
+
+- **The way in.** Today the first `→` reads the file (`↑` `↓` go to the next file), the second
+  one edits it. Proposed: for these files the second `→` goes into the table or tree. Quick
+  edit then needs another key there; `E` still opens the editor.
+- Memory: a parsed JSON takes several times its file size. To be measured with a 50 MB file in
+  stage 3, before the tree's data structure is settled.
