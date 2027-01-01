@@ -1329,6 +1329,7 @@ pub(crate) mod tests {
     #[test]
     fn neighbors_are_prepared_side_by_side_and_each_once() {
         let wait = std::time::Duration::from_secs(5);
+        let before = round();
         let (otx, orx) = std::sync::mpsc::channel();
         let tx = spawn_with(3, slow_make, move |p| otx.send(p.path.clone()).unwrap());
         let job = |main: &str, ahead: &[&str], slow| Job { main: asked(main), prefetch: ahead.iter().map(|a| asked(a)).collect(), slow };
@@ -1353,7 +1354,8 @@ pub(crate) mod tests {
         let mut all = once.clone();
         all.sort();
         all.dedup();
-        assert_eq!(all.len(), once.len(), "each once: {once:?}");
+        // (another test may change the icons meanwhile: then they are made again, rightly)
+        assert!(all.len() == once.len() || round() != before, "each once: {once:?}");
         // ready: there at once (and nothing else to do)
         tx.send(job("c", &[], false)).unwrap();
         assert_eq!(orx.recv_timeout(wait).unwrap().to_str(), Some("c"));
