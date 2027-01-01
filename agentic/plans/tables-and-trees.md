@@ -84,6 +84,9 @@ a file shows as text.
 - **`→` opens rows in place** (user, 2027-01-01), a brighter ground for each table in a
   table, its cell on it as a tab; corners are rounded where the terminal has the signs for it. A row with
   one table in it shows that at once, one with several a line for each.
+- **One ground for a whole group** (user, 2027-01-02): names, rows and tab alike; brighter names
+  were tried. From the outermost to the innermost table it is always the same difference, in even
+  steps, so a table gets other grounds as more opens in it. Texts are muted in the outermost only.
 - **Only `Esc` leaves a table** (user, 2027-01-01): `←` in the first column did too for a while.
 - **The frame says what the file is** (user, 2027-01-01), as the list's does: name and way in the top
   rule, counts and filter in the bottom one. The lines go to the data. `Enter` on any other cell shows it in the tree.

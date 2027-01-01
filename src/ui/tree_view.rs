@@ -61,7 +61,7 @@ fn draw_bar(f: &mut Frame, area: Rect, row: &crate::json::Row) {
     // the cells with more in them, without what pads them
     let mut nested: Vec<(u16, u16)> = Vec::new();
     if matches!(row.part, crate::json::Part::Entry(_)) && !row.open {
-        let colors = [crate::json::nested_color(level), crate::json::OPEN_COLOR];
+        let colors = [row.nested_color(), crate::json::OPEN_COLOR];
         let mut x = area.left();
         while x < area.right() {
             let from = x;
@@ -88,13 +88,13 @@ fn draw_bar(f: &mut Frame, area: Rect, row: &crate::json::Row) {
             c.set_fg(lift(c.fg));
         }
         // (the capsule of a closed list keeps its own)
-        if matches!(c.bg, Color::Reset | BASE) || crate::json::is_ground(c.bg) {
+        if matches!(c.bg, Color::Reset | BASE) || row.is_ground(c.bg) {
             c.set_bg(lift(c.bg));
         }
     }
-    let capsule = blend(Color::Rgb(255, 255, 255), lift(crate::json::ground(level)), 0.14);
+    let capsule = blend(Color::Rgb(255, 255, 255), lift(row.ground(level)), 0.14);
     // (its text gets as much light as its ground got, so that it stands out as before)
-    let lit = |c: Color| match (c, capsule, crate::json::ground(level)) {
+    let lit = |c: Color| match (c, capsule, row.ground(level)) {
         (Color::Rgb(r, g, b), Color::Rgb(r1, g1, b1), Color::Rgb(r0, g0, b0)) => {
             let add = |c: u8, to: u8, from: u8| c.saturating_add(to.saturating_sub(from));
             Color::Rgb(add(r, r1, r0), add(g, g1, g0), add(b, b1, b0))

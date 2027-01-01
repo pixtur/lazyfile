@@ -98,8 +98,8 @@ pub struct Row {
     ends: u64,
     /// Of the names of a table: the columns in which something is open, a bit each.
     opened: u64,
-    /// A row whose only list shows as a table below it, not as lines.
-    pub tab: bool,
+    /// How many tables are in each other, at most, in the outermost one this is in.
+    levels: u32,
     /// In a list: how wide the last number is.
     pad: u8,
     pub open: bool,
@@ -114,11 +114,28 @@ impl Row {
         self.grounds.count_ones()
     }
 
-    /// The ground of the open cells of this row: that of what is below them, the names of a
-    /// table or the first line (unless that is as bright as this row).
-    fn below(&self) -> Color {
-        let level = self.level();
-        if self.tab || ground(level + 1) == ground(level) { tab_ground(level + 1) } else { ground(level + 1) }
+    /// The ground of this row where it is in so many tables.
+    pub fn ground(&self, level: u32) -> Color {
+        ground(level, self.levels)
+    }
+
+    pub fn is_ground(&self, c: Color) -> bool {
+        (1..=self.levels).any(|l| self.ground(l) == c)
+    }
+
+    /// The color of its cells with more in them.
+    pub fn nested_color(&self) -> Color {
+        self.bright(theme::TEAL, 0.7)
+    }
+
+    /// The color of something in it: muted, but whole in what was opened inside a table, so that
+    /// this stands out.
+    fn bright(&self, c: Color, muted: f32) -> Color {
+        match self.level() {
+            0 => theme::blend(c, theme::BASE, muted),
+            1 => theme::blend(c, self.ground(1), muted),
+            _ => c,
+        }
     }
 }
 
@@ -136,28 +153,14 @@ pub enum Part {
     Pad,
 }
 
-/// The ground of a table in the tree, brighter for each one it is in.
-pub fn ground(level: u32) -> Color {
-    theme::blend(Color::Rgb(255, 255, 255), theme::MANTLE, [0.0, 0.0, 0.045, 0.075, 0.105][level.min(4) as usize])
-}
+/// How much brighter than the outermost table the innermost one is.
+const BRIGHTEST: f32 = 0.1;
 
-/// ... and of its names and the open cell above them, one shape: a little brighter.
-pub fn tab_ground(level: u32) -> Color {
-    theme::blend(Color::Rgb(255, 255, 255), ground(level), 0.05)
-}
-
-pub fn is_ground(c: Color) -> bool {
-    (1..=4).any(|l| ground(l) == c || tab_ground(l) == c)
-}
-
-/// The ground of a table's names: as its tab. The outermost ones have none, and stay dark.
-fn names_ground(level: u32) -> Color {
-    if level > 1 { tab_ground(level) } else { ground(level) }
-}
-
-/// The color of a cell with more in it, in a table of the tree.
-pub fn nested_color(level: u32) -> Color {
-    theme::blend(theme::TEAL, ground(level), 0.7)
+/// The ground of a table in the tree with `levels` tables in each other: dark for the outermost
+/// one, and up to the innermost one in even steps.
+pub fn ground(level: u32, levels: u32) -> Color {
+    let step = BRIGHTEST / levels.saturating_sub(1).max(1) as f32;
+    theme::blend(Color::Rgb(255, 255, 255), theme::MANTLE, (step * level.saturating_sub(1) as f32).min(BRIGHTEST))
 }
 
 /// What is open, names and cells: bold, so the levels are seen at a glance.
@@ -572,7 +575,7 @@ impl Json {
             if rows > TABLE_ROWS {
                 _ = self.sample(n, rows);
             }
-            out.push(Row { node: n, table: n, depth, grounds, starts: false, ends: 0, opened: 0, tab: false, pad: 0, open: false, at: 0, part: Part::Names });
+            out.push(Row { node: n, table: n, depth, grounds, starts: false, ends: 0, opened: 0, levels: 0, pad: 0, open: false, at: 0, part: Part::Names });
             Level { what: What::Table(n, rows), next: n + 1, at: 0, pad: 0, only_found: false, depth, grounds }
         };
         // an empty line after what began at `from`, on the ground of the table around it; those
@@ -583,7 +586,7 @@ impl Json {
             if last.part == Part::Pad {
                 out.pop();
             }
-            out.push(Row { node: last.node, table: last.table, depth, grounds: around, starts: false, ends: 0, opened: 0, tab: false, pad: 0, open: false, at: 0, part: Part::Pad });
+            out.push(Row { node: last.node, table: last.table, depth, grounds: around, starts: false, ends: 0, opened: 0, levels: 0, pad: 0, open: false, at: 0, part: Part::Pad });
         };
         let mut out = Vec::new();
         if found.is_some_and(|f| f.hits.is_empty()) {
@@ -604,7 +607,7 @@ impl Json {
                     }
                 },
                 What::Table(t, rows) if (at as usize) < self.count(*t) => {
-                    let row = Row { node: n, table: *t, depth, grounds, starts: false, ends: 0, opened: 0, tab: false, pad: 0, open: false, at, part: Part::More(at) };
+                    let row = Row { node: n, table: *t, depth, grounds, starts: false, ends: 0, opened: 0, levels: 0, pad: 0, open: false, at, part: Part::More(at) };
                     if at as usize >= *rows {
                         out.push(row);
                         stack.pop();
@@ -613,11 +616,10 @@ impl Json {
                     top.next = self.nodes[n as usize].next;
                     let nested = if self.opens(n) && open(n) != How::Closed { self.nested(n) } else { Vec::new() };
                     // (an only table: its column says what it is)
-                    let tab = matches!(nested[..], [x] if self.is_rows(x));
-                    out.push(Row { open: !nested.is_empty(), tab, part: Part::Entry(at), ..row });
+                    out.push(Row { open: !nested.is_empty(), part: Part::Entry(at), ..row });
                     match nested[..] {
                         [] => {}
-                        [x] if tab => stack.push(table(x, depth + 1, grounds, &mut out)),
+                        [x] if self.is_rows(x) => stack.push(table(x, depth + 1, grounds, &mut out)),
                         // (one further in: on a ground of their own, with an edge)
                         _ => stack.push(Level { what: What::Some(nested.into_iter()), next: 0, at: 0, pad: 0, only_found: false, depth: depth + 2, grounds: grounds | 1 << (depth + 1).min(DEEPEST) }),
                     }
@@ -638,7 +640,7 @@ impl Json {
                 continue;
             }
             let how = if self.opens(n) { open(n) } else { How::Closed };
-            out.push(Row { node: n, table: n, depth, grounds, starts: false, ends: 0, opened: 0, tab: false, pad: top.pad, open: how != How::Closed, at, part: Part::Value });
+            out.push(Row { node: n, table: n, depth, grounds, starts: false, ends: 0, opened: 0, levels: 0, pad: top.pad, open: how != How::Closed, at, part: Part::Value });
             // a table: its first rows, unless only what was found in it is to show
             if how == How::Open && self.is_rows(n) && !in_path(n) {
                 stack.push(table(n, depth + 1, grounds, &mut out));
@@ -646,10 +648,19 @@ impl Json {
                 stack.push(level(n, depth + 1, grounds));
             }
         }
+        let mut outermost = 0;
         for i in 0..out.len() {
             let goes_on = out.get(i + 1).map_or(0, |r| r.grounds);
             out[i].ends = out[i].grounds & !goes_on;
             out[i].starts = out[i].grounds & !i.checked_sub(1).map_or(0, |i| out[i].grounds) != 0;
+            // (known at the end of the outermost table: how many are in each other)
+            if out[i].starts && out[i].level() == 1 {
+                outermost = i;
+            }
+            if out[i].grounds != 0 && goes_on == 0 {
+                let levels = out[outermost..=i].iter().map(|r| r.level()).max().unwrap_or(1);
+                out[outermost..=i].iter_mut().for_each(|r| r.levels = levels);
+            }
             let row = out[i];
             if let (Part::Entry(at), true) = (row.part, row.open)
                 && let Some(names) = out[..i].iter().rposition(|r| r.part == Part::Names && r.table == row.table)
@@ -754,19 +765,17 @@ impl Json {
         cells.resize(width, (" ".into(), Style::default()));
         let first = BAR + 1;
         let level_at = |x: usize| (r.grounds & (u64::MAX >> (63 - ((x - first) / 2).min(63)))).count_ones();
-        let on = |level: u32| if level > 0 { Style::default().bg(ground(level)) } else { Style::default() };
+        let on = |level: u32| if level > 0 { Style::default().bg(r.ground(level)) } else { Style::default() };
         for (x, c) in cells.iter_mut().enumerate().skip(first) {
             if c.1.bg.is_none() {
-                let level = level_at(x);
-                c.1 = c.1.patch(if r.part == Part::Names && level == r.level() { Style::default().bg(names_ground(level)) } else { on(level) });
+                c.1 = c.1.patch(on(level_at(x)));
             }
         }
         if let Some([top_left, top_right, low_left, low_right]) = theme::corners() {
             let level = r.level();
             let mut corner = |x: usize, sign: &str, level: u32, around: u32| {
                 if let Some(c) = cells.get_mut(x) {
-                    let own = if r.part == Part::Names { names_ground(level) } else { ground(level) };
-                    *c = (sign.into(), on(around).fg(own));
+                    *c = (sign.into(), on(around).fg(r.ground(level)));
                 }
             };
             if r.starts {
@@ -784,7 +793,7 @@ impl Json {
             }
             if r.open && r.part != Part::Value {
                 // each open cell, as a tab on what is below
-                let tab = r.below();
+                let tab = r.ground(level + 1);
                 let is_tab: Vec<bool> = cells.iter().map(|c| c.1.bg == Some(tab)).collect();
                 for x in 1..width {
                     let sign = match (is_tab[x - 1], is_tab[x]) {
@@ -853,11 +862,12 @@ impl Json {
                     let end = Style::default().fg(ground);
                     spans.extend([Span::styled(left, end), Span::styled(count.trim_end().to_string(), Style::default().fg(white(0.9)).bg(ground).add_modifier(Modifier::BOLD)), Span::styled(right, end), Span::raw(" ")]);
                 }
+                let closed = if r.level() > 1 { 0.7 } else { 0.5 };
                 spans.extend(what.into_iter().map(|(text, kind)| {
                     let style = match kind {
-                        Some(Kind::Text) => shade(theme::GREEN, 0.5),
-                        Some(Kind::Number) => shade(theme::PEACH, 0.5),
-                        Some(Kind::Word) => shade(theme::MAUVE, 0.5),
+                        Some(Kind::Text) => shade(theme::GREEN, closed),
+                        Some(Kind::Number) => shade(theme::PEACH, closed),
+                        Some(Kind::Word) => shade(theme::MAUVE, closed),
                         _ => faint,
                     };
                     Span::styled(text, style)
@@ -887,7 +897,7 @@ impl Json {
         };
         // (only as much of a long text as may show)
         let end = text.char_indices().nth(room + 1).map_or(text.len(), |x| x.0);
-        spans.push(Span::styled(cut(&crate::table::shown(&text[..end]), room), shade(color, 0.7)));
+        spans.push(Span::styled(cut(&crate::table::shown(&text[..end]), room), Style::default().fg(r.bright(color, 0.7))));
         Line::from(spans)
     }
 
@@ -914,7 +924,7 @@ impl Json {
         let mut spans = vec![Span::raw(" ")];
         for (k, mut s) in line.spans.into_iter().enumerate() {
             s.style = line.style.patch(s.style);
-            s.style.fg = s.style.fg.map(|c| theme::blend(c, ground(r.level()), strength));
+            s.style.fg = s.style.fg.map(|c| if matches!(r.part, Part::Entry(_)) { r.bright(c, strength) } else { theme::blend(c, r.ground(r.level()), strength) });
             s.style = s.style.remove_modifier(Modifier::BOLD);
             // (a column and the gap after it by turns)
             if k % 2 == 0 && layout.get(k / 2).is_some_and(|l| l.0 < 64 && r.opened >> l.0 & 1 == 1) {
@@ -924,7 +934,7 @@ impl Json {
                 let text = format!("▾ {rest}");
                 let used = text.trim_end().len();
                 s.style = s.style.fg(OPEN_COLOR).add_modifier(Modifier::BOLD);
-                spans.push(Span::styled(text[..used].to_string(), s.style.bg(r.below())));
+                spans.push(Span::styled(text[..used].to_string(), s.style.bg(r.ground(r.level() + 1))));
                 s.style = Style::default();
                 s.content = text[used..].to_string().into();
             }

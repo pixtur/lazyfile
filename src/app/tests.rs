@@ -11649,13 +11649,13 @@ fn what_is_open_in_a_row_has_a_ground_of_its_own() {
     let (top, next) = (at("row-0"), at("row-1"));
     // brighter than the rows, right below them; the empty line after it is as they are
     assert_ne!(b[(120, top + 1)].bg, b[(120, next + 1)].bg);
-    assert_eq!(b[(120, next - 1)].bg, crate::json::ground(1));
-    assert_eq!(b[(120, next - 2)].bg, crate::json::ground(2));
-    assert_eq!(b[(120, top + 1)].bg, crate::json::ground(2));
+    assert_eq!(b[(120, next - 1)].bg, crate::json::ground(1, 2));
+    assert_eq!(b[(120, next - 2)].bg, crate::json::ground(2, 2));
+    assert_eq!(b[(120, top + 1)].bg, crate::json::ground(2, 2));
     // both open cells are tabs on it, on the same ground
     let tabs: Vec<_> = (44..130).filter(|&x| b[(x, top)].symbol() == "▾").collect();
     assert_eq!(tabs.len(), 2, "{s}");
-    assert!(tabs.iter().all(|&x| b[(x, top)].bg == crate::json::ground(2) && b[(x - 1, top)].symbol() == "\u{1fb41}"), "{s}");
+    assert!(tabs.iter().all(|&x| b[(x, top)].bg == crate::json::ground(2, 2) && b[(x - 1, top)].symbol() == "\u{1fb41}"), "{s}");
 }
 
 #[test]
@@ -11753,9 +11753,16 @@ fn rows_of_a_table_in_the_tree_open_and_more_of_them_show() {
     // the names on the way to what is open are bold
     let bold: String = (0..24).flat_map(|y| (44..128).map(move |x| (x, y))).filter(|&p| b[p].modifier.contains(ratatui::style::Modifier::BOLD) && b[p].symbol().chars().all(char::is_alphabetic)).map(|p| b[p].symbol()).collect();
     assert!(bold.contains("rowsgroupsidlistlistdeep"), "{bold}");
-    // the outermost names on the ground of their rows, those in it on the one of their tab
-    assert_eq!(b[(120, 2)].bg, b[(120, 3)].bg);
-    assert_ne!(b[(120, 6)].bg, b[(120, 12)].bg);
+    // names on the ground of their rows; three tables in each other: the steps are even, and the
+    // innermost is as bright as with two
+    use crate::json::ground;
+    let at = |y: u16| b[(120, y)].bg;
+    assert_eq!([at(2), at(3), at(6), at(12), at(8), at(10)], [1, 1, 2, 2, 3, 3].map(|l| ground(l, 3)));
+    assert_eq!(ground(3, 3), ground(2, 2));
+    // texts are muted in the outermost one only
+    let color = |what: &str| (0..24).flat_map(|y| (44..120).map(move |x| (x, y))).find(|&(x, y)| what.chars().enumerate().all(|(k, c)| b[(x + k as u16, y)].symbol() == c.to_string())).map(|p| b[p].fg).unwrap();
+    assert_eq!(color("in-1"), crate::theme::GREEN);
+    assert_ne!(color("row-3"), crate::theme::GREEN);
     let last = (0..24).filter_map(|y| (b[(120, y)].bg != ratatui::style::Color::Reset).then_some(b[(120, y)].bg)).collect::<HashSet<_>>();
     assert!(last.len() >= 4, "three grounds and the cursor: {last:?}");
     let s = csv_screen(&mut app);
@@ -11772,9 +11779,11 @@ fn rows_of_a_table_in_the_tree_open_and_more_of_them_show() {
     let b = term.backend().buffer();
     let p = (0..24).flat_map(|y| (44..128).map(move |x| (x, y))).find(|&p| b[p].symbol() == "\u{e0b6}" && b[(p.0 + 1, p.1)].symbol() == "▸").unwrap();
     let rgb = |c| if let ratatui::style::Color::Rgb(r, g, b) = c { [r, g, b].map(i32::from) } else { panic!("{c:?}") };
-    let (cell, level) = (&b[(p.0 + 1, p.1)], 2);
-    let (fg, was, bg, ground) = (rgb(cell.fg), rgb(crate::json::nested_color(level)), rgb(cell.bg), rgb(crate::json::ground(level)));
-    assert!((0..3).all(|k| fg[k] - was[k] == bg[k] - ground[k] && fg[k] - was[k] > 30), "{fg:?} {was:?} {bg:?} {ground:?}");
+    let cell = &b[(p.0 + 1, p.1)];
+    let Mode::Tree(t) = &app.mode else { panic!() };
+    let row = t.rows[t.row];
+    let (fg, was, bg, ground) = (rgb(cell.fg), rgb(row.nested_color()), rgb(cell.bg), rgb(row.ground(row.level())));
+    assert!((0..3).all(|k| fg[k] == (was[k] + bg[k] - ground[k]).min(255) && bg[k] - ground[k] > 30), "{fg:?} {was:?} {bg:?} {ground:?}");
     press(&mut app, KeyCode::Up, 2);
     // Enter: into the innermost one; Esc: back here
     press(&mut app, KeyCode::Enter, 1);

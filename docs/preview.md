@@ -91,7 +91,7 @@ long for that shows whole below the tree.
 
 | Key | |
 |---|---|
-| `→` (vim: `l`) | open, a table with its first rows (near the bottom, the view scrolls to show what opened); an open one: on to its first line. On a row of a table with a `▸` (in a capsule where the cursor is): what is in it, right there on a brighter ground, and so on inside that. On `▸ show 8 more…`: these rows, 200 at a time |
+| `→` (vim: `l`) | open, a table with its first rows (near the bottom, the view scrolls to show what opened); an open one: on to its first line. On a row of a table with a `▸` (in a capsule where the cursor is): what is in it, right there on a brighter ground and in brighter colors, and so on inside that: the more there are in each other, the smaller the steps between their grounds. On `▸ show 8 more…`: these rows, 200 at a time |
 | `←` (vim: `h`) | close; then to what the line is in |
 | `Enter` | into the table, onto the row the cursor is on; `Esc` comes back. On anything else: open and close, and in a table show this cell in the tree |
 | `Ctrl+→` `←` (macOS: `Shift+→` `←`; vim: `L` `H`) | open or close everything below |
