@@ -755,6 +755,7 @@ pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
             Some(crate::theme::Kind::Video) => &[("↑↓", "other file"), ("shift-↑↓", "seek"), ("enter", "open"), ("F", "full width")],
             Some(_) => &[("↑↓", "other file"), ("shift-↑↓", "turn pages"), ("enter", "open"), ("F", "full width")],
             None if matches!(app.preview.as_ref().map(|p| &p.body), Some(crate::preview::Body::Table(_))) => &[("↑↓", "other file"), ("shift-↑↓", "scroll"), ("→", "into the table"), ("/", "find"), ("F", "full width"), ("V", "raw"), ("enter", "open"), ("f4", "edit"), ("E", "$EDITOR")],
+            None if app.preview.as_ref().is_some_and(|p| p.json.is_some()) => &[("↑↓", "other file"), ("shift-↑↓", "scroll"), ("→", "into the tree"), ("/", "find"), ("F", "full width"), ("V", "raw"), ("enter", "open"), ("f4", "edit"), ("E", "$EDITOR")],
             None if app.cfg.external_editor() => &[("↑↓", "other file"), ("shift-↑↓", "scroll"), ("→ E", "$EDITOR"), ("enter", "open"), ("F", "full width"), ("alt-z", "wrap")],
             None => &[("↑↓", "other file"), ("shift-↑↓", "scroll"), ("→", "edit"), ("enter", "open"), ("F", "full width"), ("E", "$EDITOR"), ("alt-z", "wrap")],
         }
@@ -774,6 +775,16 @@ pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
             &[("type", "filter"), ("space", "select"), ("S", "sort"), ("A", "avg/sum"), ("shift-←→", "width"), ("F", "full"), ("V", "raw"), ("ctrl-c", "copy"), ("C", "column"), ("f4", "edit"), ("esc", "back")]
         } else {
             &[("type", "filter"), ("space", "select"), ("S", "sort"), ("A", "avg/sum"), ("ctrl-←→", "width"), ("F", "full"), ("V", "raw"), ("ctrl-c", "copy"), ("C", "column"), ("f4", "edit"), ("esc", "back")]
+        }
+    } else if let Mode::Tree(t) = &app.mode {
+        let rows = t.rows.get(t.row).is_some_and(|r| !r.open && t.json.is_rows(r.node));
+        match (app.cfg.vim_keys(), rows) {
+            (true, _) if t.typing => &[("type", "find"), ("enter", "done"), ("esc", "clear")],
+            (true, true) => &[("/", "find"), ("l", "as a table"), ("enter", "open here"), ("h", "out"), ("L H", "all below"), ("f", "full"), ("v", "raw"), ("ctrl-c", "copy"), ("c", "copy path"), ("f4", "edit"), ("esc", "back")],
+            (true, false) => &[("/", "find"), ("l h", "open / close"), ("L H", "all below"), ("f", "full"), ("v", "raw"), ("ctrl-c", "copy"), ("c", "copy path"), ("f4", "edit"), ("esc", "back")],
+            (false, true) => &[("type", "find"), ("→", "as a table"), ("enter", "open here"), ("←", "out"), ("F", "full"), ("V", "raw"), ("ctrl-c", "copy"), ("C", "copy path"), ("f4", "edit"), ("esc", "back")],
+            _ if app.mac_keys => &[("type", "find"), ("→ ←", "open / close"), ("shift-→←", "all below"), ("F", "full"), ("V", "raw"), ("ctrl-c", "copy"), ("C", "copy path"), ("f4", "edit"), ("esc", "back")],
+            _ => &[("type", "find"), ("→ ←", "open / close"), ("ctrl-→←", "all below"), ("F", "full"), ("V", "raw"), ("ctrl-c", "copy"), ("C", "copy path"), ("f4", "edit"), ("esc", "back")],
         }
     } else if let Mode::Edit(_) = app.mode {
         &[("ctrl-s", "save"), ("esc", "done"), ("shift-↑↓ alt-shift-←→ ctrl-l", "select"), ("ctrl-c/x/v", "copy"), ("ctrl-z/y", "undo/redo"), ("ctrl-f", "find"), ("alt-↑↓", "move line"), ("alt-z", "wrap")]

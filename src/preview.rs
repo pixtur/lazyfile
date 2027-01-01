@@ -48,9 +48,16 @@ pub struct Preview {
     pub line_map: Option<Vec<usize>>,
     /// A video with positions to go to: how long it is.
     pub seconds: Option<f64>,
+    /// A JSON file: the body is its tree as it opens first, or a table of its entries.
+    pub json: Option<Arc<crate::json::Json>>,
 }
 
 impl Preview {
+    /// The same JSON file with a part of it as a table.
+    pub fn with_table(&self, t: crate::table::Table) -> Preview {
+        Preview { path: self.path.clone(), encoded: None, modified: self.modified, facts: Vec::new(), body: Body::Table(t), stats: None, page: 0, hex: None, items: Vec::new(), pages: None, line_map: None, seconds: None, json: self.json.clone() }
+    }
+
     /// The shown line where source line `src` (0-based) is.
     pub fn shown_line(&self, src: usize) -> usize {
         if let Body::Table(t) = &self.body {
@@ -273,8 +280,11 @@ impl Cache {
         let mut room = TABLES_KEPT;
         let mut newest = true;
         for key in self.order.clone().into_iter().rev() {
-            let Some(Body::Table(t)) = self.map.get(&key).map(|m| &m.preview.body) else { continue };
-            let weight = t.weight();
+            let Some(p) = self.map.get(&key).map(|m| &m.preview) else { continue };
+            let weight = p.json.as_ref().map_or(0, |j| j.weight()) + if let Body::Table(t) = &p.body { t.weight() } else { 0 };
+            if weight == 0 {
+                continue;
+            }
             if weight > room && !newest {
                 self.map.remove(&key);
                 self.order.retain(|k| *k != key);
@@ -291,7 +301,7 @@ fn make_safe(req: &Request) -> Preview {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| make(req))).unwrap_or_else(|e| {
         let why = e.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| e.downcast_ref::<String>().cloned()).unwrap_or_default();
         let facts = vec![("Preview".into(), format!("failed, a bug in lazyfile: {why}"))];
-        Preview { path: req.path.clone(), encoded: None, modified: req.modified, facts, body: Body::None, stats: None, page: req.page, pages: None, line_map: None, seconds: None, hex: None, items: Vec::new() }
+        Preview { path: req.path.clone(), encoded: None, modified: req.modified, facts, body: Body::None, stats: None, page: req.page, pages: None, line_map: None, seconds: None, hex: None, items: Vec::new(), json: None }
     })
 }
 
@@ -299,7 +309,7 @@ fn make_safe(req: &Request) -> Preview {
 const ARCHIVE_PEEK_MAX: u64 = 512 * 1024 * 1024;
 
 fn make(req: &Request) -> Preview {
-    let mut p = Preview { path: req.path.clone(), encoded: None, modified: req.modified, facts: Vec::new(), body: Body::None, stats: None, page: req.page, pages: None, line_map: None, seconds: None, hex: None, items: Vec::new() };
+    let mut p = Preview { path: req.path.clone(), encoded: None, modified: req.modified, facts: Vec::new(), body: Body::None, stats: None, page: req.page, pages: None, line_map: None, seconds: None, hex: None, items: Vec::new(), json: None };
     // a file inside an archive: unpacked to a temporary file, previewed as any file
     if !req.is_dir
         && !req.path.exists()
@@ -376,7 +386,7 @@ fn make(req: &Request) -> Preview {
     }
     if req.raw {
         p.facts.push(("View".into(), "raw (:raw switches)".into()));
-    } else if crate::table::is_table(&req.path) && table(req, &mut p) {
+    } else if crate::table::is_table(&req.path) && table(req, &mut p) || crate::json::is_json(&req.path) && json(req, &mut p) {
         return p;
     }
     match req.kind {
@@ -596,15 +606,7 @@ pub fn theme_set() -> &'static syntect::highlighting::Theme {
 /// A CSV or TSV file as a table. Returns false when it is to be shown as text (the facts say
 /// why).
 fn table(req: &Request, p: &mut Preview) -> bool {
-    let Ok(size) = std::fs::metadata(&req.path).map(|m| m.len()) else { return false };
-    if size == 0 {
-        return false;
-    }
-    if size > req.table_bytes.min(u32::MAX as u64) {
-        p.facts.push(("Table".into(), format!("over {}, shown as text", human_size(req.table_bytes))));
-        return false;
-    }
-    let Ok(bytes) = std::fs::read(&req.path) else { return false };
+    let Some(bytes) = whole(req, "Table", p) else { return false };
     match crate::table::Table::read(bytes, &req.path) {
         Some(Ok(t)) => {
             p.facts.extend(t.facts());
@@ -619,13 +621,63 @@ fn table(req: &Request, p: &mut Preview) -> bool {
     }
 }
 
+/// The whole file, unless it is too big (the facts say so) or empty.
+fn whole(req: &Request, what: &str, p: &mut Preview) -> Option<Vec<u8>> {
+    let size = std::fs::metadata(&req.path).map(|m| m.len()).ok().filter(|s| *s > 0)?;
+    if size > req.table_bytes.min(u32::MAX as u64 - 1) {
+        p.facts.push((what.into(), format!("over {}, shown as text", human_size(req.table_bytes))));
+        return None;
+    }
+    std::fs::read(&req.path).ok()
+}
+
+/// Lines of a tree in the preview; all of them are inside it.
+const TREE_LINES: usize = 2000;
+
+/// A JSON file as a tree, or as a table when it is a list of similar objects. Returns false
+/// when it is to be shown as text.
+fn json(req: &Request, p: &mut Preview) -> bool {
+    let Some(text) = whole(req, "JSON", p).and_then(|b| String::from_utf8(b).ok()) else { return false };
+    let many = req.path.extension().is_some_and(|e| ["jsonl", "ndjson"].iter().any(|k| e.eq_ignore_ascii_case(k)));
+    let j = match crate::json::Json::parse(text, many) {
+        Ok(j) => j,
+        Err(why) => {
+            p.facts.push(("JSON".into(), format!("{why}; shown as text")));
+            return false;
+        }
+    };
+    // (one plain value, or nothing in it: as it is)
+    if !j.opens(0) {
+        return false;
+    }
+    if j.is_rows(0) {
+        let t = j.table(0);
+        p.facts.extend(t.facts());
+        p.body = Body::Table(t);
+    } else {
+        p.facts.extend(j.facts());
+        let open = j.first_open();
+        let rows = j.rows(|n| open.contains(&n), None);
+        let rows = &rows[..rows.len().min(TREE_LINES)];
+        p.body = Body::Text(rows.iter().map(|r| j.line(r, 400)).collect());
+        p.line_map = Some(j.lines_of(rows));
+    }
+    p.json = Some(Arc::new(j));
+    true
+}
+
+/// A file read whole for its preview, however big (up to `table_bytes`).
+pub fn read_whole(path: &Path) -> bool {
+    crate::table::is_table(path) || crate::json::is_json(path)
+}
+
 fn is_markdown(path: &Path) -> bool {
     path.extension().is_some_and(|e| ["md", "markdown", "mdown", "mkd"].iter().any(|k| e.eq_ignore_ascii_case(k)))
 }
 
 /// A text file that shows as something else than its lines: a table or a page.
 pub fn has_raw(path: &Path) -> bool {
-    crate::table::is_table(path) || is_markdown(path) || path.extension().is_some_and(|e| ["html", "htm", "xhtml"].iter().any(|k| e.eq_ignore_ascii_case(k)))
+    read_whole(path) || is_markdown(path) || path.extension().is_some_and(|e| ["html", "htm", "xhtml"].iter().any(|k| e.eq_ignore_ascii_case(k)))
 }
 
 /// `page`: Markdown rendered.
@@ -1060,7 +1112,7 @@ pub fn picture(path: &Path, kind: Kind) -> Option<DynamicImage> {
             if ext == "heic" || ext == "heif" { heif(path) } else { decode_upright(path) }.ok()?
         }
         Kind::Video | Kind::Pdf => {
-            let mut p = Preview { path: path.to_path_buf(), encoded: None, modified: None, facts: Vec::new(), body: Body::None, stats: None, page: 0, pages: None, line_map: None, seconds: None, hex: None, items: Vec::new() };
+            let mut p = Preview { path: path.to_path_buf(), encoded: None, modified: None, facts: Vec::new(), body: Body::None, stats: None, page: 0, pages: None, line_map: None, seconds: None, hex: None, items: Vec::new(), json: None };
             if kind == Kind::Video { video(path, 0, (512, 512), &mut p) } else { pdf(path, 0, &mut p) }
             match p.body {
                 Body::Image(img) => img,
@@ -1254,7 +1306,7 @@ pub(crate) mod tests {
         RUN.lock().unwrap().push((r.path.clone(), n));
         std::thread::sleep(std::time::Duration::from_millis(60));
         NOW.fetch_sub(1, SeqCst);
-        Preview { path: r.path.clone(), encoded: None, modified: None, facts: Vec::new(), body: Body::None, stats: None, page: 0, pages: None, line_map: None, seconds: None, hex: None, items: Vec::new() }
+        Preview { path: r.path.clone(), encoded: None, modified: None, facts: Vec::new(), body: Body::None, stats: None, page: 0, pages: None, line_map: None, seconds: None, hex: None, items: Vec::new(), json: None }
     }
 
     /// `LAZYFILE_PREVIEW=file cargo test time_preview -- --ignored --nocapture`
@@ -1466,7 +1518,7 @@ pub(crate) mod tests {
     fn small_pictures_fill_the_preview() {
         let shown = |w: u32, h: u32, max_px: (u32, u32), enlarge: u32| {
             let req = Request { max_px, enlarge, encode: Encode::No, ..req(Path::new("/x.png"), false) };
-            let p = Preview { path: req.path.clone(), encoded: None, modified: None, facts: Vec::new(), body: Body::Image(DynamicImage::new_rgb8(w, h)), stats: None, page: 0, pages: None, line_map: None, seconds: None, hex: None, items: Vec::new() };
+            let p = Preview { path: req.path.clone(), encoded: None, modified: None, facts: Vec::new(), body: Body::Image(DynamicImage::new_rgb8(w, h)), stats: None, page: 0, pages: None, line_map: None, seconds: None, hex: None, items: Vec::new(), json: None };
             match finish(&req, p).body {
                 Body::Image(img) => (img.width(), img.height()),
                 _ => panic!("a picture"),

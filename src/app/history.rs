@@ -393,6 +393,7 @@ impl App {
             Mode::MultiRename(_) => ("rename several", Some("renaming")),
             Mode::Edit(_) => ("quick edit", None),
             Mode::Table(_) => ("table", None),
+            Mode::Tree(_) => ("JSON", None),
             Mode::Compare(_) => ("compare", Some("compare")),
             Mode::Conflict { .. } => ("names taken", None),
             Mode::Names { .. } => ("names the drive can't hold", None),

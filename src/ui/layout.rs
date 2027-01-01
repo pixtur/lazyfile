@@ -73,7 +73,7 @@ impl LayoutInput {
             filters: app.search().is_some_and(|s| s.in_filters),
             wide,
             // (not while something is asked or typed over the list, or picked in it)
-            full: app.full && app.reading && !app.cmd_output_shown() && matches!(app.mode, Mode::Normal | Mode::Table(_) | Mode::Edit(_) | Mode::Search(_)),
+            full: app.full && app.reading && !app.cmd_output_shown() && matches!(app.mode, Mode::Normal | Mode::Table(_) | Mode::Tree(_) | Mode::Edit(_) | Mode::Search(_)),
             cmd_output: app.cmd_output_shown(),
             selection_rows,
             renaming: matches!(app.mode, Mode::MultiRename(_)),

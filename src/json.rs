@@ -1,0 +1,968 @@
+//! JSON as a tree, for the preview.
+//!
+//! The file stays in memory as text, with 16 bytes noted for each value in it: where it and
+//! its key start, where the values inside it end. All else is read from the text when it
+//! shows. Comments and commas too many (`.jsonc`, many configs) are let pass.
+use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line, Span};
+use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+
+use crate::table::Table;
+use crate::theme;
+
+/// More values than this (160 MB of notes) aren't shown as a tree.
+const MOST: usize = 10_000_000;
+/// No key (a list's entries).
+const NONE: u32 = u32::MAX;
+/// So many rows are open to begin with, where there is as much.
+const OPEN_ROWS: usize = 40;
+/// Entries looked at to tell whether a list is a table.
+const SAMPLE: usize = 200;
+/// Columns a table made from a list has at most.
+const COLUMNS: usize = 200;
+/// Keys are padded to the longest beside them, up to this.
+const KEY_PAD: usize = 24;
+
+/// A file shown as a tree, by its name.
+pub fn is_json(path: &Path) -> bool {
+    path.extension().is_some_and(|e| ["json", "jsonl", "ndjson", "jsonc", "geojson"].iter().any(|k| e.eq_ignore_ascii_case(k)))
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Kind {
+    Object,
+    List,
+    Text,
+    Number,
+    Word,
+}
+
+#[derive(Clone, Copy)]
+struct Node {
+    key: u32,
+    start: u32,
+    /// The first value after this one and all inside it.
+    next: u32,
+    /// Entries.
+    count: u32,
+}
+
+pub struct Json {
+    text: String,
+    nodes: Vec<Node>,
+    /// Several values one after the other (`.jsonl`): the first node is a list around them.
+    pub many: bool,
+}
+
+/// One line of the tree.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Row {
+    pub node: u32,
+    pub depth: u16,
+    /// How wide the keys beside it are.
+    pad: u8,
+    pub open: bool,
+    /// Which entry of its parent.
+    at: u32,
+}
+
+/// What a filter leaves: the values with the words, and what they are in.
+#[derive(Default)]
+pub struct Found {
+    pub hits: HashSet<u32>,
+    pub path: HashSet<u32>,
+}
+
+impl Json {
+    /// Err: the line and why it isn't JSON.
+    pub fn parse(text: String, many: bool) -> Result<Json, String> {
+        let text = match text.strip_prefix('\u{feff}') {
+            Some(t) => t.to_string(),
+            None => text,
+        };
+        let read = |many: bool| {
+            let mut p = Parser { b: text.as_bytes(), at: 0, nodes: Vec::new() };
+            p.read(many).map_err(|why| format!("line {}: {why}", p.line())).map(|()| p.nodes)
+        };
+        // (several values in a .json, too; the error is that of the file as its name says)
+        let (nodes, many) = match read(many) {
+            Ok(n) => (n, many),
+            Err(why) if !many && why.ends_with(AFTER) => (read(true).map_err(|_| why)?, true),
+            Err(why) => return Err(why),
+        };
+        Ok(Json { text, nodes, many })
+    }
+
+    /// Bytes in memory.
+    pub fn weight(&self) -> usize {
+        self.text.len() + self.nodes.len() * size_of::<Node>()
+    }
+
+    /// How many values there are.
+    pub fn len(&self) -> usize {
+        self.nodes.len()
+    }
+
+    pub fn count(&self, n: u32) -> usize {
+        self.nodes[n as usize].count as usize
+    }
+
+    pub fn kind(&self, n: u32) -> Kind {
+        if n == 0 && self.many {
+            return Kind::List;
+        }
+        match self.text.as_bytes()[self.nodes[n as usize].start as usize] {
+            b'{' => Kind::Object,
+            b'[' => Kind::List,
+            b'"' => Kind::Text,
+            b'-' | b'0'..=b'9' => Kind::Number,
+            _ => Kind::Word,
+        }
+    }
+
+    /// How many values are in `n`, at any depth.
+    pub fn inside(&self, n: u32) -> usize {
+        (self.nodes[n as usize].next - n) as usize
+    }
+
+    /// An object or a list with something in it.
+    pub fn opens(&self, n: u32) -> bool {
+        self.count(n) > 0
+    }
+
+    pub fn children(&self, n: u32) -> impl Iterator<Item = u32> + '_ {
+        let end = self.nodes[n as usize].next;
+        let mut at = n + 1;
+        std::iter::from_fn(move || {
+            (at < end).then(|| {
+                let c = at;
+                at = self.nodes[c as usize].next;
+                c
+            })
+        })
+    }
+
+    /// What `n` is in, the outermost first, without `n`.
+    pub fn parents(&self, n: u32) -> Vec<u32> {
+        let mut out = Vec::new();
+        let mut at = 0;
+        while at != n {
+            out.push(at);
+            let Some(c) = self.children(at).find(|&c| n < self.nodes[c as usize].next) else { break };
+            at = c;
+        }
+        out
+    }
+
+    /// The key as it is meant, escapes resolved. Empty: an entry of a list.
+    pub fn key(&self, n: u32) -> Cow<'_, str> {
+        match self.nodes[n as usize].key {
+            NONE => Cow::Borrowed(""),
+            at => unquoted(self.token(at as usize)),
+        }
+    }
+
+    /// A value as it is in the file.
+    pub fn raw(&self, n: u32) -> &str {
+        if n == 0 && self.many {
+            return &self.text;
+        }
+        let from = self.nodes[n as usize].start as usize;
+        if !matches!(self.kind(n), Kind::Object | Kind::List) {
+            return self.token(from);
+        }
+        let mut p = Parser { b: self.text.as_bytes(), at: from, nodes: Vec::new() };
+        let mut depth = 0;
+        loop {
+            p.skip();
+            match p.b.get(p.at) {
+                Some(b'{' | b'[') => depth += 1,
+                Some(b'}' | b']') => depth -= 1,
+                Some(b'"') => {
+                    p.at = string_end(p.b, p.at).unwrap_or(p.b.len());
+                    continue;
+                }
+                Some(_) => {}
+                None => return &self.text[from..],
+            }
+            p.at += 1;
+            if depth == 0 {
+                return &self.text[from..p.at];
+            }
+        }
+    }
+
+    /// A value to copy: text without its quotes, all else as it is in the file.
+    pub fn value(&self, n: u32) -> String {
+        match self.kind(n) {
+            Kind::Text => unquoted(self.raw(n)).into_owned(),
+            _ => self.raw(n).trim_end().to_string(),
+        }
+    }
+
+    /// The text, number or word that starts at `from`.
+    fn token(&self, from: usize) -> &str {
+        let b = self.text.as_bytes();
+        let end = match b[from] {
+            b'"' => string_end(b, from).unwrap_or(b.len()),
+            _ => word_end(b, from),
+        };
+        &self.text[from..end]
+    }
+
+    /// The line in the file (from 0).
+    pub fn line_of(&self, n: u32) -> usize {
+        let node = self.nodes[n as usize];
+        let at = if node.key == NONE { node.start } else { node.key };
+        newlines(&self.text.as_bytes()[..at as usize])
+    }
+
+    /// The lines of several rows, which come in the order of the file.
+    pub fn lines_of(&self, rows: &[Row]) -> Vec<usize> {
+        let (mut line, mut from) = (0, 0);
+        rows.iter()
+            .map(|r| {
+                let node = self.nodes[r.node as usize];
+                let at = if node.key == NONE { node.start } else { node.key } as usize;
+                line += newlines(&self.text.as_bytes()[from..at]);
+                from = at;
+                line
+            })
+            .collect()
+    }
+
+    /// The value whose line is the last one up to `line`.
+    pub fn at_line(&self, line: usize) -> u32 {
+        let start = match line {
+            0 => 0,
+            _ => self.text.bytes().enumerate().filter(|(_, b)| *b == b'\n').nth(line - 1).map_or(self.text.len(), |(i, _)| i + 1),
+        };
+        let end = self.text[start..].find('\n').map_or(self.text.len(), |i| start + i);
+        // (the first one that starts in the line, else the one before)
+        let place = |n: &Node| if n.key == NONE { n.start } else { n.key } as usize;
+        let first = self.nodes.partition_point(|n| place(n) < start);
+        let in_it = self.nodes.get(first).is_some_and(|n| place(n) < end);
+        (if in_it { first } else { first.saturating_sub(1) }) as u32
+    }
+
+    /// The way to a value as jq writes it: `.items[3].name`.
+    pub fn path(&self, n: u32) -> String {
+        let way = self.parents(n);
+        let mut out = String::new();
+        for (i, &p) in way.iter().enumerate() {
+            let c = way.get(i + 1).copied().unwrap_or(n);
+            if self.kind(p) == Kind::List {
+                let at = self.children(p).position(|x| x == c).unwrap_or(0);
+                out += &format!("{}[{at}]", if i == 0 { "." } else { "" });
+                continue;
+            }
+            let key = self.key(c);
+            let plain = key.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_') && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+            if plain {
+                out += &format!(".{key}");
+            } else {
+                out += &format!("{}[{}]", if i == 0 { "." } else { "" }, serde_json::to_string(&key).unwrap_or_default());
+            }
+        }
+        if out.is_empty() { ".".into() } else { out }
+    }
+
+    /// A list of similar objects, one of lists of the same length, or an object of similar
+    /// objects (by an id, say): better looked at as a table.
+    pub fn is_rows(&self, n: u32) -> bool {
+        let count = self.count(n);
+        let sample: Vec<u32> = self.children(n).take(SAMPLE).collect();
+        let all = |k: Kind| sample.iter().all(|&c| self.kind(c) == k && self.opens(c));
+        // how much of a full table the objects fill
+        let filled = || {
+            let mut names: HashSet<&str> = HashSet::new();
+            let mut keys = 0;
+            for c in sample.iter().flat_map(|&c| self.children(c)) {
+                names.insert(self.token(self.nodes[c as usize].key as usize));
+                keys += 1;
+            }
+            keys as f32 / (names.len() * sample.len()).max(1) as f32
+        };
+        match self.kind(n) {
+            Kind::List if count >= 2 && all(Kind::Object) => filled() >= 0.5,
+            Kind::List if count >= 2 && all(Kind::List) => {
+                let wide = self.count(sample[0]);
+                let plain = |c: u32| self.children(c).all(|x| !matches!(self.kind(x), Kind::Object | Kind::List));
+                (2..=COLUMNS).contains(&wide) && sample.iter().all(|&c| self.count(c) == wide && plain(c))
+            }
+            Kind::Object if count >= 3 && all(Kind::Object) => filled() >= 0.6,
+            _ => false,
+        }
+    }
+
+    /// The entries of `n` as rows, objects inside them as columns (`size.w`).
+    pub fn table(&self, n: u32) -> Table {
+        let keyed = self.kind(n) == Kind::Object;
+        let mut made = Made { json: self, names: Vec::new(), known: HashMap::new(), left_out: HashSet::new(), cells: Vec::new() };
+        if keyed {
+            made.names.push("key".into());
+        }
+        let mut body = String::new();
+        let mut rows = Vec::with_capacity(self.count(n) + 1);
+        let (mut line, mut counted) = (0, 0);
+        for c in self.children(n) {
+            let node = self.nodes[c as usize];
+            let at = if node.key == NONE { node.start } else { node.key } as usize;
+            line += newlines(&self.text.as_bytes()[counted..at]);
+            counted = at;
+            rows.push((body.len(), line));
+            made.cells.clear();
+            made.cells.resize(made.names.len(), Cow::Borrowed(""));
+            if keyed {
+                made.cells[0] = self.key(c);
+            }
+            made.add(c, 0, 0);
+            for (i, cell) in made.cells.iter().enumerate() {
+                if i > 0 {
+                    body.push(Table::UNIT as char);
+                }
+                push_cell(&mut body, cell);
+            }
+            body.push('\n');
+        }
+        let mut text = String::with_capacity(body.len() + 256);
+        for (i, name) in made.names.iter().enumerate() {
+            if i > 0 {
+                text.push(Table::UNIT as char);
+            }
+            push_cell(&mut text, name);
+        }
+        text.push('\n');
+        let head = text.len();
+        text += &body;
+        Table::from_rows(text, std::iter::once((0, 0)).chain(rows.into_iter().map(|(at, line)| (at + head, line))), made.left_out.len())
+    }
+
+    /// The value behind a cell of [`Json::table`]: its row, and the column's name.
+    pub fn cell(&self, n: u32, row: usize, column: &str) -> Option<u32> {
+        let entry = self.children(n).nth(row)?;
+        if self.kind(entry) == Kind::List {
+            return self.children(entry).nth(column.parse().ok()?);
+        }
+        // (a key may have a point in it)
+        fn down(j: &Json, n: u32, name: &str) -> Option<u32> {
+            j.children(n).find_map(|c| {
+                let key = j.key(c);
+                let rest = name.strip_prefix(&*crate::table::shown(&key))?;
+                if rest.is_empty() { Some(c) } else { down(j, c, rest.strip_prefix('.')?) }
+            })
+        }
+        Some(down(self, entry, column).unwrap_or(entry))
+    }
+
+    /// What is open to begin with: the outer levels, as far as they fit a screen. Tables and
+    /// lists of plain values stay closed: their line says what is in them.
+    pub fn first_open(&self) -> HashSet<u32> {
+        let mut open = HashSet::from([0]);
+        let mut rows = self.count(0);
+        let mut level: Vec<u32> = self.children(0).take(OPEN_ROWS).collect();
+        while !level.is_empty() && rows < OPEN_ROWS {
+            let mut next = Vec::new();
+            for n in level {
+                let plain = || self.kind(n) == Kind::List && self.children(n).all(|c| !self.opens(c));
+                if !self.opens(n) || rows + self.count(n) > OPEN_ROWS || plain() || self.is_rows(n) {
+                    continue;
+                }
+                open.insert(n);
+                rows += self.count(n);
+                next.extend(self.children(n));
+            }
+            level = next;
+        }
+        open
+    }
+
+    /// The lines of the tree. Of what is in `found.path` only what was found shows.
+    pub fn rows(&self, open: impl Fn(u32) -> bool, found: Option<&Found>) -> Vec<Row> {
+        struct Level {
+            end: u32,
+            pad: u8,
+            at: u32,
+            only_found: bool,
+        }
+        let level = |n: u32| {
+            let pad = self.children(n).take(SAMPLE).map(|c| if self.nodes[c as usize].key == NONE { 0 } else { crate::table::shown(&self.key(c)).width() }).max().unwrap_or(0);
+            // (a list's entries: as wide as the last number)
+            let pad = if self.kind(n) == Kind::List { self.count(n).saturating_sub(1).to_string().len() } else { pad.min(KEY_PAD) };
+            Level { end: self.nodes[n as usize].next, pad: pad as u8, at: 0, only_found: found.is_some_and(|f| f.path.contains(&n)) }
+        };
+        let mut out = Vec::new();
+        let mut stack = vec![level(0)];
+        if found.is_some_and(|f| f.hits.is_empty()) {
+            return out;
+        }
+        let mut n = 1;
+        while let Some(top) = stack.last_mut() {
+            if n >= top.end {
+                stack.pop();
+                continue;
+            }
+            let (pad, at, next) = (top.pad, top.at, self.nodes[n as usize].next);
+            top.at += 1;
+            if top.only_found && found.is_some_and(|f| !f.hits.contains(&n) && !f.path.contains(&n)) {
+                n = next;
+                continue;
+            }
+            let open = self.opens(n) && open(n);
+            out.push(Row { node: n, depth: (stack.len() - 1) as u16, pad, open, at });
+            if open {
+                stack.push(level(n));
+                n += 1;
+            } else {
+                n = next;
+            }
+        }
+        out
+    }
+
+    /// The values with all of `words` (lower case) in them and the keys they are in: at least
+    /// one of them in its own key or value.
+    pub fn find(&self, words: &[String]) -> Found {
+        let mut found = Found::default();
+        let all = words.len().min(64);
+        let all_bits = if all == 64 { u64::MAX } else { (1 << all) - 1 };
+        let bits = |s: &str| {
+            let s = if s.contains('\\') { unquoted(s) } else { Cow::Borrowed(s) };
+            words.iter().take(64).enumerate().filter(|(_, w)| has(&s, w)).fold(0u64, |b, (i, _)| b | 1 << i)
+        };
+        // (what the values around have: where they end, which words, which value)
+        let mut stack: Vec<(u32, u64, u32)> = Vec::new();
+        for n in 1..self.nodes.len() as u32 {
+            while stack.last().is_some_and(|s| n >= s.0) {
+                stack.pop();
+            }
+            let node = self.nodes[n as usize];
+            let mut own = if node.key == NONE { 0 } else { bits(self.token(node.key as usize).trim_matches('"')) };
+            if node.next == n + 1 && !matches!(self.kind(n), Kind::Object | Kind::List) {
+                own |= bits(self.token(node.start as usize).trim_matches('"'));
+            }
+            let with = own | stack.last().map_or(0, |s| s.1);
+            if own != 0 && with == all_bits {
+                found.hits.insert(n);
+                found.path.insert(0);
+                // (from the inside out: the rest is in already)
+                for s in stack.iter().rev() {
+                    if !found.path.insert(s.2) {
+                        break;
+                    }
+                }
+            }
+            if node.next > n + 1 {
+                stack.push((node.next, with, n));
+            }
+        }
+        found
+    }
+
+    /// A line of the tree, cut at `width`.
+    pub fn line(&self, r: &Row, width: usize) -> Line<'static> {
+        let faint = Style::default().fg(theme::OVERLAY0);
+        let n = r.node;
+        let mark = if !self.opens(n) { "  " } else if r.open { "▾ " } else { "▸ " };
+        let mut spans = vec![Span::styled(format!("{}{mark}", "  ".repeat(r.depth.min(40) as usize)), faint)];
+        let pad = r.pad as usize;
+        if self.nodes[n as usize].key == NONE {
+            spans.push(Span::styled(format!("{:>pad$}", r.at), faint));
+        } else {
+            let key = crate::table::shown(&self.key(n)).into_owned();
+            let fill = pad.saturating_sub(key.width());
+            spans.push(Span::styled(key + &" ".repeat(fill), Style::default().fg(if self.opens(n) { theme::LAVENDER } else { theme::BLUE })));
+        }
+        spans.push(Span::raw("  "));
+        let room = width.saturating_sub(spans.iter().map(|s| s.width()).sum());
+        if self.opens(n) {
+            let count = crate::ui::group_digits(self.count(n) as u64);
+            let rows = self.is_rows(n);
+            let label = match self.kind(n) {
+                _ if rows => format!("{count} rows"),
+                Kind::Object => format!("{{{count}}}"),
+                _ => format!("[{count}]"),
+            };
+            spans.push(Span::styled(label.clone(), Style::default().fg(if rows { theme::TEAL } else { theme::OVERLAY0 })));
+            if !r.open {
+                spans.push(Span::styled(cut(&format!("  {}", self.hint(n, room)), room.saturating_sub(label.width())), faint));
+            }
+        } else {
+            let (text, color) = match self.kind(n) {
+                Kind::Text => (self.raw(n), theme::GREEN),
+                Kind::Number => (self.raw(n), theme::PEACH),
+                Kind::Word => (self.raw(n), theme::MAUVE),
+                Kind::Object => ("{}", theme::OVERLAY0),
+                Kind::List => ("[]", theme::OVERLAY0),
+            };
+            // (only as much of a long text as may show)
+            let end = text.char_indices().nth(room + 1).map_or(text.len(), |x| x.0);
+            spans.push(Span::styled(cut(&crate::table::shown(&text[..end]), room), Style::default().fg(color)));
+        }
+        Line::from(spans)
+    }
+
+    /// What is in a closed value: its keys, the columns of a table, or the first entries.
+    fn hint(&self, n: u32, room: usize) -> String {
+        let keys = match self.kind(n) {
+            _ if self.is_rows(n) => self.children(n).next().filter(|&c| self.kind(c) == Kind::Object),
+            Kind::Object => Some(n),
+            _ => None,
+        };
+        let mut out = String::new();
+        for c in self.children(keys.unwrap_or(n)) {
+            if out.len() > room {
+                break;
+            }
+            if !out.is_empty() {
+                out += ", ";
+            }
+            match self.kind(c) {
+                _ if keys.is_some() => out += &crate::table::shown(&self.key(c)),
+                Kind::Object => out += if self.opens(c) { "{…}" } else { "{}" },
+                Kind::List => out += if self.opens(c) { "[…]" } else { "[]" },
+                _ => out.extend(self.raw(c).chars().take(room + 1)),
+            }
+        }
+        out
+    }
+
+    /// The path in the line below the tree.
+    pub fn path_line(&self, n: u32) -> Span<'static> {
+        Span::styled(format!("{}  ", self.path(n)), Style::default().fg(theme::LAVENDER).add_modifier(Modifier::BOLD))
+    }
+
+    /// What the preview says about it.
+    pub fn facts(&self) -> Vec<(String, String)> {
+        let count = crate::ui::group_digits(self.count(0) as u64);
+        let s = if self.count(0) == 1 { "y" } else { "ies" };
+        let all = crate::ui::group_digits(self.nodes.len() as u64 - 1);
+        let what = match self.kind(0) {
+            _ if self.many => format!("{count} entr{s}, one after the other"),
+            Kind::Object => format!("object, {count} key{}", if self.count(0) == 1 { "" } else { "s" }),
+            _ => format!("list, {count} entr{s}"),
+        };
+        vec![("JSON".into(), format!("{what} · {all} values"))]
+    }
+}
+
+/// Collects the cells of a table, row by row, and the columns as they come up.
+struct Made<'a> {
+    json: &'a Json,
+    names: Vec<String>,
+    /// By the key (as it is in the file) and where it is in: its column, or the number of the
+    /// object it is for what is inside it.
+    known: HashMap<(usize, &'a str), (Option<usize>, usize)>,
+    left_out: HashSet<(usize, &'a str)>,
+    cells: Vec<Cow<'a, str>>,
+}
+
+impl<'a> Made<'a> {
+    /// The values inside `n`, which is `depth` deep in the row; `within` stands for the keys
+    /// before.
+    fn add(&mut self, n: u32, within: usize, depth: usize) {
+        let j = self.json;
+        if j.kind(n) != Kind::Object {
+            // (a row that is a list: columns by number)
+            for (i, c) in j.children(n).enumerate().take(COLUMNS) {
+                if i >= self.names.len() {
+                    self.names.push(i.to_string());
+                    self.cells.push(Cow::Borrowed(""));
+                }
+                self.cells[i] = self.text(c);
+            }
+            return;
+        }
+        for c in j.children(n) {
+            let id = (within, j.token(j.nodes[c as usize].key as usize));
+            let (column, inside) = self.known.get(&id).copied().unwrap_or((None, 0));
+            let object = j.kind(c) == Kind::Object && (1..=12).contains(&j.count(c)) && depth < 3;
+            if object {
+                let inside = if inside > 0 { inside } else { self.known.len() + 1 };
+                self.known.insert(id, (column, inside));
+                let before = self.names.len();
+                self.add(c, inside, depth + 1);
+                // (new ones came without what they are in)
+                let key = crate::table::shown(&j.key(c)).into_owned();
+                for name in &mut self.names[before..] {
+                    *name = format!("{key}.{name}");
+                }
+                continue;
+            }
+            // (nothing where others have an object)
+            if column.is_none() && inside > 0 && j.raw(c) == "null" {
+                continue;
+            }
+            let column = match column {
+                Some(c) => c,
+                None if self.names.len() >= COLUMNS => {
+                    self.left_out.insert(id);
+                    continue;
+                }
+                None => {
+                    self.names.push(crate::table::shown(&j.key(c)).into_owned());
+                    self.cells.push(Cow::Borrowed(""));
+                    self.known.insert(id, (Some(self.names.len() - 1), inside));
+                    self.names.len() - 1
+                }
+            };
+            self.cells[column] = self.text(c);
+        }
+    }
+
+    fn text(&self, n: u32) -> Cow<'a, str> {
+        let raw = self.json.raw(n);
+        match self.json.kind(n) {
+            Kind::Text => unquoted(raw),
+            Kind::Object | Kind::List => Cow::Owned(compact(raw)),
+            _ => Cow::Borrowed(raw),
+        }
+    }
+}
+
+/// A cell as in a CSV file: in quotes where it has to be.
+fn push_cell(out: &mut String, s: &str) {
+    if s.bytes().any(|b| matches!(b, b'"' | b'\n' | b'\r' | Table::UNIT)) {
+        out.push('"');
+        out.push_str(&s.replace('"', "\"\""));
+        out.push('"');
+    } else {
+        out.push_str(s);
+    }
+}
+
+/// JSON on one line, without the spaces between.
+fn compact(raw: &str) -> String {
+    let mut p = Parser { b: raw.as_bytes(), at: 0, nodes: Vec::new() };
+    let mut out = String::new();
+    loop {
+        p.skip();
+        let from = p.at;
+        match p.b.get(from) {
+            None => return out,
+            Some(b'"') => p.at = string_end(p.b, from).unwrap_or(raw.len()),
+            Some(b'{' | b'}' | b'[' | b']' | b',' | b':') => p.at += 1,
+            Some(_) => p.at = word_end(p.b, from).max(from + 1),
+        }
+        let Some(s) = raw.get(from..p.at) else { return out };
+        out.push_str(s);
+        if matches!(s, "," | ":") {
+            out.push(' ');
+        }
+    }
+}
+
+fn unquoted(raw: &str) -> Cow<'_, str> {
+    let inner = raw.strip_prefix('"').and_then(|s| s.strip_suffix('"')).unwrap_or(raw);
+    if !inner.contains('\\') {
+        return Cow::Borrowed(inner);
+    }
+    serde_json::from_str::<String>(&format!("\"{inner}\"")).map_or(Cow::Borrowed(inner), Cow::Owned)
+}
+
+/// `word` (lower case) is in `s`, in any case.
+fn has(s: &str, word: &str) -> bool {
+    if s.is_ascii() {
+        let (s, w) = (s.as_bytes(), word.as_bytes());
+        let Some(&first) = w.first() else { return true };
+        return s.len() >= w.len() && (0..=s.len() - w.len()).any(|i| s[i].to_ascii_lowercase() == first && s[i..i + w.len()].eq_ignore_ascii_case(w));
+    }
+    s.to_lowercase().contains(word)
+}
+
+fn newlines(b: &[u8]) -> usize {
+    b.iter().filter(|&&x| x == b'\n').count()
+}
+
+/// `s` in `w` columns, cut with `…`.
+fn cut(s: &str, w: usize) -> String {
+    if s.width() <= w {
+        return s.to_string();
+    }
+    let (mut out, mut x) = (String::new(), 0);
+    for c in s.chars() {
+        x += c.width().unwrap_or(0);
+        if x + 1 > w {
+            break;
+        }
+        out.push(c);
+    }
+    if w > 0 {
+        out.push('…');
+    }
+    out
+}
+
+/// After the closing quote of the text that starts at `from`. None: never closed, or a line
+/// break in it.
+fn string_end(b: &[u8], from: usize) -> Option<usize> {
+    let mut at = from + 1;
+    loop {
+        match b.get(at)? {
+            b'"' => return Some(at + 1),
+            b'\\' => at += 2,
+            b'\n' => return None,
+            _ => at += 1,
+        }
+    }
+}
+
+fn word_end(b: &[u8], from: usize) -> usize {
+    from + b[from..].iter().take_while(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'-' | b'.')).count()
+}
+
+const AFTER: &str = "something after the end";
+
+struct Parser<'a> {
+    b: &'a [u8],
+    at: usize,
+    nodes: Vec<Node>,
+}
+
+impl Parser<'_> {
+    fn line(&self) -> usize {
+        newlines(&self.b[..self.at.min(self.b.len())]) + 1
+    }
+
+    /// Spaces, line breaks, comments.
+    fn skip(&mut self) {
+        loop {
+            match self.b.get(self.at) {
+                Some(b' ' | b'\n' | b'\r' | b'\t') => self.at += 1,
+                Some(b'/') if self.b.get(self.at + 1) == Some(&b'/') => self.at += self.b[self.at..].iter().take_while(|c| **c != b'\n').count(),
+                Some(b'/') if self.b.get(self.at + 1) == Some(&b'*') => {
+                    self.at = self.b[self.at + 2..].windows(2).position(|w| w == b"*/").map_or(self.b.len(), |i| self.at + i + 4);
+                }
+                _ => return,
+            }
+        }
+    }
+
+    fn string(&mut self) -> Result<u32, String> {
+        let from = self.at;
+        self.at = string_end(self.b, from).ok_or("a text without its closing quote")?;
+        Ok(from as u32)
+    }
+
+    fn read(&mut self, many: bool) -> Result<(), String> {
+        // what is open: which value, an object or not
+        let mut open: Vec<(usize, bool)> = Vec::new();
+        if many {
+            self.nodes.push(Node { key: NONE, start: 0, next: 0, count: 0 });
+            open.push((0, false));
+        }
+        // (before an entry: may what it is in end here, was there one before)
+        loop {
+            self.skip();
+            let c = self.b.get(self.at).copied();
+            // the end of what is open, also after a comma too many
+            if let Some(&(n, object)) = open.last() {
+                let outer = many && n == 0;
+                if c == Some(if object { b'}' } else { b']' }) && !outer || outer && c.is_none() {
+                    self.nodes[n].next = self.nodes.len() as u32;
+                    open.pop();
+                    self.at += 1;
+                    if open.is_empty() {
+                        break;
+                    }
+                    self.comma(&open, many)?;
+                    continue;
+                }
+            }
+            let Some(mut c) = c else { return Err(if open.is_empty() { "empty".into() } else { "ends before all is closed".into() }) };
+            let mut key = NONE;
+            if open.last().is_some_and(|o| o.1) {
+                if c != b'"' {
+                    return Err("a key in quotes expected".into());
+                }
+                key = self.string()?;
+                self.skip();
+                if self.b.get(self.at) != Some(&b':') {
+                    return Err("a colon expected after the key".into());
+                }
+                self.at += 1;
+                self.skip();
+                c = *self.b.get(self.at).ok_or("ends before all is closed")?;
+            }
+            if let Some(&(n, _)) = open.last() {
+                self.nodes[n].count += 1;
+            }
+            if self.nodes.len() >= MOST {
+                return Err("too many values".into());
+            }
+            let n = self.nodes.len();
+            self.nodes.push(Node { key, start: self.at as u32, next: n as u32 + 1, count: 0 });
+            match c {
+                b'{' | b'[' => {
+                    open.push((n, c == b'{'));
+                    self.at += 1;
+                    continue;
+                }
+                b'"' => {
+                    self.string()?;
+                }
+                _ => {
+                    let end = word_end(self.b, self.at);
+                    let word = str::from_utf8(&self.b[self.at..end]).unwrap_or("");
+                    let number = word.starts_with(|c: char| c == '-' || c.is_ascii_digit()) && word.parse::<f64>().is_ok();
+                    // (the last three: Python writes them)
+                    if !number && !matches!(word, "true" | "false" | "null" | "NaN" | "Infinity" | "-Infinity") {
+                        return Err(if word.is_empty() { "a value expected".into() } else { format!("\"{}\" is no value", word.chars().take(20).collect::<String>()) });
+                    }
+                    self.at = end;
+                }
+            }
+            if open.is_empty() {
+                break;
+            }
+            self.comma(&open, many)?;
+        }
+        self.skip();
+        if self.at < self.b.len() { Err(AFTER.into()) } else { Ok(()) }
+    }
+
+    /// After a value: a comma, or the end of what it is in (which stays to be read).
+    fn comma(&mut self, open: &[(usize, bool)], many: bool) -> Result<(), String> {
+        self.skip();
+        match self.b.get(self.at) {
+            Some(b',') => self.at += 1,
+            Some(b'}' | b']') | None => {}
+            Some(_) if many && open.len() == 1 => {}
+            Some(_) => return Err("a comma expected".into()),
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn json(s: &str) -> Json {
+        Json::parse(s.into(), false).unwrap()
+    }
+
+    fn screen(j: &Json, open: &HashSet<u32>, found: Option<&Found>) -> Vec<String> {
+        j.rows(|n| open.contains(&n) || found.is_some_and(|f| f.path.contains(&n)), found).iter().map(|r| j.line(r, 60).spans.iter().map(|s| s.content.as_ref()).collect::<String>().trim_end().to_string()).collect()
+    }
+
+    const CONFIG: &str = r#"{
+  // which one
+  "version": 3,
+  "settings": { "theme": "dark", "scale": 1.25, "tags": ["a", "b"], },
+  "items": [
+    {"id": 1, "name": "lamp", "size": {"w": 3, "h": 4}},
+    {"id": 2, "name": "chair \"red\"", "size": null, "tags": ["x",
+      "y"]}
+  ],
+  "nothing": {}, "odd key": [[1, 2], [3, 4]]
+}"#;
+
+    #[test]
+    fn a_tree_shows_what_is_in_it() {
+        let j = json(CONFIG);
+        assert_eq!(
+            screen(&j, &j.first_open(), None),
+            [
+                "  version   3",
+                "▾ settings  {3}",
+                "    theme  \"dark\"",
+                "    scale  1.25",
+                "  ▸ tags   [2]  \"a\", \"b\"",
+                "▸ items     2 rows  id, name, size",
+                "  nothing   {}",
+                "▸ odd key   2 rows  1, 2".replace("1, 2", "[…], […]").as_str(),
+            ]
+        );
+        let last = j.rows(|_| true, None).last().unwrap().node;
+        assert_eq!((j.path(last), j.value(last)), (".[\"odd key\"][1][1]".into(), "4".into()));
+        let name = j.cell(j.at_line(4), 1, "name").unwrap();
+        assert_eq!((j.path(name), j.value(name), j.line_of(name)), (".items[1].name".into(), "chair \"red\"".into(), 6));
+        assert_eq!(j.raw(j.at_line(3)), "{ \"theme\": \"dark\", \"scale\": 1.25, \"tags\": [\"a\", \"b\"], }");
+    }
+
+    #[test]
+    fn a_list_of_objects_is_a_table() {
+        let j = json(CONFIG);
+        let items = j.at_line(4);
+        let t = j.table(items);
+        assert_eq!(t.columns.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["id", "name", "size.w", "size.h", "tags"]);
+        assert_eq!((0..5).map(|c| t.cell(1, c)).collect::<Vec<_>>(), ["2", "chair \"red\"", "", "", "[\"x\", \"y\"]"]);
+        assert_eq!((t.len(), t.line_of(0), t.line_of(1)), (2, 5, 6));
+        assert_eq!(j.path(j.cell(items, 0, "size.h").unwrap()), ".items[0].size.h");
+        // objects by id, and lists of lists
+        let j = json(r#"{"a": {"x": 1}, "b": {"x": 2.5}, "c": {"x": 3, "y": "1\n2"}}"#);
+        assert!(j.is_rows(0));
+        let t = j.table(0);
+        assert_eq!((t.cell(1, 0), t.cell(1, 1), t.cell(2, 2)), ("b".into(), "2.5".into(), "1\n2".into()));
+        let j = json("[[1, 2], [3, 4]]");
+        assert!(j.is_rows(0) && j.table(0).cell(1, 1) == "4");
+        // not those: different things, one alone, plain values
+        for s in [r#"[{"a": 1}, {"b": 2}, {"c": 3}]"#, r#"[{"a": 1}]"#, "[1, 2, 3]", "[[1, 2], [3]]", r#"{"a": {"x": 1}, "b": {"y": 1}, "c": {"z": 1}}"#, "[{}, {}]"] {
+            assert!(!json(s).is_rows(0), "{s}");
+        }
+    }
+
+    #[test]
+    fn words_are_found_in_keys_and_values_with_what_they_are_in() {
+        let j = json(CONFIG);
+        let find = |w: &[&str]| screen(&j, &HashSet::new(), Some(&j.find(&w.iter().map(|s| s.to_string()).collect::<Vec<_>>())));
+        assert_eq!(find(&["lamp"]), ["▾ items     2 rows", "  ▾ 0  {3}", "      name  \"lamp\""]);
+        assert_eq!(find(&["settings", "a"]), ["▾ settings  {3}", "    theme  \"dark\"", "    scale  1.25", "  ▾ tags   [2]", "      0  \"a\""]);
+        assert!(find(&["nowhere"]).is_empty());
+        let j = json(r#"["\u00c4pfel", "x"]"#);
+        assert_eq!(j.find(&["äpf".into()]).hits.len(), 1);
+    }
+
+    #[test]
+    fn broken_files_say_where() {
+        let why = |s: &str| Json::parse(s.into(), false).err().unwrap();
+        assert_eq!(why("{\n\"a\": 1\n\"b\": 2}"), "line 3: a comma expected");
+        assert_eq!(why("{\"a\": tru}"), "line 1: \"tru\" is no value");
+        assert_eq!(why("{\"a\": [1, 2"), "line 1: ends before all is closed");
+        assert_eq!(why("{\"a\": \"b\n}"), "line 1: a text without its closing quote");
+        assert_eq!(why("{a: 1}"), "line 1: a key in quotes expected");
+        assert_eq!(why("[1, 2}"), "line 1: a value expected");
+        assert_eq!(why(" "), "line 1: empty");
+        assert!(Json::parse("\"abc\\".into(), false).is_err());
+        // several values: one after the other, also in a .json
+        let j = json("{\"a\": 1}\n{\"a\": 2}\n");
+        assert!(j.many && j.count(0) == 2 && j.is_rows(0));
+        assert_eq!(j.path(j.cell(0, 1, "a").unwrap()), ".[1].a");
+        // deep ones, too
+        let deep = "[".repeat(100_000) + &"]".repeat(100_000);
+        assert_eq!(json(&deep).len(), 100_000);
+    }
+
+    #[test]
+    #[ignore = "a measurement"]
+    fn how_long_50_mb_take() {
+        let one = |i: usize| format!("{{\"id\": {i}, \"name\": \"lamp number {i}\", \"price\": {}.25, \"size\": {{\"w\": {}, \"h\": 4}}, \"tags\": [\"a\", \"b\"]}}", i % 900, i % 70);
+        let text = format!("{{\"items\": [{}]}}", (0..520_000).map(one).collect::<Vec<_>>().join(",\n"));
+        let mb = text.len() >> 20;
+        let t = std::time::Instant::now();
+        let j = Json::parse(text, false).unwrap();
+        println!("parse: {:?}, {mb} MB, {} values, {} MB kept", t.elapsed(), j.len(), j.weight() >> 20);
+        let t = std::time::Instant::now();
+        let f = j.find(&["number 77".into()]);
+        println!("find: {:?}, {} hits", t.elapsed(), f.hits.len());
+        let t = std::time::Instant::now();
+        let n = j.rows(|n| f.path.contains(&n), Some(&f)).len();
+        println!("rows: {:?}, {n}", t.elapsed());
+        let t = std::time::Instant::now();
+        let f = j.find(&["a".into()]);
+        println!("find a letter: {:?}, {} hits", t.elapsed(), f.hits.len());
+        let t = std::time::Instant::now();
+        let n = j.rows(|n| f.path.contains(&n), Some(&f)).len();
+        println!("its rows: {:?}, {n}", t.elapsed());
+        let t = std::time::Instant::now();
+        let table = j.table(1);
+        println!("table: {:?}, {} rows, {} MB", t.elapsed(), table.len(), table.weight() >> 20);
+        let t = std::time::Instant::now();
+        j.path(j.len() as u32 - 1);
+        println!("path: {:?}", t.elapsed());
+    }
+}

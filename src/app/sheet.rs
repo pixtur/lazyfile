@@ -40,6 +40,21 @@ pub struct Sheet {
     pub working: bool,
     asked: u64,
     g_pending: bool,
+    /// JSON: the value whose entries these rows are, and the tree it was opened from.
+    pub node: u32,
+    pub back: Option<Box<tree::Tree>>,
+}
+
+/// A number for the next question to a worker.
+pub(super) fn next_ask() -> u64 {
+    static ASKED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    ASKED.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// What is looked for: words, with a space or (as Space selects in a table) a `&` between
+/// them, in lower case.
+pub fn words(filter: &TextInput) -> Vec<String> {
+    filter.text().split(|c: char| c.is_whitespace() || c == '&').filter(|w| !w.is_empty()).map(str::to_lowercase).collect()
 }
 
 /// The selected rows out of sight, in the order of the table, and how many lines they get: fewer
@@ -64,7 +79,15 @@ impl Sheet {
         let crate::preview::Body::Table(t) = &preview.body else { return None };
         let order = Arc::new((0..t.len() as u32).collect::<Vec<_>>());
         let shapes = vec![Shape::Fitting; t.columns.len()];
-        Some(Sheet { view: order.clone(), order, shapes, preview, filter: TextInput::new(""), typing: false, sort: None, stats: None, picked: Vec::new(), picked_stats: Vec::new(), picked_at: Vec::new(), row: 0, col: 0, top: 0, left: 0, follow: true, working: false, asked: 0, g_pending: false })
+        Some(Sheet { view: order.clone(), order, shapes, preview, filter: TextInput::new(""), typing: false, sort: None, stats: None, picked: Vec::new(), picked_stats: Vec::new(), picked_at: Vec::new(), row: 0, col: 0, top: 0, left: 0, follow: true, working: false, asked: 0, g_pending: false, node: 0, back: None })
+    }
+
+    /// The entries of a value in a JSON file, opened from its tree.
+    pub(super) fn inside(preview: Arc<crate::preview::Preview>, node: u32, back: Box<tree::Tree>) -> Result<Sheet, Box<tree::Tree>> {
+        match Sheet::new(preview) {
+            Some(s) => Ok(Sheet { node, back: Some(back), ..s }),
+            None => Err(back),
+        }
     }
 
     pub fn table(&self) -> &Table {
@@ -84,9 +107,8 @@ impl Sheet {
         Look { shapes: &self.shapes, stats, measure }
     }
 
-    /// What is looked for: words, with a space or (as Space selects) a `&` between them.
     pub fn words(&self) -> Vec<String> {
-        self.filter.text().split(|c: char| c.is_whitespace() || c == '&').filter(|w| !w.is_empty()).map(str::to_lowercase).collect()
+        words(&self.filter)
     }
 
     /// The cursor's row selected, or no longer; on to the next.
@@ -217,18 +239,27 @@ impl App {
             }
             s.top = s.row.min(offset);
         }
-        // a search waits behind it, as behind quick edit
+        self.park_for_reading();
+        self.mode = Mode::Table(s);
+    }
+
+    /// Going into a file: a search waits behind it, as behind quick edit.
+    pub(super) fn park_for_reading(&mut self) {
         if matches!(self.mode, Mode::Search(_)) {
             let Mode::Search(search) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
             self.parked_search = Some(search);
         }
         self.reading = true;
-        self.mode = Mode::Table(s);
     }
 
-    /// Back to reading the file, near the row the cursor was on.
+    /// Back to reading the file, near the row the cursor was on; to the tree it was opened from.
     pub(super) fn leave_sheet(&mut self) {
-        let Mode::Table(s) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
+        let Mode::Table(mut s) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
+        if let Some(mut t) = s.back.take() {
+            t.kept = Some(s);
+            self.mode = Mode::Tree(t);
+            return;
+        }
         let top = s.table_row().map_or(0, |r| r.saturating_sub(s.row.saturating_sub(s.top)));
         self.preview_scroll = Some((s.preview.path.clone(), top, 0));
         self.sheet_kept = Some(s);
@@ -271,7 +302,7 @@ impl App {
         let Mode::Table(s) = &mut self.mode else { return };
         // (a worker still sorting: its order isn't here yet)
         let sort = sort || s.working;
-        s.asked += 1;
+        s.asked = next_ask();
         let (asked, by, words, preview, order) = (s.asked, s.sort, s.words(), s.preview.clone(), s.order.clone());
         let make = move || {
             let crate::preview::Body::Table(t) = &preview.body else { return None };
@@ -298,8 +329,15 @@ impl App {
     pub(super) fn sheet_done(&mut self, rows: Rows) {
         if let Mode::Table(s) = &mut self.mode {
             s.take(rows);
-        } else if let Some(s) = &mut self.sheet_kept {
-            s.take(rows);
+        } else {
+            // (left meanwhile: where it is kept)
+            let kept = match &mut self.mode {
+                Mode::Tree(t) => t.kept.as_mut(),
+                _ => None,
+            };
+            if let Some(s) = kept.or(self.sheet_kept.as_mut()) {
+                s.take(rows);
+            }
         }
     }
 
@@ -360,10 +398,11 @@ impl App {
             KeyCode::Char('F') if plain && !typing => self.toggle_full(),
             KeyCode::Char('V') if plain && !typing => self.toggle_raw(),
             KeyCode::F(4) => {
-                self.leave_sheet();
+                self.leave_inside();
                 self.start_edit();
             }
-            KeyCode::Enter => s.typing = false,
+            KeyCode::Enter if s.typing => s.typing = false,
+            KeyCode::Enter => self.show_in_tree(),
             KeyCode::Esc if s.typing || !s.filter.text().is_empty() => {
                 s.typing = false;
                 s.filter.set("");
@@ -405,21 +444,19 @@ impl App {
         self.full = !self.full;
     }
 
-    /// A CSV file as a table or as it is written, Markdown and HTML as a page or as written;
+    /// A CSV file as a table or as it is written, JSON as a tree, Markdown and HTML as a page or as written;
     /// it stays so for the files after it. The same place stays on top.
     pub(super) fn toggle_raw(&mut self) {
-        if matches!(self.mode, Mode::Table(_)) {
-            self.leave_sheet();
-        }
+        let inside = self.leave_inside();
         let Some(e) = self.preview_entry().filter(|e| !e.is_dir && crate::preview::has_raw(&e.path)) else {
-            return self.info("Only CSV, Markdown and HTML files have a raw view");
+            return self.info("Only CSV, JSON, Markdown and HTML files have a raw view");
         };
-        let top = self.source_line(&e.path, self.preview_offset(&e.path));
+        let top = inside.unwrap_or_else(|| self.source_line(&e.path, self.preview_offset(&e.path)));
         self.raw = !self.raw;
         self.read_find = None;
         self.raw_top = Some((e.path, top));
         self.ask_preview();
-        self.info(if self.raw { "Raw: files as they are written" } else { "CSV files as tables, Markdown and HTML as pages" });
+        self.info(if self.raw { "Raw: files as they are written" } else { "CSV files as tables, JSON as a tree, Markdown and HTML as pages" });
     }
 
     /// Pasted text is looked for.
@@ -443,6 +480,10 @@ impl App {
             let Some(r) = s.table_row() else { return };
             (t.cell(r, col), "The cell".to_string())
         };
+        self.copy_text(text, what);
+    }
+
+    pub(super) fn copy_text(&mut self, text: String, what: String) {
         if text.is_empty() {
             return self.info("Nothing to copy: empty");
         }

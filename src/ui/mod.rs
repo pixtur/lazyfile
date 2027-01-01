@@ -439,6 +439,7 @@ mod stats;
 mod sidebar;
 mod editor_view;
 mod sheet_view;
+mod tree_view;
 mod list;
 mod search_view;
 mod preview_view;

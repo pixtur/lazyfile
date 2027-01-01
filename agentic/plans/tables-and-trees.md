@@ -1,6 +1,6 @@
 # Plan: CSV as a table, JSON as a tree
 
-Written 2027-01-01. Stages 1 and 2 built.
+Written 2027-01-01. Stages 1 to 3 built.
 
 ## Goal
 
@@ -55,7 +55,7 @@ and its shape, find a row or a key, copy a value.
 - JSON in practice (user, 2027-01-01): mostly deep structures that become arrays of data, tables,
   further down. So the tree comes first, and `→` on a list of similar objects (or an object of
   them, keyed by id) opens it as a table, `Esc` goes back to the tree.
-- [ ] 3. JSON as a tree: `→` `←` expand and collapse, typing filters keys and values, copying
+- [x] 3. JSON as a tree: `→` `←` expand and collapse, typing filters keys and values, copying
       the path of an entry as jq writes it (`.items[3].name`). Lists of similar objects as a table.
       Also `.jsonl`.
 
@@ -65,7 +65,16 @@ and its shape, find a row or a key, copy a value.
   2027-01-01: an idea, maybe too noisy).
 - Row numbers, shaded, left of the table where there is room (full width) (user, 2027-01-01).
 
-## Open questions
+## Measured (2027-01-01)
 
-- Memory: a parsed JSON takes several times its file size. To be measured with a 50 MB file in
-  stage 3, before the tree's data structure is settled.
+54 MB of JSON with 5.2 million values: read in 60 ms, 133 MB in memory (the text and 16 bytes per
+value), searched in 80 ms, its list of 520,000 objects made a table in 0.4 s. Over 10 million values
+a file shows as text.
+
+## JSON
+
+- **The text stays**, with the place of each value noted; nothing is parsed into objects.
+- **A table made of JSON is the CSV table**: its rows are written as such, so all keys work.
+- **What is a table**: two objects or more that fill at least half of their common columns; by id,
+  three that fill 60 %; lists of the same length with plain values. `Enter` opens it as a tree all
+  the same, and `Enter` in a table shows the cell in the tree.

@@ -108,6 +108,7 @@ impl App {
             }
             OnClick::Jump => self.open_jump(),
             OnClick::Cell(row, col) => self.click_sheet(row, col),
+            OnClick::Node(row) => self.click_tree(row),
             OnClick::Measure => self.next_measure(),
             OnClick::Undo => self.undo_last(),
             OnClick::Redo => self.redo_last(),
@@ -254,6 +255,16 @@ impl App {
                 match m.kind {
                     MouseEventKind::ScrollDown => (s.top, s.follow) = (s.top + 3, false),
                     MouseEventKind::ScrollUp => (s.top, s.follow) = (s.top.saturating_sub(3), false),
+                    _ => {}
+                }
+            }
+            return;
+        }
+        if let Mode::Tree(t) = &mut self.mode {
+            if self.hits.preview.contains((x, y).into()) {
+                match m.kind {
+                    MouseEventKind::ScrollDown => (t.top, t.follow) = (t.top + 3, false),
+                    MouseEventKind::ScrollUp => (t.top, t.follow) = (t.top.saturating_sub(3), false),
                     _ => {}
                 }
             }
@@ -524,7 +535,7 @@ impl App {
         use crate::app::Scrolls;
         let b = *self.hits.scrollbars.iter().rev().find(|b| b.at.contains((x, y).into()))?;
         match &self.mode {
-            Mode::Normal | Mode::Input { .. } | Mode::Edit(_) | Mode::Table(_) | Mode::Command | Mode::Compare(_) | Mode::Search(_) => Some(b),
+            Mode::Normal | Mode::Input { .. } | Mode::Edit(_) | Mode::Table(_) | Mode::Tree(_) | Mode::Command | Mode::Compare(_) | Mode::Search(_) => Some(b),
             Mode::MultiRename(_) => (b.scrolls == Scrolls::RenameNames).then_some(b),
             _ => None,
         }
@@ -587,6 +598,11 @@ impl App {
                     (s.top, s.follow) = (offset, false);
                 }
             }
+            crate::app::Scrolls::Tree => {
+                if let Mode::Tree(t) = &mut self.mode {
+                    (t.top, t.follow) = (offset, false);
+                }
+            }
             crate::app::Scrolls::Panel => {
                 if let Some(p) = self.panel.as_mut() {
                     p.offset = offset;
@@ -606,6 +622,9 @@ impl App {
         if let Mode::Edit(ed) = &mut self.mode {
             ed.paste(t);
             return;
+        }
+        if matches!(self.mode, Mode::Tree(_)) {
+            return self.paste_in_tree(t);
         }
         if matches!(self.mode, Mode::Table(_)) {
             return self.paste_in_sheet(t);

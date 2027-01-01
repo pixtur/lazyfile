@@ -147,6 +147,8 @@ pub struct Table {
     encoding: Option<&'static str>,
     /// Over all rows, one per column.
     stats: Vec<Stat>,
+    /// Columns there was no room for.
+    pub left_out: usize,
     /// Asked for with every frame.
     found: Mutex<Found>,
 }
@@ -156,6 +158,18 @@ impl Table {
     pub fn read(bytes: Vec<u8>, path: &Path) -> Option<Result<Table, String>> {
         let (text, encoding) = decode(bytes)?;
         Some(Table::parse(text, encoding, path.extension().is_some_and(|e| e.eq_ignore_ascii_case("tsv"))))
+    }
+
+    /// Separates the cells of rows that don't come from a file ([`Table::from_rows`]).
+    pub const UNIT: u8 = 0x1f;
+
+    /// From rows made in the program (JSON): where each starts in `text` and its line in the
+    /// file, the names of the columns first. `left_out`: columns there was no room for.
+    pub fn from_rows(text: String, rows: impl Iterator<Item = (usize, usize)>, left_out: usize) -> Table {
+        let rows = rows.map(|(start, line)| Row { start: start as u32, line: line as u32 }).collect();
+        let mut t = Table { text, sep: Table::UNIT, rows, columns: Vec::new(), header: true, uneven: None, encoding: None, stats: Vec::new(), found: Mutex::new(None), left_out };
+        t.look();
+        t
     }
 
     fn parse(text: String, encoding: Option<&'static str>, tabs: bool) -> Result<Table, String> {
@@ -170,7 +184,7 @@ impl Table {
         if rows.is_empty() {
             return Err("no rows".into());
         }
-        let mut t = Table { text, sep, rows, columns: Vec::new(), header: true, uneven: None, encoding, stats: Vec::new(), found: Mutex::new(None) };
+        let mut t = Table { text, sep, rows, columns: Vec::new(), header: true, uneven: None, encoding, stats: Vec::new(), found: Mutex::new(None), left_out: 0 };
         t.look();
         Ok(t)
     }
@@ -178,7 +192,8 @@ impl Table {
     /// Goes through all rows once: the header, the columns' types, empty cells and widths.
     fn look(&mut self) {
         let first: Vec<String> = self.cells(0).iter().map(|c| c.trim().to_string()).collect();
-        self.header = self.has_header(&first);
+        let made = self.sep == Table::UNIT;
+        self.header = made || self.has_header(&first);
         let from = usize::from(self.header);
         let n = self.rows.len() - from;
         // (number, date: still possible; any cell filled)
@@ -222,7 +237,8 @@ impl Table {
                 }
             }
         }
-        self.uneven = (uneven > 0).then_some((uneven, uneven_at));
+        // (rows made here leave out what is empty at the end)
+        self.uneven = (uneven > 0 && !made).then_some((uneven, uneven_at));
         let cols = seen.len().max(first.len());
         self.columns = (0..cols)
             .map(|c| {
@@ -458,7 +474,12 @@ impl Table {
             b'|' => "bar",
             _ => "its own",
         };
-        facts.push(("Separator".into(), sep.into()));
+        if self.sep != Table::UNIT {
+            facts.push(("Separator".into(), sep.into()));
+        }
+        if self.left_out > 0 {
+            facts.push(("Left out".into(), format!("{}, too many", many(self.left_out, "column"))));
+        }
         let rounded = self.columns.iter().filter(|c| c.rounded).count();
         if rounded > 0 {
             facts.push(("Rounded".into(), format!("{}, in full inside the table", many(rounded, "column"))));

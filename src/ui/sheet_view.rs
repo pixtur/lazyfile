@@ -4,36 +4,13 @@ use super::*;
 /// Lines the whole text of a cell takes at most.
 const CELL_ROWS: usize = 4;
 
-pub(super) fn draw_sheet(f: &mut Frame, area: Rect, panel: Rect, app: &mut App) {
-    let Mode::Table(s) = &mut app.mode else { return };
-    if area.height < 8 || area.width < 12 {
-        return;
-    }
+/// At the bottom of `area`: a label and a whole text on a few lines, then the filter (or how to
+/// start one) and what is on its right. Returns the lines taken, one blank above them too.
+pub(super) fn draw_below(f: &mut Frame, area: Rect, label: Span<'static>, text: &str, (filter, typing, hint): (&crate::input::TextInput, bool, &'static str), right: Vec<Span<'static>>) -> u16 {
     let width = area.width as usize;
-    let preview = s.preview.clone();
-    let crate::preview::Body::Table(t) = &preview.body else { return };
-    let name = preview.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let kind = kind_of(&name, false);
-    let about = match s.view.len() == t.len() {
-        true => format!("  {} rows", group_digits(t.len() as u64)),
-        false => format!("  {} of {} rows", group_digits(s.view.len() as u64), group_digits(t.len() as u64)),
-    };
-    let sorted = s.sort.map_or(String::new(), |(c, down)| format!("  by {} {}", trunc(&t.columns[c].name, 24), if down { "↓" } else { "↑" }));
-    let picked = if s.picked.is_empty() { String::new() } else { format!("  {} selected", group_digits(s.picked.len() as u64)) };
-    let head = vec![
-        Span::styled(format!("{} ", file_icon(&name, kind)), fg(crate::theme::file_color(&name, kind))),
-        Span::styled(trunc(&name, width.saturating_sub(about.width() + picked.width() + sorted.width() + 14)), fg(LAVENDER).bold()),
-        Span::styled(about, fg(SUBTEXT)),
-        Span::styled(picked, fg(YELLOW)),
-        Span::styled(sorted, fg(PEACH)),
-        Span::styled(if s.working { "  working…" } else { "" }, fg(YELLOW)),
-    ];
-    f.render_widget(Paragraph::new(Line::from(head)), Rect { height: 1, ..area });
-
-    // below: the whole cell, then the filter
-    let cell = s.table_row().map(|r| t.cell(r, s.col)).unwrap_or_default();
-    let label = format!("{}  ", trunc(&t.columns[s.col].name, width / 3));
-    let text = Line::from(vec![Span::styled(label, fg(LAVENDER)), Span::styled(crate::table::shown(&cell).into_owned(), fg(TEXT))]);
+    // (only as much of a long text as may show)
+    let end = text.char_indices().nth((CELL_ROWS + 1) * width).map_or(text.len(), |x| x.0);
+    let text = Line::from(vec![label, Span::styled(crate::table::shown(&text[..end]).into_owned(), fg(TEXT))]);
     let mut rows = crate::markdown::wrap_rows(text, width, false);
     if rows.len() > CELL_ROWS {
         rows.truncate(CELL_ROWS);
@@ -52,23 +29,65 @@ pub(super) fn draw_sheet(f: &mut Frame, area: Rect, panel: Rect, app: &mut App) 
         }
     }
     let low = rows.len() as u16 + 2;
-    let bottom = Rect { y: area.bottom() - low, height: low, ..area };
-    f.render_widget(Paragraph::new(rows), Rect { y: bottom.y + 1, height: low - 2, ..bottom });
+    f.render_widget(Paragraph::new(rows), Rect { y: area.bottom() - low + 1, height: low - 2, ..area });
     let row = Rect { y: area.bottom() - 1, height: 1, ..area };
-    let at = format!("column {} of {}", s.col + 1, t.columns.len());
-    // several selected: what the numbers of this column come to, in all of them
-    let sum = s.picked_stats.get(s.col).filter(|_| s.picked.len() > 1).map_or(String::new(), |k| t.summary(s.col, k));
-    let sum = if sum.is_empty() || sum.width() + at.width() + 32 > width { String::new() } else { format!("{sum}  ") };
-    let filter = if s.filter.text().is_empty() && !s.typing {
-        Line::styled(if app.cfg.vim_keys() { "/ filters the rows" } else { "type to filter the rows" }, fg(OVERLAY0))
+    let right = Line::from(right);
+    let filter = if filter.text().is_empty() && !typing {
+        Line::styled(hint, fg(OVERLAY0))
     } else {
-        let mut l = input_line(&s.filter, width.saturating_sub(at.width() + sum.width() + 6));
+        let mut l = input_line(filter, width.saturating_sub(right.width() + 6));
         l.spans.insert(0, Span::styled("/ ", fg(LAVENDER).bold()));
         l
     };
     f.render_widget(Paragraph::new(filter), row);
-    let w = (at.width() + sum.width()) as u16;
-    f.render_widget(Paragraph::new(Line::from(vec![Span::styled(sum, fg(YELLOW).bold()), Span::styled(at, fg(OVERLAY0))])), Rect { x: row.right().saturating_sub(w), width: w, ..row });
+    let w = right.width() as u16;
+    f.render_widget(Paragraph::new(right), Rect { x: row.right().saturating_sub(w), width: w, ..row });
+    low
+}
+
+/// Finds any of these words.
+pub(super) fn marks(words: &[String]) -> Option<regex::Regex> {
+    let words: Vec<String> = words.iter().map(|w| regex::escape(w)).collect();
+    (!words.is_empty()).then(|| regex::RegexBuilder::new(&words.join("|")).case_insensitive(true).build().ok()).flatten()
+}
+
+pub(super) fn draw_sheet(f: &mut Frame, area: Rect, panel: Rect, app: &mut App) {
+    let Mode::Table(s) = &mut app.mode else { return };
+    if area.height < 8 || area.width < 12 {
+        return;
+    }
+    let width = area.width as usize;
+    let preview = s.preview.clone();
+    let crate::preview::Body::Table(t) = &preview.body else { return };
+    let name = preview.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let kind = kind_of(&name, false);
+    let about = match s.view.len() == t.len() {
+        true => format!("  {} rows", group_digits(t.len() as u64)),
+        false => format!("  {} of {} rows", group_digits(s.view.len() as u64), group_digits(t.len() as u64)),
+    };
+    let sorted = s.sort.map_or(String::new(), |(c, down)| format!("  by {} {}", trunc(&t.columns[c].name, 24), if down { "↓" } else { "↑" }));
+    let part = preview.json.as_ref().filter(|_| s.node > 0).map_or(String::new(), |j| format!("  {}", trunc(&j.path(s.node), 40)));
+    let picked = if s.picked.is_empty() { String::new() } else { format!("  {} selected", group_digits(s.picked.len() as u64)) };
+    let head = vec![
+        Span::styled(format!("{} ", file_icon(&name, kind)), fg(crate::theme::file_color(&name, kind))),
+        Span::styled(trunc(&name, width.saturating_sub(part.width() + about.width() + picked.width() + sorted.width() + 14)), fg(LAVENDER).bold()),
+        Span::styled(part, fg(LAVENDER)),
+        Span::styled(about, fg(SUBTEXT)),
+        Span::styled(picked, fg(YELLOW)),
+        Span::styled(sorted, fg(PEACH)),
+        Span::styled(if t.left_out > 0 { format!("  {} columns left out", t.left_out) } else { String::new() }, fg(PEACH)),
+        Span::styled(if s.working { "  working…" } else { "" }, fg(YELLOW)),
+    ];
+    f.render_widget(Paragraph::new(Line::from(head)), Rect { height: 1, ..area });
+
+    let cell = s.table_row().map(|r| t.cell(r, s.col)).unwrap_or_default();
+    let label = Span::styled(format!("{}  ", trunc(&t.columns[s.col].name, width / 3)), fg(LAVENDER));
+    let at = format!("column {} of {}", s.col + 1, t.columns.len());
+    // several selected: what the numbers of this column come to, in all of them
+    let sum = s.picked_stats.get(s.col).filter(|_| s.picked.len() > 1).map_or(String::new(), |k| t.summary(s.col, k));
+    let sum = if sum.is_empty() || sum.width() + at.width() + 32 > width { String::new() } else { format!("{sum}  ") };
+    let hint = if app.cfg.vim_keys() { "/ filters the rows" } else { "type to filter the rows" };
+    let low = draw_below(f, area, label, &cell, (&s.filter, s.typing, hint), vec![Span::styled(sum, fg(YELLOW).bold()), Span::styled(at, fg(OVERLAY0))]);
 
     // the table: the cursor's column and row on screen
     let body = Rect { y: area.y + 4, height: area.height.saturating_sub(4 + low), ..area };
@@ -84,8 +103,7 @@ pub(super) fn draw_sheet(f: &mut Frame, area: Rect, panel: Rect, app: &mut App) 
     let h = body.height as usize - stuck.lines_above - stuck.lines_below;
     let layout = t.layout_from(s.left, width, &s.look(app.measure));
     f.render_widget(Paragraph::new(t.head(&layout, width, &s.look(app.measure)).to_vec()), Rect { y: area.y + 2, height: 2, ..area });
-    let words: Vec<String> = s.words().iter().map(|w| regex::escape(w)).collect();
-    let re = (!words.is_empty()).then(|| regex::RegexBuilder::new(&words.join("|")).case_insensitive(true).build().ok()).flatten();
+    let re = marks(&s.words());
     // all lines, each with its row of the table (None: the one that counts the rest)
     let scrolled = s.view.iter().skip(s.top).take(h).copied();
     let rest = h - s.view.len().saturating_sub(s.top).min(h);

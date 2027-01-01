@@ -21,6 +21,7 @@ mod filter;
 mod git;
 mod index;
 mod input;
+mod json;
 mod keymap;
 mod kitty;
 mod film;

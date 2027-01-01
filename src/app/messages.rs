@@ -401,7 +401,7 @@ impl App {
             on.into_iter().chain(back)
         };
         // (a big table only once it is the one to show)
-        let small = |e: &Entry| e.size <= TABLE_AHEAD || !crate::table::is_table(&e.path);
+        let small = |e: &Entry| e.size <= TABLE_AHEAD || !crate::preview::read_whole(&e.path);
         let mut files: Vec<crate::preview::Request> = match &self.mode {
             Mode::Normal => near(self.cursor).filter_map(|r| self.row(r)).filter(|n| small(n)).map(|n| self.preview_request(n)).collect(),
             Mode::Search(s) => near(s.cursor).filter_map(|r| s.path_at(r)).filter_map(|p| Entry::from_path(&p)).filter(|n| small(n)).map(|n| self.preview_request(&n)).collect(),
@@ -493,7 +493,7 @@ impl App {
         }
         // wrapping: by the rows shown (a long line is several), not by lines
         let wrapped = self.wrap.then(|| self.preview.as_ref().filter(|p| p.path == e.path)).flatten().and_then(|p| match &p.body {
-            crate::preview::Body::Text(t) if p.hex.is_none() => Some((t.clone(), p.line_map.is_some())),
+            crate::preview::Body::Text(t) if p.hex.is_none() && p.json.is_none() => Some((t.clone(), p.line_map.is_some())),
             _ => None,
         });
         if let Some((t, md)) = wrapped {
@@ -551,6 +551,14 @@ impl App {
         let plain = !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
         let Some(f) = self.read_find.as_mut() else {
             let text = self.preview_entry().is_some_and(|e| self.preview.as_ref().is_some_and(|p| p.path == e.path && matches!(p.body, crate::preview::Body::Text(_) | crate::preview::Body::Table(_))));
+            // (a tree: looked for inside, where all of it is)
+            if plain && k.code == KeyCode::Char('/') && self.reading_tree() {
+                self.open_tree();
+                if let Mode::Tree(t) = &mut self.mode {
+                    t.typing = true;
+                }
+                return true;
+            }
             if text && plain && k.code == KeyCode::Char('/') {
                 self.read_find = Some(ReadFind { input: TextInput::new(""), typing: true, current: None });
                 return true;
@@ -691,8 +699,10 @@ impl App {
             },
             KeyCode::Home => self.scroll_preview_by(isize::MIN / 2),
             KeyCode::End => self.scroll_preview_by(isize::MAX / 2),
-            // → again: into a table, where F4 edits; anything else: edit it
+            // → again: into a table or a tree, where F4 edits; anything else: edit it
             KeyCode::Right if self.reading_table() => self.open_sheet(),
+            KeyCode::Right if self.reading_tree() => self.open_tree(),
+            KeyCode::F(4) if self.reading_tree() => self.start_edit(),
             KeyCode::F(4) if self.reading_table() => self.start_edit(),
             KeyCode::Right => self.start_edit(),
             KeyCode::Char('z') if k.modifiers.contains(KeyModifiers::ALT) => {
@@ -905,7 +915,7 @@ impl App {
     }
 
     pub(super) fn preview_request(&self, e: &Entry) -> crate::preview::Request {
-        let slow_table = crate::table::is_table(&e.path) && self.slow_drive(&e.path);
+        let slow_table = crate::preview::read_whole(&e.path) && self.slow_drive(&e.path);
         crate::preview::Request {
             path: e.path.clone(),
             modified: e.modified,
@@ -1373,6 +1383,7 @@ impl App {
                 }
             }
             Msg::Sheet(rows) => self.sheet_done(rows),
+            Msg::Tree(done) => self.tree_done(done),
             Msg::Thumb(key, t) => self.thumbs.arrived(key, t),
             Msg::Film(key, t) => self.film_thumbs.arrived(key, t),
             Msg::Preview(p) => {

@@ -31,6 +31,11 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
         sheet_view::draw_sheet(f, area, panel, app);
         return;
     }
+    if matches!(app.mode, Mode::Tree(_)) {
+        f.render_widget(panel_block(LAVENDER), panel);
+        tree_view::draw_tree(f, area, panel, app);
+        return;
+    }
     let Some(e) = app.preview_entry() else { return };
     let width = area.width as usize;
     // the same content elsewhere (the duplicate index): a section of its own at the bottom,
@@ -340,7 +345,7 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
                 }
                 _ => body,
             };
-            let wraps = app.wrap && table.is_none();
+            let wraps = app.wrap && table.is_none() && p.json.is_none();
             let total = table.as_ref().map_or(t.len(), |(t, _)| t.len());
             let line = |n: usize| table.as_ref().map_or_else(|| t[n].clone(), |(t, layout)| t.line(n, layout, &[]));
             // `/` while reading: the text looked for, the match shown; its bar takes the

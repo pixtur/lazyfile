@@ -1,0 +1,444 @@
+//! Inside a JSON file (`→` while reading one): a cursor on its values, opening and closing
+//! them, a filter, copying a value or the way to it; lists of similar objects as a table.
+use super::*;
+use crate::json::{Found, Json, Row};
+
+/// Up to this many values are searched, or made a table, at once; more in a worker.
+const AT_ONCE: usize = 200_000;
+/// Opening all below a value stops at so many lines.
+const ALL_ROWS: usize = 200_000;
+
+pub struct Tree {
+    pub preview: Arc<crate::preview::Preview>,
+    pub json: Arc<Json>,
+    open: HashSet<u32>,
+    /// While filtering: what was opened or closed by hand against what the filter does.
+    flipped: HashSet<u32>,
+    pub filter: TextInput,
+    /// The vim keys: typing goes into the filter.
+    pub typing: bool,
+    pub found: Option<Arc<Found>>,
+    pub rows: Vec<Row>,
+    /// The cursor, one of the rows, and the first one on screen.
+    pub row: usize,
+    pub top: usize,
+    /// Keep the cursor on screen (not while the wheel scrolls).
+    pub follow: bool,
+    /// A worker is at it; only its last answer counts.
+    pub working: bool,
+    asked: u64,
+    g_pending: bool,
+    /// The table last opened from here, as it was left.
+    pub kept: Option<Box<sheet::Sheet>>,
+    /// The table of the whole file this was opened from.
+    from: Option<Box<sheet::Sheet>>,
+}
+
+/// What a worker made for a tree.
+pub enum Done {
+    /// ... with the lines that are left.
+    Found(u64, Arc<Found>, Vec<Row>),
+    Table(u64, u32, Box<crate::table::Table>),
+}
+
+impl Tree {
+    fn new(preview: Arc<crate::preview::Preview>) -> Option<Tree> {
+        let json = preview.json.clone()?;
+        let open = json.first_open();
+        let mut t = Tree { preview, json, open, flipped: HashSet::new(), filter: TextInput::new(""), typing: false, found: None, rows: Vec::new(), row: 0, top: 0, follow: true, working: false, asked: 0, g_pending: false, kept: None, from: None };
+        t.lay();
+        Some(t)
+    }
+
+    /// The value the cursor is on.
+    pub fn node(&self) -> Option<u32> {
+        self.rows.get(self.row).map(|r| r.node)
+    }
+
+    fn words(&self) -> Vec<String> {
+        sheet::words(&self.filter)
+    }
+
+    /// The rows anew, the cursor on the same value, or what that is in.
+    fn lay(&mut self) {
+        let on = self.node();
+        let (open, flipped, found) = (&self.open, &self.flipped, self.found.as_deref());
+        self.rows = self.json.rows(|n| found.map_or_else(|| open.contains(&n), |f| f.path.contains(&n) != flipped.contains(&n)), found);
+        if let Some(on) = on
+            && !self.go_to(on)
+        {
+            let up = self.json.parents(on);
+            if !up.iter().rev().any(|&p| self.go_to(p)) {
+                self.row = 0;
+            }
+        }
+        self.row = self.row.min(self.rows.len().saturating_sub(1));
+    }
+
+    fn go_to(&mut self, node: u32) -> bool {
+        let at = self.rows.binary_search_by_key(&node, |r| r.node);
+        if let Ok(at) = at {
+            (self.row, self.follow) = (at, true);
+        }
+        at.is_ok()
+    }
+
+    /// Opens what `node` is in and goes there, without a filter.
+    pub fn reveal(&mut self, node: u32) {
+        self.filter.set("");
+        (self.found, self.typing) = (None, false);
+        self.flipped.clear();
+        self.open.extend(self.json.parents(node));
+        self.lay();
+        self.go_to(node);
+    }
+
+    fn set_open(&mut self, node: u32, open: bool) {
+        let as_found = self.found.as_ref().map(|f| f.path.contains(&node));
+        let (set, member) = match as_found {
+            Some(shown) => (&mut self.flipped, shown != open),
+            None => (&mut self.open, open),
+        };
+        if member { set.insert(node) } else { set.remove(&node) };
+    }
+
+    /// All below `node` (and itself) opened or closed. False: not all, too many lines.
+    fn all_below(&mut self, node: u32, open: bool) -> bool {
+        let mut left = ALL_ROWS;
+        let mut next = vec![node];
+        while let Some(n) = next.pop() {
+            if !self.json.opens(n) {
+                continue;
+            }
+            if open && self.json.count(n) > left {
+                self.lay();
+                return false;
+            }
+            left = left.saturating_sub(self.json.count(n));
+            self.set_open(n, open);
+            next.extend(self.json.children(n));
+            if !open {
+                left = usize::MAX;
+            }
+        }
+        self.lay();
+        true
+    }
+
+    fn step(&mut self, by: isize) {
+        self.row = self.row.saturating_add_signed(by).min(self.rows.len().saturating_sub(1));
+    }
+
+    fn take(&mut self, asked: u64, found: Arc<Found>, rows: Vec<Row>) {
+        if asked != self.asked {
+            return;
+        }
+        self.working = false;
+        self.flipped.clear();
+        let on = self.node().filter(|n| found.hits.contains(n));
+        let first = on.or_else(|| rows.iter().map(|r| r.node).find(|n| found.hits.contains(n)));
+        (self.found, self.rows, self.row) = (Some(found), rows, 0);
+        if let Some(n) = first {
+            self.go_to(n);
+        }
+    }
+
+    /// The line in the file the cursor is on.
+    fn line(&self) -> usize {
+        self.node().map_or(0, |n| self.json.line_of(n))
+    }
+}
+
+impl App {
+    /// The focused file's preview is a tree.
+    pub(super) fn reading_tree(&self) -> bool {
+        self.preview_entry().is_some_and(|e| self.preview.as_ref().is_some_and(|p| p.path == e.path && p.json.is_some() && matches!(p.body, crate::preview::Body::Text(_))))
+    }
+
+    /// Into the JSON being previewed: as it was left, if the file is the same.
+    pub(super) fn open_tree(&mut self) {
+        let Some(p) = self.preview.clone().filter(|_| self.reading_tree()) else { return };
+        let hit = self.grep_line(&p.path).map(|l| l.saturating_sub(1) as usize);
+        let offset = self.preview_offset(&p.path);
+        let kept = self.tree_kept.take().filter(|t| t.preview.path == p.path && t.preview.modified == p.modified);
+        let same = kept.is_some();
+        let Some(mut t) = kept.or_else(|| Tree::new(p).map(Box::new)) else { return };
+        match hit {
+            Some(line) => t.reveal(t.json.at_line(line)),
+            None if !same => (t.row, t.top) = (offset.min(t.rows.len().saturating_sub(1)), offset),
+            None => {}
+        }
+        self.park_for_reading();
+        self.mode = Mode::Tree(t);
+    }
+
+    /// Back to reading the file, or to the table of the whole file.
+    pub(super) fn leave_tree(&mut self) {
+        let Mode::Tree(mut t) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
+        if let Some(s) = t.from.take() {
+            self.mode = Mode::Table(s);
+            return;
+        }
+        let at = t.preview.shown_line(t.line());
+        self.preview_scroll = Some((t.preview.path.clone(), at.saturating_sub(t.row.saturating_sub(t.top)), 0));
+        self.tree_kept = Some(t);
+        self.unpark_search();
+        self.reading = true;
+    }
+
+    /// Out of the table and the tree, to the file. The line in it the cursor was on.
+    pub(super) fn leave_inside(&mut self) -> Option<usize> {
+        let line = match &self.mode {
+            Mode::Table(s) => s.table_row().map(|r| s.table().line_of(r)),
+            Mode::Tree(t) => Some(t.line()),
+            _ => None,
+        };
+        loop {
+            match &self.mode {
+                Mode::Table(_) => self.leave_sheet(),
+                Mode::Tree(_) => self.leave_tree(),
+                _ => return line,
+            }
+        }
+    }
+
+    /// From a table made of JSON to the cursor's value in the tree.
+    pub(super) fn show_in_tree(&mut self) {
+        let Mode::Table(s) = &self.mode else { return };
+        let (Some(json), Some(row)) = (s.preview.json.clone(), s.table_row()) else { return };
+        let (list, column) = (s.node, s.table().columns[s.col].name.clone());
+        let Some(node) = json.cell(list, row, &column) else { return };
+        let Mode::Table(mut s) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
+        let tree = match s.back.take() {
+            Some(mut t) => {
+                t.kept = Some(s);
+                Some(t)
+            }
+            None => Tree::new(s.preview.clone()).map(|mut t| {
+                t.from = Some(s);
+                Box::new(t)
+            }),
+        };
+        let Some(mut t) = tree else { return };
+        t.reveal(node);
+        t.top = t.row.saturating_sub(5);
+        self.mode = Mode::Tree(t);
+    }
+
+    /// The list (or object) under the cursor as a table.
+    fn tree_table(&mut self, node: u32) {
+        let Mode::Tree(t) = &mut self.mode else { return };
+        if let Some(mut s) = t.kept.take_if(|s| s.node == node) {
+            let Mode::Tree(t) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
+            s.back = Some(t);
+            self.mode = Mode::Table(s);
+            return;
+        }
+        let json = t.json.clone();
+        if json.inside(node) <= AT_ONCE {
+            let table = json.table(node);
+            return self.enter_table(node, table);
+        }
+        t.asked = sheet::next_ask();
+        t.working = true;
+        let (asked, tx) = (t.asked, self.tx.clone());
+        std::thread::spawn(move || {
+            let _ = tx.send(Msg::Tree(Done::Table(asked, node, Box::new(json.table(node)))));
+        });
+    }
+
+    fn enter_table(&mut self, node: u32, table: crate::table::Table) {
+        let Mode::Tree(t) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
+        let preview = Arc::new(t.preview.with_table(table));
+        self.mode = match sheet::Sheet::inside(preview, node, t) {
+            Ok(s) => Mode::Table(Box::new(s)),
+            Err(t) => Mode::Tree(t),
+        };
+    }
+
+    pub(super) fn tree_done(&mut self, done: Done) {
+        match done {
+            Done::Found(asked, found, rows) => {
+                if let Mode::Tree(t) = &mut self.mode {
+                    t.take(asked, found, rows);
+                } else if let Some(t) = &mut self.tree_kept {
+                    t.take(asked, found, rows);
+                }
+            }
+            // (left meanwhile, or something else asked for: not any more)
+            Done::Table(asked, node, table) => {
+                if let Mode::Tree(t) = &mut self.mode
+                    && t.asked == asked
+                {
+                    t.working = false;
+                    self.enter_table(node, *table);
+                }
+            }
+        }
+    }
+
+    fn filter_tree(&mut self) {
+        let Mode::Tree(t) = &mut self.mode else { return };
+        t.asked = sheet::next_ask();
+        let words = t.words();
+        if words.is_empty() {
+            t.working = false;
+            // (what the cursor is on stays in sight)
+            match t.node() {
+                Some(n) if t.found.is_some() => {
+                    let (text, typing) = (t.filter.text(), t.typing);
+                    t.reveal(n);
+                    t.filter.set(&text);
+                    t.typing = typing;
+                }
+                _ => {
+                    t.found = None;
+                    t.lay();
+                }
+            }
+            return;
+        }
+        let (asked, json) = (t.asked, t.json.clone());
+        let find = move || {
+            let found = json.find(&words);
+            let rows = json.rows(|n| found.path.contains(&n), Some(&found));
+            (Arc::new(found), rows)
+        };
+        if t.json.len() <= AT_ONCE {
+            let (found, rows) = find();
+            return t.take(asked, found, rows);
+        }
+        t.working = true;
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            let (found, rows) = find();
+            let _ = tx.send(Msg::Tree(Done::Found(asked, found, rows)));
+        });
+    }
+
+    /// A click on a line goes there; once there, it opens or closes it.
+    pub(super) fn click_tree(&mut self, row: usize) {
+        let Mode::Tree(t) = &mut self.mode else { return };
+        if t.row == row {
+            return self.turn_tree();
+        }
+        (t.row, t.follow) = (row, true);
+    }
+
+    /// The cursor's value opened or closed.
+    fn turn_tree(&mut self) {
+        let Mode::Tree(t) = &mut self.mode else { return };
+        if let Some(r) = t.rows.get(t.row).copied().filter(|r| t.json.opens(r.node)) {
+            t.set_open(r.node, !r.open);
+            t.lay();
+        }
+    }
+
+    pub(super) fn on_tree_key(&mut self, k: KeyEvent) {
+        let vim = self.cfg.vim_keys();
+        let page = (self.hits.preview.height as isize - 1).max(1);
+        let mac = self.mac_keys;
+        let Mode::Tree(t) = &mut self.mode else { return };
+        t.follow = true;
+        let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+        let plain = !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
+        let g = std::mem::take(&mut t.g_pending);
+        let (code, all) = match k.code {
+            KeyCode::Char(c) if vim && plain && !t.typing => match c {
+                'h' => (KeyCode::Left, false),
+                'j' => (KeyCode::Down, false),
+                'k' => (KeyCode::Up, false),
+                'l' => (KeyCode::Right, false),
+                'H' => (KeyCode::Left, true),
+                'L' => (KeyCode::Right, true),
+                'G' => (KeyCode::End, false),
+                'g' if g => (KeyCode::Home, false),
+                'g' => return t.g_pending = true,
+                '/' => return t.typing = true,
+                'c' => (KeyCode::Char('C'), false),
+                'v' => (KeyCode::Char('V'), false),
+                'f' => (KeyCode::Char('F'), false),
+                'C' | 'V' | 'F' => (k.code, false),
+                _ => return,
+            },
+            c => (c, ctrl || mac && k.modifiers.contains(KeyModifiers::SHIFT)),
+        };
+        let typing = vim && t.typing;
+        let on = t.rows.get(t.row).copied();
+        match code {
+            KeyCode::Up => t.step(-1),
+            KeyCode::Down => t.step(1),
+            KeyCode::PageUp => t.step(-page),
+            KeyCode::PageDown => t.step(page),
+            KeyCode::Home => t.step(isize::MIN),
+            KeyCode::End => t.step(isize::MAX),
+            KeyCode::Right | KeyCode::Left if all => {
+                let Some(r) = on else { return };
+                if !t.all_below(r.node, code == KeyCode::Right) {
+                    self.info("Not all opened: too many lines");
+                }
+            }
+            KeyCode::Right => {
+                let Some(r) = on.filter(|r| t.json.opens(r.node)) else { return };
+                if r.open {
+                    t.step(1);
+                } else if t.json.is_rows(r.node) {
+                    self.tree_table(r.node);
+                } else {
+                    self.turn_tree();
+                }
+            }
+            KeyCode::Left => {
+                let Some(r) = on else { return };
+                if r.open {
+                    return self.turn_tree();
+                }
+                if let Some(&p) = t.json.parents(r.node).last() {
+                    t.go_to(p);
+                }
+            }
+            KeyCode::Enter if t.typing => t.typing = false,
+            KeyCode::Enter => self.turn_tree(),
+            KeyCode::Char('c') if ctrl => self.copy_from_tree(false),
+            KeyCode::Char('C') if plain && !typing => self.copy_from_tree(true),
+            KeyCode::Char('F') if plain && !typing => self.toggle_full(),
+            KeyCode::Char('V') if plain && !typing => self.toggle_raw(),
+            KeyCode::F(4) => {
+                self.leave_inside();
+                self.start_edit();
+            }
+            KeyCode::Esc if t.typing || !t.filter.text().is_empty() => {
+                t.typing = false;
+                t.filter.set("");
+                self.filter_tree();
+            }
+            KeyCode::Esc => self.leave_tree(),
+            KeyCode::Char(_) if !plain && !(ctrl && matches!(code, KeyCode::Char('u' | 'w'))) => {}
+            KeyCode::Char(_) | KeyCode::Backspace => {
+                let was = t.words();
+                t.filter.on_key(k);
+                if t.words() != was {
+                    self.filter_tree();
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn paste_in_tree(&mut self, s: &str) {
+        let Mode::Tree(t) = &mut self.mode else { return };
+        t.filter.insert_str(&s.replace(char::is_control, " "));
+        self.filter_tree();
+    }
+
+    /// The cursor's value onto the clipboard, or the way to it as jq writes it.
+    fn copy_from_tree(&mut self, path: bool) {
+        let Mode::Tree(t) = &self.mode else { return };
+        let Some(n) = t.node() else { return };
+        let (text, what) = match path {
+            true => (t.json.path(n), if t.json.many { "The path (for jq -s)" } else { "The path" }),
+            false => (t.json.value(n), "The value"),
+        };
+        self.copy_text(text, what.into());
+    }
+}

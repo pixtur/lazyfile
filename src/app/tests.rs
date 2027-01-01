@@ -2312,6 +2312,7 @@ fn the_picture_before_stays_while_the_next_is_made() {
     // as if the worker had answered with a picture for the file before
     let img = image::DynamicImage::new_rgb8(4, 4);
     app.preview = Some(std::sync::Arc::new(crate::preview::Preview {
+        json: None,
         path: path.clone(),
         encoded: None,
         modified: None,
@@ -2352,6 +2353,7 @@ fn scrolling_a_pdf_turns_pages() {
     let path = r.join("doc.pdf");
     // as if the worker had answered: a PDF of 3 pages
     app.preview = Some(std::sync::Arc::new(crate::preview::Preview {
+        json: None,
         path: path.clone(),
         encoded: None,
         modified: None,
@@ -7661,7 +7663,7 @@ fn page_keys_go_through_videos_and_shift_arrows_seek() {
     app.reading = true;
     app.hits.list.height = 3;
     let path = r.join("clip-002.mov");
-    app.preview = Some(std::sync::Arc::new(crate::preview::Preview { path: path.clone(), encoded: None, modified: None, facts: vec![], body: crate::preview::Body::None, stats: None, page: 0, pages: Some(9), line_map: None, seconds: None, hex: None, items: Vec::new() }));
+    app.preview = Some(std::sync::Arc::new(crate::preview::Preview { json: None, path: path.clone(), encoded: None, modified: None, facts: vec![], body: crate::preview::Body::None, stats: None, page: 0, pages: Some(9), line_map: None, seconds: None, hex: None, items: Vec::new() }));
     app.on_key(KeyEvent::new(KeyCode::Down, KeyModifiers::SHIFT));
     let at = app.preview_offset(&path);
     assert!(at > 0 && shown(&app) == "clip-002.mov");
@@ -7678,7 +7680,7 @@ fn page_keys_go_through_videos_and_shift_arrows_seek() {
 fn home_and_end_go_all_the_way_in_a_file_with_pages() {
     let (_d, mut app, _) = reading_pictures(Config::default());
     let path = app.preview_entry().unwrap().path;
-    app.preview = Some(std::sync::Arc::new(crate::preview::Preview { path: path.clone(), encoded: None, modified: None, facts: vec![], body: crate::preview::Body::None, stats: None, page: 0, pages: Some(9), line_map: None, seconds: None, hex: None, items: Vec::new() }));
+    app.preview = Some(std::sync::Arc::new(crate::preview::Preview { json: None, path: path.clone(), encoded: None, modified: None, facts: vec![], body: crate::preview::Body::None, stats: None, page: 0, pages: Some(9), line_map: None, seconds: None, hex: None, items: Vec::new() }));
     for (code, at) in [(KeyCode::PageDown, 1), (KeyCode::End, 8), (KeyCode::PageUp, 7), (KeyCode::Home, 0)] {
         app.on_key(key(code));
         assert_eq!(app.preview_offset(&path), at, "{code:?}");
@@ -8109,7 +8111,7 @@ fn facts_go_in_two_columns_where_there_is_room() {
     app.reading = true;
     let facts = [("Size", "4032 × 3024 px"), ("Camera", "Phone"), ("Lens", "4mm"), ("Exposure", "ISO 100"), ("Location", "Berlin, Germany (52.478° N, 13.424° E)")];
     let facts = facts.map(|(k, v)| (k.to_string(), v.to_string())).to_vec();
-    app.preview = Some(std::sync::Arc::new(crate::preview::Preview { path: p, encoded: None, modified: None, facts, body: crate::preview::Body::None, stats: None, page: 0, pages: None, line_map: None, seconds: None, hex: None, items: Vec::new() }));
+    app.preview = Some(std::sync::Arc::new(crate::preview::Preview { json: None, path: p, encoded: None, modified: None, facts, body: crate::preview::Body::None, stats: None, page: 0, pages: None, line_map: None, seconds: None, hex: None, items: Vec::new() }));
     let mut rows = |w: u16| -> Vec<String> {
         let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(w, 40)).unwrap();
         term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
@@ -11172,9 +11174,13 @@ fn a_csv_file_shows_as_a_table_that_scrolls_under_its_header() {
 
 /// An app reading `list.csv` with this text, and its screen.
 fn reading_csv(csv: &str, keys: &str) -> (tempfile::TempDir, App) {
+    reading_file("list.csv", csv, keys)
+}
+
+fn reading_file(name: &str, text: &str, keys: &str) -> (tempfile::TempDir, App) {
     let (d, mut app) = fixture();
-    let p = root(&d).join("list.csv");
-    std::fs::write(&p, csv).unwrap();
+    let p = root(&d).join(name);
+    std::fs::write(&p, text).unwrap();
     app.cfg.keys = keys.into();
     app.reload();
     app.go_to_item(&p);
@@ -11495,4 +11501,136 @@ fn selected_rows_stay_at_the_edge_they_scroll_out_by() {
     assert!(s.contains("more selected"), "{s}");
     let seen = rows(&mut app);
     assert!(seen.contains(&40) && seen.contains(&60), "{seen:?}");
+}
+
+const PROJECT: &str = r#"{
+  "version": 3,
+  "settings": {"theme": "dark", "scale": 1.25, "window": {"place": {"x": 10, "y": 20}}},
+  "items": [
+    {"id": 1, "name": "lamp", "size": {"w": 3, "h": 4}, "tags": ["blue", "tall"]},
+    {"id": 2, "name": "chair", "size": {"w": 5, "h": 6}},
+    {"id": 3, "name": "sofa", "size": {"w": 20, "h": 8}}
+  ]
+}
+"#;
+
+/// The way to the value the cursor is on.
+fn tree_at(app: &App) -> String {
+    let Mode::Tree(t) = &app.mode else { panic!("not in the tree") };
+    t.node().map(|n| t.json.path(n)).unwrap_or_default()
+}
+
+#[test]
+fn a_json_file_is_a_tree_with_tables_in_it() {
+    let (_d, mut app) = reading_file("project.json", PROJECT, "commander");
+    let show = |s: &str| {
+        if std::env::var_os("SHOW").is_some() {
+            println!("{s}");
+        }
+    };
+    let s = csv_screen(&mut app);
+    show(&s);
+    assert!(s.contains("object, 3 keys") && s.contains("3 rows  id, name, size, tags") && s.contains("▾ settings"), "{s}");
+    app.on_key(key(KeyCode::Right));
+    assert_eq!(tree_at(&app), ".version");
+    // ← closes, or goes to what it is in; → opens, or goes in
+    (0..5).for_each(|_| app.on_key(key(KeyCode::Down)));
+    assert_eq!(tree_at(&app), ".settings.window.place");
+    app.on_key(key(KeyCode::Right));
+    app.on_key(key(KeyCode::Down));
+    let s = csv_screen(&mut app);
+    show(&s);
+    assert_eq!(tree_at(&app), ".settings.window.place.y");
+    assert!(s.contains(".settings.window.place.y  20"), "{s}");
+    app.on_key(KeyEvent::new(KeyCode::Char('C'), KeyModifiers::SHIFT));
+    assert_eq!(app.edit_clip, ".settings.window.place.y");
+    (0..3).for_each(|_| app.on_key(key(KeyCode::Left)));
+    assert_eq!(tree_at(&app), ".settings.window");
+    // a list of similar objects: a table, and back
+    app.on_key(key(KeyCode::End));
+    assert_eq!(tree_at(&app), ".items");
+    app.on_key(key(KeyCode::Right));
+    assert_eq!(sheet_rows(&app), ["1", "2", "3"]);
+    let s = csv_screen(&mut app);
+    show(&s);
+    assert!(s.contains("size.w") && s.contains("Ø 9.3333") && s.contains(".items  3 rows"), "{s}");
+    type_text(&mut app, "lamp");
+    (0..4).for_each(|_| app.on_key(key(KeyCode::Right)));
+    // Enter: this cell in the tree; the table as it was when gone into again
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(tree_at(&app), ".items[0].tags");
+    app.on_key(key(KeyCode::Left));
+    assert_eq!(tree_at(&app), ".items[0]");
+    (0..3).for_each(|_| app.on_key(key(KeyCode::Left)));
+    assert_eq!(tree_at(&app), ".items");
+    app.on_key(key(KeyCode::Right));
+    assert_eq!(sheet_rows(&app), ["1"]);
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(key(KeyCode::Esc));
+    assert_eq!(tree_at(&app), ".items");
+    // Enter opens it in the tree instead
+    app.on_key(key(KeyCode::Enter));
+    app.on_key(key(KeyCode::Right));
+    assert_eq!(tree_at(&app), ".items[0]");
+    app.on_key(key(KeyCode::Esc));
+    assert!(app.reading && matches!(app.mode, Mode::Normal));
+    // as it was left
+    app.on_key(key(KeyCode::Right));
+    assert_eq!(tree_at(&app), ".items[0]");
+}
+
+#[test]
+fn a_tree_is_filtered_by_keys_and_values() {
+    let (_d, mut app) = reading_file("project.json", PROJECT, "vim");
+    // `/` while reading: into it, typing
+    app.on_key(ch('/'));
+    type_text(&mut app, "items chair");
+    let s = csv_screen(&mut app);
+    assert_eq!(tree_at(&app), ".items[1].name");
+    assert!(s.contains("1 found") && !s.contains("lamp") && !s.contains("settings"), "{s}");
+    // cleared: still there, and the rest again
+    app.on_key(key(KeyCode::Enter));
+    app.on_key(key(KeyCode::Esc));
+    let s = csv_screen(&mut app);
+    assert!(tree_at(&app) == ".items[1].name" && s.contains("settings") && s.contains("▸ 0"), "{s}");
+    app.on_key(ch('/'));
+    type_text(&mut app, "nowhere");
+    assert!(csv_screen(&mut app).contains("Not found"));
+    app.on_key(key(KeyCode::Esc));
+    // everything opened, everything closed
+    app.on_key(ch('g'));
+    app.on_key(ch('g'));
+    app.on_key(ch('G'));
+    let on = tree_at(&app);
+    assert!(on.starts_with(".items"), "{on}");
+    (0..4).for_each(|_| {
+        if tree_at(&app) != ".items" {
+            app.on_key(ch('h'));
+        }
+    });
+    app.on_key(ch('L'));
+    let s = csv_screen(&mut app);
+    assert!(s.contains("▾ tags"), "{s}");
+    app.on_key(ch('H'));
+    let s = csv_screen(&mut app);
+    assert!(!s.contains("lamp") && s.contains("3 rows"), "{s}");
+}
+
+#[test]
+fn a_json_list_of_objects_opens_as_a_table_and_a_broken_file_as_text() {
+    let (_d, mut app) = reading_file("log.jsonl", "{\"at\": \"2026-01-02\", \"ms\": 12}\n{\"at\": \"2026-01-03\", \"ms\": 30, \"why\": {\"code\": 7}}\n", "commander");
+    let s = csv_screen(&mut app);
+    assert!(s.contains("Ø 21") && s.contains("why.code") && s.contains("2 rows × 3 columns"), "{s}");
+    app.on_key(key(KeyCode::Right));
+    app.on_key(key(KeyCode::Down));
+    app.on_key(KeyEvent::new(KeyCode::End, KeyModifiers::CONTROL));
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(tree_at(&app), ".[1].why.code");
+    app.on_key(key(KeyCode::Esc));
+    assert!(matches!(app.mode, Mode::Table(_)));
+    app.on_key(key(KeyCode::Esc));
+    assert!(matches!(app.mode, Mode::Normal));
+    let (_d, mut app) = reading_file("broken.json", "{\n  \"a\": 1\n  \"b\": 2\n}\n", "commander");
+    let s = csv_screen(&mut app);
+    assert!(s.contains("line 3: a comma expected") && s.contains("\"b\": 2"), "{s}");
 }

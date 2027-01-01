@@ -23,6 +23,7 @@ mod mouse;
 mod operations;
 mod panels;
 pub mod sheet;
+pub mod tree;
 
 /// Messages from background workers to the UI thread.
 pub enum Msg {
@@ -50,6 +51,8 @@ pub enum Msg {
     Preview(Arc<crate::preview::Preview>),
     /// The rows of the open table, sorted and filtered.
     Sheet(sheet::Rows),
+    /// What was looked for in the open JSON file, or a table of it.
+    Tree(tree::Done),
     /// A folder total is known.
     Sizes,
     /// Paths found by a search (generation, paths, done).
@@ -257,6 +260,8 @@ pub enum Mode {
     Search(Box<crate::search::Search>),
     /// Inside a table being previewed.
     Table(Box<sheet::Sheet>),
+    /// Inside a JSON file being previewed.
+    Tree(Box<tree::Tree>),
     /// Quick edit of a text file in the preview.
     Edit(Box<crate::editor::Editor>),
     /// `` ` ``: the jump list (bookmarks, drives, history) in the panel column; typing filters,
@@ -916,6 +921,8 @@ pub enum Scrolls {
     Preview,
     /// The rows of the table gone into.
     Sheet,
+    /// The lines of the JSON file gone into.
+    Tree,
     /// The list that isn't active.
     Panel,
     /// The list of commands.
@@ -973,6 +980,8 @@ pub enum OnClick {
     CloseJump,
     /// A table: this row (none: the column's name) and column.
     Cell(Option<usize>, usize),
+    /// A line of the JSON file gone into.
+    Node(usize),
     /// A table: below the names, the average, the sum or the range.
     Measure,
     Undo,
@@ -1455,6 +1464,7 @@ pub struct App {
     pub read_find: Option<ReadFind>,
     /// The table gone into last, as it was left.
     sheet_kept: Option<Box<sheet::Sheet>>,
+    tree_kept: Option<Box<tree::Tree>>,
     /// What stands below the names of number columns.
     pub measure: crate::table::Measure,
     /// The file being read has the whole width, until back in the list.
@@ -1606,6 +1616,7 @@ impl App {
             read_on: None,
             read_find: None,
             sheet_kept: None,
+            tree_kept: None,
             measure: Default::default(),
             full: false,
             raw: false,
