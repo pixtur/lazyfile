@@ -641,13 +641,18 @@ impl Json {
         let all = self.count(of);
         let room = room.saturating_sub(count.width() + 2);
         let more = |left: usize| format!("…{} more", crate::ui::group_digits(left as u64));
+        // (a long text is cut, so that it doesn't take the place of the others)
+        let each = (room / all.clamp(1, 4)).max(20);
         let (mut out, mut used) = (String::new(), 0);
         for (i, c) in self.children(of).enumerate() {
             let item = match self.kind(c) {
                 _ if keys => crate::table::shown(&self.key(c)).into_owned(),
                 Kind::Object => if self.opens(c) { "{…}" } else { "{}" }.to_string(),
                 Kind::List => if self.opens(c) { "[…]" } else { "[]" }.to_string(),
-                _ => crate::table::shown(&self.raw(c).chars().take(room + 1).collect::<String>()).into_owned(),
+                _ => {
+                    let text = crate::table::shown(&self.raw(c).chars().take(room + 1).collect::<String>()).into_owned();
+                    if text.width() > each && text.starts_with('"') { cut(&text, each - 1) + "\"" } else { text }
+                }
             };
             let sep = if i > 0 { 2 } else { 0 };
             // (room for how many are left, unless this is the last)
@@ -1092,6 +1097,8 @@ mod tests {
         assert_eq!(brief("b", 40), "6× [1, 2, 3, 4, 5, 6]");
         assert_eq!(brief("b", 18), "6× [1, 2, …4 more]");
         assert_eq!(brief("x", 40), "3× {v}");
+        let long = json(r#"[null, "0123456789012345678901234567890", 1, 2]"#);
+        assert_eq!(long.brief(0, 60).1, "[null, \"01234567890123456…\", 1, 2]");
         let one = json(r#"[{"a": 1, "b": 2}]"#);
         assert_eq!(one.brief(0, 40), ("1× ".into(), "[a, b]".into()));
         // in a table: short lists as they are, long ones and tables by what is in them
