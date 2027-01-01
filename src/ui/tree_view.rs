@@ -64,12 +64,13 @@ fn draw_bar(f: &mut Frame, area: Rect, row: &crate::json::Row) {
     // the cells with more in them, without what pads them
     let mut nested: Vec<(u16, u16)> = Vec::new();
     if matches!(row.part, crate::json::Part::Entry(_)) && !row.tab {
-        let color = crate::json::nested_color(level);
+        let colors = [crate::json::nested_color(level), crate::json::OPEN_COLOR];
         let mut x = area.left();
         while x < area.right() {
             let from = x;
             x += 1;
-            if !matches!(buf[(from, area.y)].symbol(), "▸" | "▾") || buf[(from, area.y)].fg != color {
+            let color = buf[(from, area.y)].fg;
+            if !matches!(buf[(from, area.y)].symbol(), "▸" | "▾") || !colors.contains(&color) {
                 continue;
             }
             let mut last = from;

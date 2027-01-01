@@ -128,7 +128,7 @@ pub fn ground(level: u32) -> Color {
     theme::blend(Color::Rgb(255, 255, 255), theme::MANTLE, [0.0, 0.0, 0.045, 0.075, 0.105][level.min(4) as usize])
 }
 
-/// ... and of the cell above it that is open: a little brighter.
+/// ... and of its names and the open cell above them, one shape: a little brighter.
 pub fn tab_ground(level: u32) -> Color {
     theme::blend(Color::Rgb(255, 255, 255), ground(level), 0.05)
 }
@@ -141,6 +141,9 @@ pub fn is_ground(c: Color) -> bool {
 pub fn nested_color(level: u32) -> Color {
     theme::blend(theme::TEAL, ground(level), 0.7)
 }
+
+/// What is open, names and cells: bold, so the levels are seen at a glance.
+pub const OPEN_COLOR: Color = theme::LAVENDER;
 
 /// What a filter leaves: the values with the words, and what they are in.
 #[derive(Default)]
@@ -710,14 +713,16 @@ impl Json {
         let on = |level: u32| if level > 0 { Style::default().bg(ground(level)) } else { Style::default() };
         for (x, c) in cells.iter_mut().enumerate().skip(first) {
             if c.1.bg.is_none() {
-                c.1 = c.1.patch(on(level_at(x)));
+                let level = level_at(x);
+                c.1 = c.1.patch(if r.part == Part::Names && level == r.level() { Style::default().bg(tab_ground(level)) } else { on(level) });
             }
         }
         if let Some([top_left, top_right, low_left, low_right]) = theme::corners() {
             let level = r.level();
             let mut corner = |x: usize, sign: &str, level: u32, around: u32| {
                 if let Some(c) = cells.get_mut(x) {
-                    *c = (sign.into(), on(around).fg(ground(level)));
+                    let own = if r.part == Part::Names { tab_ground(level) } else { ground(level) };
+                    *c = (sign.into(), on(around).fg(own));
                 }
             };
             let from = first + 2 * r.depth.min(DEEPEST) as usize;
@@ -779,7 +784,8 @@ impl Json {
             spans.push(Span::styled(format!("{:>1$}", r.at, r.pad as usize), faint));
         } else {
             let key = crate::table::shown(&self.key(n)).into_owned();
-            spans.push(Span::styled(key, Style::default().fg(if inside { theme::LAVENDER } else { theme::BLUE })));
+            let style = Style::default().fg(if inside { OPEN_COLOR } else { theme::BLUE });
+            spans.push(Span::styled(key, if r.open { style.add_modifier(Modifier::BOLD) } else { style }));
         }
         let used: usize = spans.iter().map(|s| s.width()).sum();
         if inside {
@@ -857,9 +863,9 @@ impl Json {
             if let Some(rest) = s.content.strip_prefix("▸ ").filter(|_| r.open) {
                 let text = format!("▾ {rest}");
                 let used = text.trim_end().len();
+                s.style = s.style.fg(OPEN_COLOR).add_modifier(Modifier::BOLD);
                 if r.tab {
                     let below = tab_ground(r.level() + 1);
-                    s.style.fg = Some(theme::blend(theme::TEAL, below, strength));
                     spans.push(Span::styled(text[..used].to_string(), s.style.bg(below)));
                     s.style = Style::default();
                     s.content = text[used..].to_string().into();
