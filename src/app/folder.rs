@@ -132,7 +132,10 @@ impl App {
         let first = self.listed.as_deref() != Some(dir);
         let placed = if changed { None } else { self.focused().map(|e| e.name.clone()) };
         self.loading = Some(Loading::start(dir, focus, first, placed, self.tx.clone(), self.pause.clone()));
-        self.take_parts(self.list_wait);
+        // (no wait, as in tests: not even one that is there already, by chance)
+        if !self.list_wait.is_zero() {
+            self.take_parts(self.list_wait);
+        }
         if self.cwd != dir {
             // (it is gone: that led elsewhere)
             return;
