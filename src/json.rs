@@ -90,14 +90,25 @@ pub struct Row {
     /// The table this is a line of.
     pub table: u32,
     pub depth: u16,
-    /// The depths at which a table begins that this is in, a bit each: the ground gets darker.
+    /// The depths at which a table begins that this is in, a bit each: the ground gets brighter.
     grounds: u64,
+    /// Those of them that end with this line.
+    ends: u64,
+    /// A row whose only list shows as a table below it.
+    pub tab: bool,
     /// In a list: how wide the last number is.
     pad: u8,
     pub open: bool,
     /// Which entry of its parent.
     at: u32,
     pub part: Part,
+}
+
+impl Row {
+    /// How many tables this is in.
+    pub fn level(&self) -> u32 {
+        self.grounds.count_ones()
+    }
 }
 
 /// What a line is of its value.
@@ -112,9 +123,9 @@ pub enum Part {
     More(u32),
 }
 
-/// The ground of a table in the tree, darker for one in another.
-fn ground(level: u32) -> Color {
-    theme::blend(theme::MANTLE, Color::Rgb(0, 0, 0), [1.0, 1.0, 0.66, 0.42, 0.22][level.min(4) as usize])
+/// The ground of a table in the tree, brighter for each one it is in.
+pub fn ground(level: u32) -> Color {
+    theme::blend(Color::Rgb(255, 255, 255), theme::MANTLE, [0.0, 0.0, 0.15, 0.22, 0.28][level.min(4) as usize])
 }
 
 pub fn is_ground(c: Color) -> bool {
@@ -520,7 +531,7 @@ impl Json {
             if rows > TABLE_ROWS {
                 _ = self.sample(n, rows);
             }
-            out.push(Row { node: n, table: n, depth, grounds, pad: 0, open: false, at: 0, part: Part::Names });
+            out.push(Row { node: n, table: n, depth, grounds, ends: 0, tab: false, pad: 0, open: false, at: 0, part: Part::Names });
             Level { what: What::Table(n, rows), next: n + 1, at: 0, pad: 0, only_found: false, depth, grounds }
         };
         let mut out = Vec::new();
@@ -541,7 +552,7 @@ impl Json {
                     }
                 },
                 What::Table(t, rows) if (at as usize) < self.count(*t) => {
-                    let row = Row { node: n, table: *t, depth, grounds, pad: 0, open: false, at, part: Part::More(at) };
+                    let row = Row { node: n, table: *t, depth, grounds, ends: 0, tab: false, pad: 0, open: false, at, part: Part::More(at) };
                     if at as usize >= *rows {
                         out.push(row);
                         stack.pop();
@@ -549,11 +560,12 @@ impl Json {
                     }
                     top.next = self.nodes[n as usize].next;
                     let nested = if self.opens(n) && open(n) != How::Closed { self.nested(n) } else { Vec::new() };
-                    out.push(Row { open: !nested.is_empty(), part: Part::Entry(at), ..row });
                     // (an only table: its column says what it is)
+                    let tab = matches!(nested[..], [x] if self.is_rows(x));
+                    out.push(Row { open: !nested.is_empty(), tab, part: Part::Entry(at), ..row });
                     match nested[..] {
                         [] => {}
-                        [x] if self.is_rows(x) => stack.push(table(x, depth + 1, grounds, &mut out)),
+                        [x] if tab => stack.push(table(x, depth + 1, grounds, &mut out)),
                         _ => stack.push(Level { what: What::Some(nested.into_iter()), next: 0, at: 0, pad: 0, only_found: false, depth: depth + 1, grounds }),
                     }
                     continue;
@@ -568,13 +580,17 @@ impl Json {
                 continue;
             }
             let how = if self.opens(n) { open(n) } else { How::Closed };
-            out.push(Row { node: n, table: n, depth, grounds, pad: top.pad, open: how != How::Closed, at, part: Part::Value });
+            out.push(Row { node: n, table: n, depth, grounds, ends: 0, tab: false, pad: top.pad, open: how != How::Closed, at, part: Part::Value });
             // a table: its first rows, unless only what was found in it is to show
             if how == How::Open && self.is_rows(n) && !in_path(n) {
                 stack.push(table(n, depth + 1, grounds, &mut out));
             } else if how != How::Closed {
                 stack.push(level(n, depth + 1, grounds));
             }
+        }
+        for i in 0..out.len() {
+            let goes_on = out.get(i + 1).map_or(0, |r| r.grounds);
+            out[i].ends = out[i].grounds & !goes_on;
         }
         out
     }
@@ -650,23 +666,73 @@ impl Json {
     /// A line of the tree, cut at `width`: how much is in it, its key and its value, or what is
     /// in a closed one; or a part of a table.
     pub fn line(&self, r: &Row, width: usize) -> Line<'static> {
-        let mut line = self.line_plain(r, width);
         if r.grounds == 0 {
-            return line;
+            return self.line_plain(r, width);
         }
-        // the grounds of the tables it is in, each from where that begins to the right edge
-        let used = line.width();
-        line.spans.push(Span::raw(" ".repeat(width.saturating_sub(used))));
-        let mut x = 0;
-        for s in &mut line.spans {
-            let depth = (x as u32).saturating_sub(BAR as u32 + 1) / 2;
-            let level = (r.grounds & (u64::MAX >> (63 - depth.min(63)))).count_ones();
-            if level > 0 && x > BAR && s.style.bg.is_none() {
-                s.style.bg = Some(ground(level));
+        // each column by itself (the second one of a wide letter empty), with the grounds of the
+        // tables it is in, each from where that begins to the right edge
+        let line = self.line_plain(r, width.saturating_sub(usize::from(r.part == Part::Value)));
+        let mut cells: Vec<(String, Style)> = Vec::with_capacity(width);
+        for s in &line.spans {
+            for c in s.content.chars() {
+                match c.width().unwrap_or(0) {
+                    0 => if let Some(last) = cells.last_mut() { last.0.push(c) },
+                    w => {
+                        cells.push((c.into(), s.style));
+                        cells.extend((1..w).map(|_| (String::new(), s.style)));
+                    }
+                }
             }
-            x += s.width();
         }
-        line
+        cells.resize(width, (" ".into(), Style::default()));
+        let first = BAR + 1;
+        let level_at = |x: usize| (r.grounds & (u64::MAX >> (63 - ((x - first) / 2).min(63)))).count_ones();
+        let on = |level: u32| if level > 0 { Style::default().bg(ground(level)) } else { Style::default() };
+        for (x, c) in cells.iter_mut().enumerate().skip(first) {
+            if c.1.bg.is_none() {
+                c.1 = c.1.patch(on(level_at(x)));
+            }
+        }
+        if let Some([top_left, top_right, low_left, low_right]) = theme::corners() {
+            let level = r.level();
+            let mut corner = |x: usize, sign: &str, level: u32, around: u32| {
+                if let Some(c) = cells.get_mut(x) {
+                    *c = (sign.into(), on(around).fg(ground(level)));
+                }
+            };
+            let from = first + 2 * r.depth.min(DEEPEST) as usize;
+            if r.part == Part::Names {
+                corner(from, top_left, level, level - 1);
+                corner(width - 1, top_right, level, level - 1);
+            }
+            if r.ends != 0 {
+                for bit in (0..64).filter(|b| r.ends >> b & 1 == 1) {
+                    let x = first + 2 * bit;
+                    let level = level_at(x);
+                    corner(x, low_left, level, level - 1);
+                }
+                corner(width - 1, low_right, level, level - r.ends.count_ones());
+            }
+            if r.tab {
+                // the cell with the list, as a tab on the table below
+                let is_tab = |c: &(String, Style)| c.1.bg == Some(ground(level + 1));
+                if let (Some(a), Some(b)) = (cells.iter().position(is_tab), cells.iter().rposition(is_tab)) {
+                    for (x, sign) in [(a - 1, top_left), (b + 1, top_right)] {
+                        if let Some(c) = cells.get_mut(x) {
+                            *c = (sign.into(), on(level).fg(ground(level + 1)));
+                        }
+                    }
+                }
+            }
+        }
+        let mut spans: Vec<Span> = Vec::new();
+        for (text, style) in cells {
+            match spans.last_mut() {
+                Some(s) if s.style == style => s.content.to_mut().push_str(&text),
+                _ => spans.push(Span::styled(text, style)),
+            }
+        }
+        Line::from(spans)
     }
 
     fn line_plain(&self, r: &Row, width: usize) -> Line<'static> {
@@ -698,9 +764,9 @@ impl Json {
         let used: usize = spans.iter().map(|s| s.width()).sum();
         if inside {
             if !r.open {
-                // (the colon, the space, and the ends of the capsule)
-                let (count, what) = self.brief_parts(n, width.saturating_sub(used + 4));
-                spans.push(Span::styled(": ", shade(theme::TEXT, 0.2)));
+                // (the space, and the ends of the capsule)
+                let (count, what) = self.brief_parts(n, width.saturating_sub(used + 3));
+                spans.push(Span::raw(" "));
                 if !count.is_empty() {
                     let white = |k: f32| theme::blend(Color::Rgb(255, 255, 255), theme::BASE, k);
                     let ground = white(0.3);
@@ -726,25 +792,23 @@ impl Json {
             Kind::Word => theme::MAUVE,
             // (an empty one, as the others that could hold something)
             k => {
-                spans.push(Span::styled(": ", shade(theme::TEXT, 0.2)));
+                spans.push(Span::raw(" "));
                 spans.push(Span::styled(if k == Kind::Object { "{}" } else { "[]" }, faint));
                 return Line::from(spans);
             }
         };
-        spans.push(Span::styled(": ", shade(theme::TEXT, 0.2)));
-        let room = width.saturating_sub(used + 2);
-        let text = self.raw(n);
+        spans.push(Span::raw(" "));
+        let room = width.saturating_sub(used + 1);
+        // (the color tells a text from a number; an empty one shows its quotes)
+        let raw = self.raw(n);
+        let text = match self.kind(n) {
+            Kind::Text if raw.len() > 1 << 16 => Cow::Borrowed(&raw[1..]),
+            Kind::Text if raw.len() > 2 => unquoted(raw),
+            _ => Cow::Borrowed(raw),
+        };
         // (only as much of a long text as may show)
         let end = text.char_indices().nth(room + 1).map_or(text.len(), |x| x.0);
-        let text = cut(&crate::table::shown(&text[..end]), room);
-        // the quotes fainter than what is in them
-        let inner = text.strip_prefix('"').filter(|_| color == theme::GREEN);
-        let Some(inner) = inner else {
-            spans.push(Span::styled(text, shade(color, 0.7)));
-            return Line::from(spans);
-        };
-        let (inner, close) = inner.strip_suffix('"').map_or((inner, ""), |s| (s, "\""));
-        spans.extend([Span::styled("\"", shade(color, 0.2)), Span::styled(inner.to_string(), shade(color, 0.7)), Span::styled(close, shade(color, 0.2))]);
+        spans.push(Span::styled(cut(&crate::table::shown(&text[..end]), room), shade(color, 0.7)));
         Line::from(spans)
     }
 
@@ -768,10 +832,20 @@ impl Json {
         let mut spans = vec![Span::raw(" ")];
         for mut s in line.spans {
             s.style = line.style.patch(s.style);
-            s.style.fg = s.style.fg.map(|c| theme::blend(c, theme::MANTLE, strength));
+            s.style.fg = s.style.fg.map(|c| theme::blend(c, ground(r.level()), strength));
             s.style = s.style.remove_modifier(Modifier::BOLD);
             if let Some(rest) = s.content.strip_prefix("▸ ").filter(|_| r.open) {
-                s.content = format!("▾ {rest}").into();
+                let text = format!("▾ {rest}");
+                let used = text.trim_end().len();
+                if r.tab {
+                    let below = ground(r.level() + 1);
+                    s.style.fg = Some(theme::blend(theme::TEAL, below, strength));
+                    spans.push(Span::styled(text[..used].to_string(), s.style.bg(below)));
+                    s.style = Style::default();
+                    s.content = text[used..].to_string().into();
+                } else {
+                    s.content = text.into();
+                }
             }
             spans.push(s);
         }
@@ -1167,7 +1241,7 @@ mod tests {
     }
 
     fn screen(j: &Json, open: &HashSet<u32>, found: Option<&Found>) -> Vec<String> {
-        j.rows(|n| if open.contains(&n) || found.is_some_and(|f| f.path.contains(&n)) { How::Open } else { How::Closed }, found).iter().map(|r| j.line(r, 60).spans.iter().map(|s| s.content.as_ref()).collect::<String>().chars().skip(3).collect::<String>().trim_end().to_string()).collect()
+        j.rows(|n| if open.contains(&n) || found.is_some_and(|f| f.path.contains(&n)) { How::Open } else { How::Closed }, found).iter().map(|r| j.line(r, 60).spans.iter().map(|s| s.content.as_ref()).collect::<String>().chars().map(|c| if ('\u{1fb42}'..='\u{1fb5e}').contains(&c) { ' ' } else { c }).skip(3).collect::<String>().trim_end().to_string()).collect()
     }
 
     const CONFIG: &str = r#"{
@@ -1188,16 +1262,16 @@ mod tests {
         assert_eq!(
             screen(&j, &j.first_open(), None),
             [
-                "  version: 3",
+                "  version 3",
                 "▾ settings",
-                "    theme: \"dark\"",
-                "    scale: 1.25",
-                "  ▸ tags: \u{e0b6}2×\u{e0b4} [a, b]",
+                "    theme dark",
+                "    scale 1.25",
+                "  ▸ tags \u{e0b6}2×\u{e0b4} [a, b]",
                 "▾ items",
                 "   id  name         size.w  size.h  tags",
                 "    1  lamp              3       4",
                 "    2  chair \"red\"                  [\"x\", \"y\"]",
-                "  nothing: {}",
+                "  nothing {}",
                 "▾ odd key",
                 "   0  1",
                 "   1  2",
@@ -1248,8 +1322,8 @@ mod tests {
     fn words_are_found_in_keys_and_values_with_what_they_are_in() {
         let j = json(CONFIG);
         let find = |w: &[&str]| screen(&j, &HashSet::new(), Some(&j.find(&w.iter().map(|s| s.to_string()).collect::<Vec<_>>())));
-        assert_eq!(find(&["lamp"]), ["▾ items", "  ▾ 0", "      name: \"lamp\""]);
-        assert_eq!(find(&["settings", "a"]), ["▾ settings", "    theme: \"dark\"", "    scale: 1.25", "  ▾ tags", "      0: \"a\""]);
+        assert_eq!(find(&["lamp"]), ["▾ items", "  ▾ 0", "      name lamp"]);
+        assert_eq!(find(&["settings", "a"]), ["▾ settings", "    theme dark", "    scale 1.25", "  ▾ tags", "      0 a"]);
         assert!(find(&["nowhere"]).is_empty());
         let j = json(r#"["\u00c4pfel", "x"]"#);
         assert_eq!(j.find(&["äpf".into()]).hits.len(), 1);

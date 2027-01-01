@@ -301,6 +301,24 @@ pub fn file_icon(name: &str, kind: Kind) -> &'static str {
     }
 }
 
+/// Signs that fill a cell but for a small corner, to round a ground: top left, top right, low
+/// left, low right. Only where the terminal is known to draw them itself or to have them in a
+/// font ("Symbols for Legacy Computing"); elsewhere corners are square.
+pub fn corners() -> Option<[&'static str; 4]> {
+    static KNOWN: OnceLock<bool> = OnceLock::new();
+    let known = *KNOWN.get_or_init(|| cfg!(test) || draws_corners(|name| std::env::var(name).unwrap_or_default()));
+    (known && icon_style() == IconStyle::Nerd).then_some(["\u{1fb42}", "\u{1fb4d}", "\u{1fb53}", "\u{1fb5e}"])
+}
+
+fn draws_corners(var: impl Fn(&str) -> String) -> bool {
+    use crate::setup::Terminal::*;
+    match crate::setup::Terminal::find(&var) {
+        App | Konsole | Gnome | Kitty => true,
+        Other => matches!(var("TERM_PROGRAM").to_lowercase().as_str(), "ghostty" | "wezterm") || ["foot", "xterm-ghostty"].iter().any(|t| var("TERM").starts_with(t)),
+        _ => false,
+    }
+}
+
 pub struct Icons {
     pub search: &'static str,
     pub filter: &'static str,
@@ -359,6 +377,15 @@ mod tests {
         assert!(!lacks_truecolor("Apple_Terminal", "455.1", "truecolor"));
         assert!(!lacks_truecolor("iTerm.app", "3.5", ""));
         assert!(!lacks_truecolor("", "", ""));
+    }
+
+    #[test]
+    fn corners_are_round_only_where_they_show() {
+        let on = |set: &[(&str, &str)]| draws_corners(|n| set.iter().find(|s| s.0 == n).map_or(String::new(), |s| s.1.into()));
+        assert!(on(&[("KONSOLE_VERSION", "260400"), ("TERM", "xterm-256color")]));
+        assert!(on(&[("TERM_PROGRAM", "WezTerm")]) && on(&[("TERM", "xterm-kitty")]));
+        assert!(!on(&[("TERM_PROGRAM", "Apple_Terminal"), ("TERM", "xterm-256color")]));
+        assert!(!on(&[("KONSOLE_VERSION", "260400"), ("TERM", "alacritty")]) && !on(&[]));
     }
 
     #[test]

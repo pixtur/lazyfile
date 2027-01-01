@@ -42,10 +42,19 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
         f.render_widget(Paragraph::new(Line::styled("Not found. Esc shows all", fg(OVERLAY0))), body);
     } else if (t.top..t.top + h).contains(&t.row) {
         let y = body.y + (t.row - t.top) as u16;
+        // (on the bright ground of a table in a table as much brighter than that)
+        let level = t.rows[t.row].level();
+        let bar = if level > 1 { blend(LAVENDER, crate::json::ground(level), CURSOR_TINT) } else { cursor_bg() };
         for x in body.left()..body.right() {
-            // (what has a ground of its own, a capsule, keeps it)
-            if let Some(c) = f.buffer_mut().cell_mut((x, y)).filter(|c| matches!(c.bg, Color::Reset | BASE) || crate::json::is_ground(c.bg)) {
-                c.set_bg(cursor_bg());
+            let Some(c) = f.buffer_mut().cell_mut((x, y)) else { continue };
+            // (no corners in the bar but those of the tab on an open table)
+            let tab = t.rows[t.row].tab.then(|| crate::json::ground(level + 1));
+            if Some(c.fg) != tab && crate::theme::corners().is_some_and(|k| k.contains(&c.symbol())) {
+                c.set_symbol(" ");
+            }
+            // (what has a ground of its own, a capsule or that tab, keeps it)
+            if matches!(c.bg, Color::Reset | BASE) || crate::json::is_ground(c.bg) && Some(c.bg) != tab {
+                c.set_bg(bar);
             }
         }
     }

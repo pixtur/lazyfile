@@ -11530,7 +11530,7 @@ fn a_json_file_is_a_tree_with_tables_in_it() {
     };
     let s = csv_screen(&mut app);
     show(&s);
-    assert!(s.contains("object, 3 keys") && s.contains("▾ items") && s.contains("size.w") && s.contains("theme: \"dark\"") && !s.contains("Ø"), "{s}");
+    assert!(s.contains("object, 3 keys") && s.contains("▾ items") && s.contains("size.w") && s.contains("theme dark") && !s.contains("Ø"), "{s}");
     app.on_key(key(KeyCode::Right));
     assert_eq!(tree_at(&app), ".version");
     // ← closes, or goes to what it is in; → opens, or goes in
@@ -11583,7 +11583,7 @@ fn a_json_file_is_a_tree_with_tables_in_it() {
     assert_eq!(tree_at(&app), ".items");
     // → opens its first rows in the tree
     app.on_key(key(KeyCode::Left));
-    assert!(csv_screen(&mut app).contains("items: \u{e0b6}3×\u{e0b4} [id"));
+    assert!(csv_screen(&mut app).contains("items \u{e0b6}3×\u{e0b4} [id"));
     app.on_key(key(KeyCode::Right));
     app.on_key(key(KeyCode::Right));
     assert_eq!(tree_at(&app), ".items[0]");
@@ -11648,7 +11648,11 @@ fn rows_of_a_table_in_the_tree_open_and_more_of_them_show() {
     let b = term.backend().buffer();
     let last = (0..24).filter_map(|y| (b[(120, y)].bg != ratatui::style::Color::Reset).then_some(b[(120, y)].bg)).collect::<HashSet<_>>();
     assert!(last.len() >= 4, "three grounds and the cursor: {last:?}");
-    show(&csv_screen(&mut app));
+    let s = csv_screen(&mut app);
+    show(&s);
+    let corners = |s: &str| ['\u{1fb42}', '\u{1fb4d}', '\u{1fb53}', '\u{1fb5e}'].map(|c| s.matches(c).count());
+    // (two tables in the first one, each with its tab; the last one goes on below the screen)
+    assert_eq!(corners(&s), [6, 6, 3, 3], "{s}");
     // Enter: into the innermost one; Esc: back here
     press(&mut app, KeyCode::Enter, 1);
     assert_eq!(sheet_rows(&app), ["0", "9"]);
@@ -11680,7 +11684,7 @@ fn rows_of_a_table_in_the_tree_open_and_more_of_them_show() {
     assert_eq!(tree_at(&app), ".two[0].a");
     let s = csv_screen(&mut app);
     show(&s);
-    assert!(s.contains("▸ a: ") && s.contains("▸ b: "), "{s}");
+    assert!(s.contains("▸ a \u{e0b6}") && s.contains("▸ b \u{e0b6}"), "{s}");
 }
 
 #[test]
@@ -11728,7 +11732,7 @@ fn a_tree_is_filtered_by_keys_and_values() {
     assert!(s.contains("name   size.w"), "{s}");
     app.on_key(ch('H'));
     let s = csv_screen(&mut app);
-    assert!(s.contains("items: \u{e0b6}3×\u{e0b4} [id"), "{s}");
+    assert!(s.contains("items \u{e0b6}3×\u{e0b4} [id"), "{s}");
 }
 
 #[test]
