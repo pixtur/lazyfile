@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.2.1] - 2027-01-01
+
 lazyfile is at home on the Mac now, as an app too, and copying to sticks and external disks is done when
 it says so.
 
