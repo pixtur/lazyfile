@@ -18,7 +18,8 @@
   find keys and values, `Ctrl+C` copies the value and `C` the way to it as `jq` writes it
   (`.items[3].name`). A bar on the left says where most of the data is. Lists of similar
   objects stand in the tree as a table with their first 10 rows, and `Enter` goes into it, with all
-  that tables can do; those inside the cells of others show below. `.jsonl` files mostly are one at once. Files with a mistake say in which line.
+  that tables can do; those inside the cells of others show below. `→` on
+  a row opens the lists in it right there, and on `show 8 more…` the other rows. `.jsonl` files mostly are one at once. Files with a mistake say in which line.
 - `F` (vim: `f`, `:full_width`) reads a file over the whole width, without the list.
 - `V` (vim: `v`, `:raw`) switches between the table and the file as it is written; the same for
   JSON, Markdown and HTML.

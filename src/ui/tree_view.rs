@@ -17,13 +17,13 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
         Some(found) => format!("{} found", group_digits(found.hits.len() as u64)),
         None => format!("{} values", group_digits(t.json.len() as u64 - 1)),
     };
-    let way = t.at().map_or(String::new(), |n| t.json.path(n));
+    let way = t.node().map_or(String::new(), |n| t.json.path(n));
     let hint = if app.cfg.vim_keys() { "/ finds keys and values" } else { "type to find keys and values" };
     let working = (if t.working { "working…" } else { "" }.to_string(), YELLOW, 1);
     sheet_view::draw_frame(f, panel, &t.preview.path, &way, &about, (&t.filter, t.typing, hint), vec![working]);
 
     // a value its line cuts off: whole at the bottom
-    let cut = t.rows.get(t.row).filter(|r| !t.json.opens(t.json.shown_at(r)) && t.json.line(r, width + 2).width() > t.json.line(r, width).width());
+    let cut = t.rows.get(t.row).filter(|r| !t.json.opens(r.node) && t.json.line(r, width + 2).width() > t.json.line(r, width).width());
     let low = cut.map_or(0, |r| sheet_view::draw_below(f, area, Span::raw(""), &t.json.value(r.node)));
     let body = Rect { height: area.height.saturating_sub(low), ..area };
     let body = draw_table_below(f, body, panel, below, app.measure, &mut app.hits.areas);
@@ -44,7 +44,7 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
         let y = body.y + (t.row - t.top) as u16;
         for x in body.left()..body.right() {
             // (what has a ground of its own, a capsule, keeps it)
-            if let Some(c) = f.buffer_mut().cell_mut((x, y)).filter(|c| matches!(c.bg, Color::Reset | BASE | MANTLE)) {
+            if let Some(c) = f.buffer_mut().cell_mut((x, y)).filter(|c| matches!(c.bg, Color::Reset | BASE) || crate::json::is_ground(c.bg)) {
                 c.set_bg(cursor_bg());
             }
         }

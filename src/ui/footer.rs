@@ -784,7 +784,7 @@ pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
             &[("type", "filter"), ("space", "select"), ("S", "sort"), ("A", "avg/sum"), ("ctrl-←→", "width"), ("F", "full"), ("V", "raw"), ("ctrl-c", "copy"), ("C", "column"), ("f4", "edit"), ("esc", "back")]
         }
     } else if let Mode::Tree(t) = &app.mode {
-        let rows = t.node().is_some_and(|n| t.json.is_rows(n));
+        let rows = t.table().is_some();
         match (app.cfg.vim_keys(), rows) {
             (true, _) if t.typing => &[("type", "find"), ("enter", "done"), ("esc", "clear")],
             (true, true) => &[("/", "find"), ("enter", "into the table"), ("l h", "open / close"), ("L H", "all below"), ("f", "full"), ("v", "raw"), ("ctrl-c", "copy"), ("c", "copy path"), ("f4", "edit"), ("esc", "back")],

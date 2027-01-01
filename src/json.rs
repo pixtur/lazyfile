@@ -26,8 +26,12 @@ const SAMPLE: usize = 200;
 const COLUMNS: usize = 200;
 /// An only object in a list is a table of one row up to so many columns.
 const ONE_ROW: usize = 16;
+/// Lines are indented up to here.
+const DEEPEST: u16 = 40;
 /// So many rows of a table stand in the tree.
 pub const TABLE_ROWS: usize = 10;
+/// ... and so many more at a time.
+pub const MORE_ROWS: usize = 200;
 /// The bar at the start of a line: how much is in a value, and the space after it.
 const BAR: usize = 2;
 /// A list of plain values up to this long stands in a table's cell as it is.
@@ -81,8 +85,13 @@ pub enum How {
 /// One line of the tree.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Row {
+    /// The value; in a table that of the row (of the first one that doesn't show yet).
     pub node: u32,
+    /// The table this is a line of.
+    pub table: u32,
     pub depth: u16,
+    /// The depths at which a table begins that this is in, a bit each: the ground gets darker.
+    grounds: u64,
     /// In a list: how wide the last number is.
     pad: u8,
     pub open: bool,
@@ -99,7 +108,17 @@ pub enum Part {
     /// A table in the tree: the names of its columns, a row, how many more there are.
     Names,
     Entry(u32),
-    More,
+    /// After so many.
+    More(u32),
+}
+
+/// The ground of a table in the tree, darker for one in another.
+fn ground(level: u32) -> Color {
+    theme::blend(theme::MANTLE, Color::Rgb(0, 0, 0), [1.0, 1.0, 0.66, 0.42, 0.22][level.min(4) as usize])
+}
+
+pub fn is_ground(c: Color) -> bool {
+    (1..=4).any(|l| ground(l) == c)
 }
 
 /// What a filter leaves: the values with the words, and what they are in.
@@ -164,8 +183,10 @@ impl Json {
             Part::Value if r.open || !self.opens(r.node) => 0,
             Part::Value => self.inside(r.node),
             Part::Names => 0,
-            Part::Entry(_) => self.inside(self.shown_at(r)),
-            Part::More => self.inside(r.node) - 1 - self.children(r.node).take(TABLE_ROWS).map(|c| self.inside(c)).sum::<usize>(),
+            Part::Entry(_) if r.open => 0,
+            Part::Entry(_) => self.inside(r.node),
+            // (from the first that doesn't show to the end of the table)
+            Part::More(_) => (self.nodes[r.table as usize].next - r.node) as usize,
         }
     }
 
@@ -266,22 +287,12 @@ impl Json {
         newlines(&self.text.as_bytes()[..at as usize])
     }
 
-    /// The value a line of the tree shows: the table's, or a row in it.
-    pub fn shown_at(&self, r: &Row) -> u32 {
-        let entry = match r.part {
-            Part::Value | Part::Names => None,
-            Part::Entry(i) => self.children(r.node).nth(i as usize),
-            Part::More => self.children(r.node).nth(TABLE_ROWS),
-        };
-        entry.unwrap_or(r.node)
-    }
-
     /// The lines of several rows, which come in the order of the file.
     pub fn lines_of(&self, rows: &[Row]) -> Vec<usize> {
         let (mut line, mut from) = (0, 0);
         rows.iter()
             .map(|r| {
-                let node = self.nodes[self.shown_at(r) as usize];
+                let node = self.nodes[r.node as usize];
                 let at = if node.key == NONE { node.start } else { node.key } as usize;
                 line += newlines(&self.text.as_bytes()[from..at]);
                 from = at;
@@ -380,10 +391,13 @@ impl Json {
         sum
     }
 
-    /// The first rows of a table, to stand in the tree.
-    fn sample(&self, n: u32) -> Option<Arc<Table>> {
+    /// The first rows of a table, at least so many, to stand in the tree.
+    fn sample(&self, n: u32, rows: usize) -> Option<Arc<Table>> {
         let mut made = self.samples.lock().ok()?;
-        Some(made.entry(n).or_insert_with(|| Arc::new(self.table_of(n, TABLE_ROWS))).clone())
+        if made.get(&n).is_none_or(|t| t.len() < rows.min(self.count(n))) {
+            made.insert(n, Arc::new(self.table_of(n, rows.max(TABLE_ROWS))));
+        }
+        made.get(&n).cloned()
     }
 
     fn table_of(&self, n: u32, most: usize) -> Table {
@@ -472,56 +486,126 @@ impl Json {
 
     /// The lines of the tree. Of what is in `found.path` only what was found shows.
     pub fn rows(&self, open: impl Fn(u32) -> How, found: Option<&Found>) -> Vec<Row> {
-        struct Level {
-            end: u32,
-            pad: u8,
-            at: u32,
-            only_found: bool,
+        self.rows_up_to(open, |_| TABLE_ROWS, found)
+    }
+
+    /// ... with so many rows of each table.
+    pub fn rows_up_to(&self, open: impl Fn(u32) -> How, shown: impl Fn(u32) -> usize, found: Option<&Found>) -> Vec<Row> {
+        /// Values that are to get their lines.
+        enum What {
+            /// Those next to each other up to this one.
+            Until(u32),
+            /// Those in a row of a table.
+            Some(std::vec::IntoIter<u32>),
+            /// The rows of a table: itself and how many.
+            Table(u32, usize),
         }
-        let level = |n: u32| {
+        struct Level {
+            what: What,
+            next: u32,
+            at: u32,
+            pad: u8,
+            only_found: bool,
+            depth: u16,
+            grounds: u64,
+        }
+        let in_path = |n: u32| found.is_some_and(|f| f.path.contains(&n));
+        let level = |n: u32, depth: u16, grounds: u64| {
             let pad = if self.kind(n) == Kind::List { self.count(n).saturating_sub(1).to_string().len() } else { 0 };
-            Level { end: self.nodes[n as usize].next, pad: pad as u8, at: 0, only_found: found.is_some_and(|f| f.path.contains(&n)) }
+            Level { what: What::Until(self.nodes[n as usize].next), next: n + 1, at: 0, pad: pad as u8, only_found: in_path(n), depth, grounds }
+        };
+        let table = |n: u32, depth: u16, grounds: u64, out: &mut Vec<Row>| {
+            let grounds = grounds | 1 << depth.min(DEEPEST);
+            let rows = shown(n);
+            if rows > TABLE_ROWS {
+                _ = self.sample(n, rows);
+            }
+            out.push(Row { node: n, table: n, depth, grounds, pad: 0, open: false, at: 0, part: Part::Names });
+            Level { what: What::Table(n, rows), next: n + 1, at: 0, pad: 0, only_found: false, depth, grounds }
         };
         let mut out = Vec::new();
-        let mut stack = vec![level(0)];
         if found.is_some_and(|f| f.hits.is_empty()) {
             return out;
         }
-        let mut n = 1;
+        let mut stack = vec![level(0, 0, 0)];
         while let Some(top) = stack.last_mut() {
-            if n >= top.end {
-                stack.pop();
-                continue;
-            }
-            let (pad, at, next) = (top.pad, top.at, self.nodes[n as usize].next);
+            let (n, at, depth, grounds) = (top.next, top.at, top.depth, top.grounds);
             top.at += 1;
+            let n = match &mut top.what {
+                What::Until(end) if n < *end => n,
+                What::Some(nodes) => match nodes.next() {
+                    Some(n) => n,
+                    None => {
+                        stack.pop();
+                        continue;
+                    }
+                },
+                What::Table(t, rows) if (at as usize) < self.count(*t) => {
+                    let row = Row { node: n, table: *t, depth, grounds, pad: 0, open: false, at, part: Part::More(at) };
+                    if at as usize >= *rows {
+                        out.push(row);
+                        stack.pop();
+                        continue;
+                    }
+                    top.next = self.nodes[n as usize].next;
+                    let nested = if self.opens(n) && open(n) != How::Closed { self.nested(n) } else { Vec::new() };
+                    out.push(Row { open: !nested.is_empty(), part: Part::Entry(at), ..row });
+                    // (an only table: its column says what it is)
+                    match nested[..] {
+                        [] => {}
+                        [x] if self.is_rows(x) => stack.push(table(x, depth + 1, grounds, &mut out)),
+                        _ => stack.push(Level { what: What::Some(nested.into_iter()), next: 0, at: 0, pad: 0, only_found: false, depth: depth + 1, grounds }),
+                    }
+                    continue;
+                }
+                _ => {
+                    stack.pop();
+                    continue;
+                }
+            };
+            top.next = self.nodes[n as usize].next;
             if top.only_found && found.is_some_and(|f| !f.hits.contains(&n) && !f.path.contains(&n)) {
-                n = next;
                 continue;
             }
             let how = if self.opens(n) { open(n) } else { How::Closed };
-            let row = Row { node: n, depth: 0, pad, open: how != How::Closed, at, part: Part::Value };
-            let row = Row { depth: (stack.len() - 1) as u16, ..row };
-            out.push(row);
+            out.push(Row { node: n, table: n, depth, grounds, pad: top.pad, open: how != How::Closed, at, part: Part::Value });
             // a table: its first rows, unless only what was found in it is to show
-            if how == How::Open && self.is_rows(n) && !found.is_some_and(|f| f.path.contains(&n)) {
-                let count = self.count(n);
-                out.push(Row { part: Part::Names, ..row });
-                out.extend((0..count.min(TABLE_ROWS)).map(|i| Row { part: Part::Entry(i as u32), ..row }));
-                if count > TABLE_ROWS {
-                    out.push(Row { part: Part::More, ..row });
-                }
-                n = next;
-                continue;
-            }
-            if how != How::Closed {
-                stack.push(level(n));
-                n += 1;
-            } else {
-                n = next;
+            if how == How::Open && self.is_rows(n) && !in_path(n) {
+                stack.push(table(n, depth + 1, grounds, &mut out));
+            } else if how != How::Closed {
+                stack.push(level(n, depth + 1, grounds));
             }
         }
         out
+    }
+
+    /// What is in the row `n` of a table and its cells don't show whole.
+    pub fn nested(&self, n: u32) -> Vec<u32> {
+        let mut out = Vec::new();
+        self.add_nested(n, 0, &mut out);
+        out
+    }
+
+    fn add_nested(&self, n: u32, depth: usize, out: &mut Vec<u32>) {
+        for c in self.children(n).filter(|&c| self.opens(c)) {
+            if self.is_flat(c, depth) {
+                self.add_nested(c, depth + 1, out);
+            } else if self.whole_cell(c).is_none() {
+                out.push(c);
+            }
+        }
+    }
+
+    /// An object in a row, `depth` deep in it, whose keys are columns of the table.
+    fn is_flat(&self, n: u32, depth: usize) -> bool {
+        self.kind(n) == Kind::Object && (1..=12).contains(&self.count(n)) && depth < 3
+    }
+
+    /// A short list of plain values, as a cell shows it.
+    fn whole_cell(&self, n: u32) -> Option<String> {
+        let raw = self.raw(n);
+        let plain = raw.len() <= PLAIN_CELL * 4 && self.children(n).all(|c| !self.opens(c));
+        plain.then(|| compact(raw)).filter(|s| s.len() <= PLAIN_CELL)
     }
 
     /// The values with all of `words` (lower case) in them and the keys they are in: at least
@@ -566,6 +650,26 @@ impl Json {
     /// A line of the tree, cut at `width`: how much is in it, its key and its value, or what is
     /// in a closed one; or a part of a table.
     pub fn line(&self, r: &Row, width: usize) -> Line<'static> {
+        let mut line = self.line_plain(r, width);
+        if r.grounds == 0 {
+            return line;
+        }
+        // the grounds of the tables it is in, each from where that begins to the right edge
+        let used = line.width();
+        line.spans.push(Span::raw(" ".repeat(width.saturating_sub(used))));
+        let mut x = 0;
+        for s in &mut line.spans {
+            let depth = (x as u32).saturating_sub(BAR as u32 + 1) / 2;
+            let level = (r.grounds & (u64::MAX >> (63 - depth.min(63)))).count_ones();
+            if level > 0 && x > BAR && s.style.bg.is_none() {
+                s.style.bg = Some(ground(level));
+            }
+            x += s.width();
+        }
+        line
+    }
+
+    fn line_plain(&self, r: &Row, width: usize) -> Line<'static> {
         let shade = |c: Color, k: f32| Style::default().fg(theme::blend(c, theme::BASE, k));
         let faint = Style::default().fg(theme::OVERLAY0);
         let n = r.node;
@@ -575,15 +679,16 @@ impl Json {
         let bar = crate::ui::size_bar((share * 1000.0) as u64, 1000, BAR);
         let bar = if bar.trim().is_empty() { format!("{:<BAR$}", '▏') } else { bar };
         let mut spans = vec![Span::styled(bar, shade(theme::SAPPHIRE, 0.3))];
-        let indent = "  ".repeat(r.depth.min(40) as usize);
+        spans.push(Span::raw(" "));
+        // (one each: the ground may change at any)
+        spans.extend((0..r.depth.min(DEEPEST)).map(|_| Span::raw("  ")));
         if r.part != Part::Value {
-            spans.push(Span::raw(format!(" {indent}  ")));
             let used: usize = spans.iter().map(|s| s.width()).sum();
             spans.extend(self.table_line(r, width.saturating_sub(used)));
             return Line::from(spans);
         }
         let mark = if !inside { "  " } else if r.open { "▾ " } else { "▸ " };
-        spans.push(Span::styled(format!(" {indent}{mark}"), faint));
+        spans.push(Span::styled(mark, faint));
         if self.nodes[n as usize].key == NONE {
             spans.push(Span::styled(format!("{:>1$}", r.at, r.pad as usize), faint));
         } else {
@@ -597,10 +702,11 @@ impl Json {
                 let (count, what) = self.brief_parts(n, width.saturating_sub(used + 4));
                 spans.push(Span::styled(": ", shade(theme::TEXT, 0.2)));
                 if !count.is_empty() {
-                    let ground = if self.is_rows(n) { theme::TEAL } else { theme::SUBTEXT };
+                    let white = |k: f32| theme::blend(Color::Rgb(255, 255, 255), theme::BASE, k);
+                    let ground = white(0.3);
                     let [left, right] = theme::icons().caps;
                     let end = Style::default().fg(ground);
-                    spans.extend([Span::styled(left, end), Span::styled(count.trim_end().to_string(), Style::default().fg(theme::MANTLE).bg(ground)), Span::styled(right, end), Span::raw(" ")]);
+                    spans.extend([Span::styled(left, end), Span::styled(count.trim_end().to_string(), Style::default().fg(white(0.9)).bg(ground).add_modifier(Modifier::BOLD)), Span::styled(right, end), Span::raw(" ")]);
                 }
                 spans.extend(what.into_iter().map(|(text, kind)| {
                     let style = match kind {
@@ -642,28 +748,32 @@ impl Json {
         Line::from(spans)
     }
 
-    /// A line of a table that stands in the tree, on a darker ground.
+    /// A line of a table that stands in the tree.
     fn table_line(&self, r: &Row, width: usize) -> Vec<Span<'static>> {
-        let Some(t) = self.sample(r.node) else { return Vec::new() };
+        let least = if let Part::Entry(i) = r.part { i as usize + 1 } else { 1 };
+        let Some(t) = self.sample(r.table, least) else { return Vec::new() };
         let look = crate::table::Look { shapes: &[], stats: None, measure: Default::default() };
         let room = width.saturating_sub(2);
         let layout = t.layout_from(0, room, &look);
         let (line, strength) = match r.part {
             Part::Names => (t.head(&layout, room, &look)[0].clone(), 0.5),
             Part::Entry(i) => (t.line(i as usize, &layout, &[]), 0.7),
-            _ => (Line::styled(format!("show {} more…", crate::ui::group_digits(self.count(r.node).saturating_sub(TABLE_ROWS) as u64)), Style::default().fg(theme::SUBTEXT)), 0.7),
+            Part::More(_) | Part::Value => {
+                let left = self.count(r.table).saturating_sub(r.at as usize);
+                let n = |n: usize| crate::ui::group_digits(n as u64);
+                let text = if left > MORE_ROWS { format!("▸ show {} of {} more…", n(MORE_ROWS), n(left)) } else { format!("▸ show {} more…", n(left)) };
+                (Line::styled(text, Style::default().fg(theme::SUBTEXT)), 0.7)
+            }
         };
         let mut spans = vec![Span::raw(" ")];
         for mut s in line.spans {
             s.style = line.style.patch(s.style);
             s.style.fg = s.style.fg.map(|c| theme::blend(c, theme::MANTLE, strength));
             s.style = s.style.remove_modifier(Modifier::BOLD);
+            if let Some(rest) = s.content.strip_prefix("▸ ").filter(|_| r.open) {
+                s.content = format!("▾ {rest}").into();
+            }
             spans.push(s);
-        }
-        let used: usize = spans.iter().map(|s| s.width()).sum();
-        spans.push(Span::raw(" ".repeat(width.saturating_sub(used))));
-        for s in &mut spans {
-            s.style.bg = Some(theme::MANTLE);
         }
         spans
     }
@@ -783,8 +893,7 @@ impl<'a> Made<'a> {
         for c in j.children(n) {
             let id = (within, j.token(j.nodes[c as usize].key as usize));
             let (column, inside) = self.known.get(&id).copied().unwrap_or((None, 0));
-            let object = j.kind(c) == Kind::Object && (1..=12).contains(&j.count(c)) && depth < 3;
-            if object {
+            if j.is_flat(c, depth) {
                 let inside = if inside > 0 { inside } else { self.known.len() + 1 };
                 self.known.insert(id, (column, inside));
                 let before = self.names.len();
@@ -824,9 +933,7 @@ impl<'a> Made<'a> {
             Kind::Object | Kind::List => {
                 // (long ones, and tables: what is in them; copying takes the whole)
                 let j = self.json;
-                let plain = raw.len() <= PLAIN_CELL * 4 && j.children(n).all(|c| !j.opens(c));
-                let whole = plain.then(|| compact(raw)).filter(|s| s.len() <= PLAIN_CELL);
-                Cow::Owned(whole.unwrap_or_else(|| {
+                Cow::Owned(j.whole_cell(n).unwrap_or_else(|| {
                     let (count, what) = j.brief(n, PLAIN_CELL);
                     // (as in the tree: there is more to see)
                     format!("▸ {count}{what}")

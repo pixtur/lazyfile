@@ -14,6 +14,8 @@ pub struct Tree {
     open: HashSet<u32>,
     /// Tables that show as the entries they are, as something in them was gone to.
     entries: HashSet<u32>,
+    /// How many rows of a table show, where more than at first.
+    shown: HashMap<u32, usize>,
     /// While filtering: what was opened or closed by hand against what the filter does.
     flipped: HashSet<u32>,
     pub filter: TextInput,
@@ -58,12 +60,12 @@ impl Tree {
     fn new(preview: Arc<crate::preview::Preview>) -> Option<Tree> {
         let json = preview.json.clone()?;
         let open = json.first_open();
-        let mut t = Tree { preview, json, open, entries: HashSet::new(), flipped: HashSet::new(), filter: TextInput::new(""), typing: false, found: None, rows: Vec::new(), row: 0, top: 0, follow: true, working: false, asked: 0, g_pending: false, kept: None, from: None };
+        let mut t = Tree { preview, json, open, entries: HashSet::new(), shown: HashMap::new(), flipped: HashSet::new(), filter: TextInput::new(""), typing: false, found: None, rows: Vec::new(), row: 0, top: 0, follow: true, working: false, asked: 0, g_pending: false, kept: None, from: None };
         t.lay();
         Some(t)
     }
 
-    /// The value the cursor is on.
+    /// The value the cursor is on: in a table, that of its row.
     pub fn node(&self) -> Option<u32> {
         self.rows.get(self.row).map(|r| r.node)
     }
@@ -81,7 +83,7 @@ impl Tree {
             true if entries.contains(&n) => How::Entries,
             true => How::Open,
         };
-        self.rows = self.json.rows(how, found);
+        self.rows = self.json.rows_up_to(how, |n| self.shown.get(&n).copied().unwrap_or(crate::json::TABLE_ROWS), found);
         if let Some(on) = on
             && !self.go_to(on)
         {
@@ -95,8 +97,10 @@ impl Tree {
 
     fn go_to(&mut self, node: u32) -> bool {
         // (the first line of a table, of those it has)
-        let at = self.rows.partition_point(|r| r.node < node);
-        let there = self.rows.get(at).is_some_and(|r| r.node == node);
+        let mut at = self.rows.partition_point(|r| r.node < node);
+        // (one without a line of its own, in a row of another: its first row)
+        at += usize::from(self.rows.get(at).is_some_and(|r| r.part == Part::Names));
+        let there = self.rows.get(at).is_some_and(|r| r.node == node || r.table == node);
         if there {
             (self.row, self.follow) = (at, true);
         }
@@ -118,6 +122,10 @@ impl Tree {
     fn set_open(&mut self, node: u32, open: bool) {
         // (a table opened again: its first rows)
         self.entries.remove(&node);
+        if !open {
+            let inside = node..node + self.json.inside(node) as u32;
+            self.shown.retain(|n, _| !inside.contains(n));
+        }
         let as_found = self.found.as_ref().map(|f| f.path.contains(&node));
         let (set, member) = match as_found {
             Some(shown) => (&mut self.flipped, shown != open),
@@ -157,9 +165,27 @@ impl Tree {
         }
     }
 
-    /// The value the cursor's line shows: in a table, that of its row.
-    pub fn at(&self) -> Option<u32> {
-        self.rows.get(self.row).map(|r| self.json.shown_at(r))
+    /// To the line this one is under.
+    fn go_up(&mut self) {
+        let Some(depth) = self.rows.get(self.row).map(|r| r.depth) else { return };
+        if let Some(at) = self.rows[..self.row].iter().rposition(|r| r.depth < depth && matches!(r.part, Part::Value | Part::Entry(_))) {
+            (self.row, self.follow) = (at, true);
+        }
+    }
+
+    /// The table the cursor is on, or in.
+    pub fn table(&self) -> Option<u32> {
+        self.rows.get(self.row).map(|r| r.table).filter(|&n| self.json.is_rows(n))
+    }
+
+    /// Whether the cursor's line can be opened (or closed).
+    fn turns(&self) -> bool {
+        self.rows.get(self.row).is_some_and(|r| match r.part {
+            Part::Value => self.json.opens(r.node),
+            Part::Entry(_) => !self.json.nested(r.node).is_empty(),
+            Part::More(_) => true,
+            Part::Names => false,
+        })
     }
 
     fn take(&mut self, asked: u64, found: Arc<Found>, rows: Vec<Row>) {
@@ -178,7 +204,7 @@ impl Tree {
 
     /// The line in the file the cursor is on.
     fn line(&self) -> usize {
-        self.at().map_or(0, |n| self.json.line_of(n))
+        self.node().map_or(0, |n| self.json.line_of(n))
     }
 }
 
@@ -269,7 +295,7 @@ impl App {
             }
             // (one about to be gone into)
             Mode::Tree(t) => {
-                let node = t.node();
+                let node = t.table();
                 self.below.take_if(|b| !b.enter || Some(b.node) != node);
             }
             _ if !self.reading => self.below = None,
@@ -304,10 +330,10 @@ impl App {
             Mode::Tree(t) => {
                 let row = t.rows.get(t.row).and_then(|r| match r.part {
                     Part::Entry(i) => Some(i as usize),
-                    Part::More => Some(crate::json::TABLE_ROWS),
+                    Part::More(i) => Some(i as usize),
                     _ => None,
                 });
-                (t.node().map(|n| (t.preview.clone(), n)), row)
+                (t.table().map(|n| (t.preview.clone(), n)), row)
             }
             Mode::Table(s) => (s.at().map(|n| (s.preview.clone(), n)), None),
             _ => return false,
@@ -388,7 +414,7 @@ impl App {
         if words.is_empty() {
             t.working = false;
             // (what the cursor is on stays in sight)
-            match t.node() {
+            match t.rows.get(t.row).map(|r| if r.part == Part::Value { r.node } else { r.table }) {
                 Some(n) if t.found.is_some() => {
                     let (text, typing) = (t.filter.text(), t.typing);
                     t.reveal(n);
@@ -424,18 +450,21 @@ impl App {
     pub(super) fn click_tree(&mut self, row: usize) {
         let Mode::Tree(t) = &mut self.mode else { return };
         if t.row == row {
-            return if t.rows.get(row).is_some_and(|r| r.part == Part::Value) { self.turn_tree() } else { _ = self.enter_below() };
+            return if t.turns() || t.rows.get(row).is_some_and(|r| r.part == Part::Value) { self.turn_tree() } else { _ = self.enter_below() };
         }
         (t.row, t.follow) = (row, true);
     }
 
-    /// The cursor's value opened or closed.
+    /// The cursor's value opened or closed; more rows of a table.
     fn turn_tree(&mut self) {
         let Mode::Tree(t) = &mut self.mode else { return };
-        if let Some(r) = t.rows.get(t.row).copied().filter(|r| t.json.opens(r.node)) {
+        let Some(r) = t.rows.get(t.row).copied().filter(|_| t.turns()) else { return };
+        if let Part::More(n) = r.part {
+            t.shown.insert(r.table, n as usize + crate::json::MORE_ROWS);
+        } else {
             t.set_open(r.node, !r.open);
-            t.lay();
         }
+        t.lay();
     }
 
     pub(super) fn on_tree_key(&mut self, k: KeyEvent) {
@@ -484,7 +513,7 @@ impl App {
                 }
             }
             KeyCode::Right => {
-                let Some(r) = on.filter(|r| r.part == Part::Value && t.json.opens(r.node)) else { return };
+                let Some(r) = on.filter(|_| t.turns()) else { return };
                 if r.open {
                     t.step(1);
                 } else {
@@ -493,17 +522,10 @@ impl App {
             }
             KeyCode::Left => {
                 let Some(r) = on else { return };
-                // (from a row of a table: to its start)
-                if r.part != Part::Value {
-                    t.go_to(r.node);
-                    return;
-                }
                 if r.open {
                     return self.turn_tree();
                 }
-                if let Some(&p) = t.json.parents(r.node).last() {
-                    t.go_to(p);
-                }
+                t.go_up();
             }
             KeyCode::Enter if t.typing => t.typing = false,
             KeyCode::Enter => {
@@ -557,7 +579,7 @@ impl App {
     /// The cursor's value onto the clipboard, or the way to it as jq writes it.
     fn copy_from_tree(&mut self, path: bool) {
         let Mode::Tree(t) = &self.mode else { return };
-        let Some(n) = t.at() else { return };
+        let Some(n) = t.node() else { return };
         let (text, what) = match path {
             true => (t.json.path(n), if t.json.many { "The path (for jq -s)" } else { "The path" }),
             false => (t.json.value(n), "The value"),

@@ -91,8 +91,8 @@ long for its line shows whole below the tree.
 
 | Key | |
 |---|---|
-| `→` (vim: `l`) | open, a table with its first rows; an open one: on to its first line |
-| `←` (vim: `h`) | close; then to what the value is in |
+| `→` (vim: `l`) | open, a table with its first rows; an open one: on to its first line. On a row of a table with a `▸`: what is in it, right there on a darker ground, and so on inside that. On `▸ show 8 more…`: these rows, 200 at a time |
+| `←` (vim: `h`) | close; then to what the line is in |
 | `Enter` | into the table, onto the row the cursor is on; `Esc` comes back. On anything else: open and close, and in a table show this cell in the tree |
 | `Ctrl+→` `←` (macOS: `Shift+→` `←`; vim: `L` `H`) | open or close everything below |
 | typing (vim: `/` first) | only the values with these words in them or in the keys on the way there: `items lamp`. `Esc` shows all again, the cursor staying where it is |

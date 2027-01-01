@@ -11517,7 +11517,7 @@ const PROJECT: &str = r#"{
 /// The way to the value the cursor is on.
 fn tree_at(app: &App) -> String {
     let Mode::Tree(t) = &app.mode else { panic!("not in the tree") };
-    t.at().map(|n| t.json.path(n)).unwrap_or_default()
+    t.node().map(|n| t.json.path(n)).unwrap_or_default()
 }
 
 #[test]
@@ -11614,6 +11614,73 @@ fn q_quits_from_inside_a_file() {
     app.pending = 1;
     app.on_key(ch('q'));
     assert!(!app.quit && matches!(app.mode, Mode::QuitBusy));
+}
+
+#[test]
+fn rows_of_a_table_in_the_tree_open_and_more_of_them_show() {
+    let inner = |n: usize| (0..n).map(|i| format!(r#"{{"id": "in-{i}", "list": [{{"deep": {i}}}, {{"deep": 9}}]}}"#)).collect::<Vec<_>>().join(", ");
+    let rows = (0..14).map(|i| format!(r#"{{"id": "row-{i}", "groups": [{}]}}"#, inner(i % 3))).collect::<Vec<_>>().join(", ");
+    let text = format!(r#"{{"rows": [{rows}], "two": [{{"a": [{0}], "b": [{0}]}}, {{"a": [], "b": []}}]}}"#, inner(2));
+    let (_d, mut app) = reading_file("x.json", &text, "commander");
+    let show = |s: &str| {
+        if std::env::var_os("SHOW").is_some() {
+            println!("{s}");
+        }
+    };
+    let press = |app: &mut App, c: KeyCode, n: usize| (0..n).for_each(|_| app.on_key(key(c)));
+    press(&mut app, KeyCode::Right, 1);
+    // the first row has nothing in it, the second one has
+    press(&mut app, KeyCode::Down, 1);
+    press(&mut app, KeyCode::Right, 1);
+    assert_eq!(tree_at(&app), ".rows[0]");
+    press(&mut app, KeyCode::Down, 2);
+    press(&mut app, KeyCode::Right, 1);
+    assert_eq!(tree_at(&app), ".rows[2]");
+    let s = csv_screen(&mut app);
+    assert!(s.contains("▾ 2× [id, list]") && s.contains("in-1") && s.contains("row-3"), "{s}");
+    // and on into that
+    press(&mut app, KeyCode::Right, 2);
+    assert_eq!(tree_at(&app), ".rows[2].groups[0]");
+    press(&mut app, KeyCode::Right, 1);
+    assert_eq!(tree_at(&app), ".rows[2].groups[0].list[0]");
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(130, 24)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let b = term.backend().buffer();
+    let last = (0..24).filter_map(|y| (b[(120, y)].bg != ratatui::style::Color::Reset).then_some(b[(120, y)].bg)).collect::<HashSet<_>>();
+    assert!(last.len() >= 4, "three grounds and the cursor: {last:?}");
+    show(&csv_screen(&mut app));
+    // Enter: into the innermost one; Esc: back here
+    press(&mut app, KeyCode::Enter, 1);
+    assert_eq!(sheet_rows(&app), ["0", "9"]);
+    press(&mut app, KeyCode::Esc, 1);
+    assert_eq!(tree_at(&app), ".rows[2].groups[0].list[0]");
+    // ←: up, and closed, level by level
+    press(&mut app, KeyCode::Left, 1);
+    assert_eq!(tree_at(&app), ".rows[2].groups[0]");
+    press(&mut app, KeyCode::Left, 2);
+    assert_eq!(tree_at(&app), ".rows[2]");
+    press(&mut app, KeyCode::Left, 1);
+    assert!(!csv_screen(&mut app).contains("in-1"));
+    press(&mut app, KeyCode::Left, 1);
+    assert_eq!(tree_at(&app), ".rows");
+    // more rows, the cursor on the first new one; closed and opened: the first ten again
+    press(&mut app, KeyCode::Down, 11);
+    assert!(csv_screen(&mut app).contains("▸ show 4 more…"));
+    press(&mut app, KeyCode::Right, 1);
+    assert_eq!(tree_at(&app), ".rows[10]");
+    let s = csv_screen(&mut app);
+    assert!(s.contains("row-13") && !s.contains("more…"), "{s}");
+    press(&mut app, KeyCode::Left, 2);
+    press(&mut app, KeyCode::Right, 1);
+    assert!(csv_screen(&mut app).contains("▸ show 4 more…"));
+    // several lists in a row: a line each
+    press(&mut app, KeyCode::End, 1);
+    press(&mut app, KeyCode::Up, 1);
+    press(&mut app, KeyCode::Right, 2);
+    assert_eq!(tree_at(&app), ".two[0].a");
+    let s = csv_screen(&mut app);
+    show(&s);
+    assert!(s.contains("▸ a: ") && s.contains("▸ b: "), "{s}");
 }
 
 #[test]

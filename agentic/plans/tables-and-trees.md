@@ -81,6 +81,8 @@ a file shows as text.
 - **Tables stand in the tree with 10 rows** (user, 2027-01-01), without averages, on a darker ground;
   `→` jumping into one was jarring. `Enter` goes into it. A table in a cell shows in the lower part;
   the view with the cursor is always on top.
+- **`→` opens rows in place** (user, 2027-01-01), a darker ground for each table in a table. A row with
+  one table in it shows that at once, one with several a line for each.
 - **Only `Esc` leaves a table** (user, 2027-01-01): `←` in the first column did too for a while.
 - **The frame says what the file is** (user, 2027-01-01), as the list's does: name and way in the top
   rule, counts and filter in the bottom one. The lines go to the data. `Enter` on any other cell shows it in the tree.
