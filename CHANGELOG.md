@@ -13,6 +13,8 @@
   (`≈`), as renamed ones are. `>` or `<` copies one across, beside the other.
 - `Ctrl+G` with several files and `ripdrag`: they are dragged all together, as on Windows (its
   window dragged them one by one).
+- macOS: the downloads are `.tar.gz` archives, so the program stays executable (Finder opened
+  the bare file as text), and releases are set up to be signed and notarized.
 
 ## [0.2.0] - 2026-12-31
 

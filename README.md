@@ -109,6 +109,30 @@ Optional tools make the preview richer: `ffmpeg`/`ffprobe` (video frames and fac
 `pdftoppm`/`pdfinfo` from poppler (PDF pages), `ripdrag` or `dragon-drop` (drag and drop
 into other apps; on Windows it needs nothing extra).
 
+### On macOS
+
+Download `lazyfile-macos-arm64.tar.gz` (Apple Silicon) or `lazyfile-macos-x86_64.tar.gz`
+(Intel) from the [releases page](https://github.com/pixtur/lazyfile/releases), then in a
+terminal:
+
+```sh
+cd ~/Downloads
+tar -xzf lazyfile-macos-arm64.tar.gz
+sudo mkdir -p /usr/local/bin
+sudo mv lazyfile /usr/local/bin/
+lazyfile
+```
+
+Up to 0.2.0 the download is the bare, unsigned program, which Finder opens as text. Allow
+it to run once:
+
+```sh
+cd ~/Downloads
+chmod +x lazyfile-macos-arm64
+xattr -d com.apple.quarantine lazyfile-macos-arm64
+./lazyfile-macos-arm64
+```
+
 ### On Windows
 
 **The preview tools**, with winget (open a new terminal afterwards, so the new `PATH`

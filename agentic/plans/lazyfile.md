@@ -142,9 +142,11 @@ Decisions taken without the user, to be reviewed. Each is cheap to change.
 - Release and packaging. Done (2026-12-13): CI on every push (Linux, macOS, Windows,
   clippy and tests; the Nix flake built), the release workflow (binaries on a `v*` tag),
   AUR recipes (`lazyfile-fm`, `lazyfile-fm-bin`, `lazyfile-git`) and a Nix flake in
-  `packaging/` and `flake.nix`. Decided: no macOS signing for now (Apple's $99/year
-  notarization); terminal tools reach macOS through Homebrew and `cargo install`, which
-  don't quarantine. Open: a Homebrew tap; publishing to the AUR (by hand, after the first
+  `packaging/` and `flake.nix`. macOS (2027-01-01): signed and notarized on `v*` tags
+  with Framefield's Developer ID, set up as in TiXL (this replaces "no signing for now": the
+  membership exists already, and a bare download opened as text). Packed as `.tar.gz` to keep
+  the executable bit. Open: the secrets in the `macos-signing` environment, a first signed
+  release tried on a Mac. Open: a Homebrew tap; publishing to the AUR (by hand, after the first
   release). Before announcing: a week or two of daily use and a careful review of `ops.rs`.
 - Folder merge on copy.
 - Remember sort and hidden setting per folder.

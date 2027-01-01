@@ -16,6 +16,22 @@ cd packaging/aur/lazyfile-git && makepkg -si   # Arch, latest commit
 nix build                                       # Nix, from the repository root
 ```
 
+## macOS signing
+
+On a `v*` tag, `release.yml` signs the macOS binaries with a Developer ID and has Apple
+notarize them. It reads these secrets from the GitHub environment `macos-signing`, which
+should allow only `v*` tags:
+
+| Secret | What |
+|---|---|
+| `MACOS_CERTIFICATE_P12` | the *Developer ID Application* certificate with its key, base64 |
+| `MACOS_CERTIFICATE_PASSWORD` | the password of that `.p12` |
+| `MACOS_KEYCHAIN_PASSWORD` | any random string, for the temporary keychain |
+| `APPLE_API_KEY_P8` | App Store Connect API key, base64 |
+| `APPLE_API_KEY_ID`, `APPLE_API_ISSUER_ID` | its key ID and issuer ID |
+
+Without them the release still builds, unsigned, with a warning in the run summary.
+
 ## After a release (tag `vX.Y.Z` pushed, binaries attached)
 
 For `lazyfile-fm` and `lazyfile-fm-bin` (the AUR's `lazyfile-bin` is another program, a

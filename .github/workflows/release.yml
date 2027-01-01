@@ -1,6 +1,10 @@
 # Builds lazyfile for Windows, Linux and macOS.
 # - Push a tag like v0.1.0 → binaries are attached to a GitHub Release.
 # - "Run workflow" (Actions tab) → test build; binaries are kept as workflow artifacts.
+#
+# macOS: tag builds are signed with the Developer ID and notarized. The secrets for that live
+# in the macos-signing environment, which only v* tags may use (packaging/README.md); other
+# runs, or a tag without the secrets, keep the linker's ad-hoc signature.
 name: Release
 
 on:
@@ -15,6 +19,7 @@ jobs:
   build:
     name: ${{ matrix.asset }}
     runs-on: ${{ matrix.os }}
+    environment: ${{ matrix.os == 'macos-latest' && github.ref_type == 'tag' && 'macos-signing' || '' }}
     strategy:
       fail-fast: false
       matrix:
@@ -62,10 +67,75 @@ jobs:
           mkdir dist
           cp "target/${{ matrix.target }}/dist/${{ matrix.bin }}" "dist/${{ matrix.asset }}"
 
+      - name: Sign and notarize (macOS)
+        if: matrix.os == 'macos-latest' && github.ref_type == 'tag'
+        shell: bash
+        env:
+          CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.MACOS_KEYCHAIN_PASSWORD }}
+          API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          API_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          if [[ -z "$CERTIFICATE_P12" ]]; then
+            echo "::warning::No signing secrets; ${{ matrix.asset }} is neither signed nor notarized."
+            exit 0
+          fi
+          binary="dist/${{ matrix.asset }}"
+
+          # a throwaway keychain holds the certificate for this step only
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          p12="$RUNNER_TEMP/certificate.p12"
+          key="$RUNNER_TEMP/notary-key.p8"
+          trap 'rm -f "$p12" "$key"; security delete-keychain "$keychain" 2>/dev/null || true' EXIT
+          echo "$CERTIFICATE_P12" | base64 --decode > "$p12"
+          echo "$API_KEY_P8" | base64 --decode > "$key"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$keychain"
+          security import "$p12" -k "$keychain" -P "$CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          # lets codesign use the key without a confirmation dialog
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$keychain" >/dev/null
+          security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+
+          identity="$(security find-identity -v -p codesigning "$keychain" | sed -n 's/.*"\(Developer ID Application:.*\)"/\1/p' | head -1)"
+          if [[ -z "$identity" ]]; then
+            echo "::error::The certificate holds no valid Developer ID Application identity."
+            exit 1
+          fi
+          codesign --force --sign "$identity" --identifier io.github.pixtur.lazyfile \
+            --options runtime --timestamp "$binary"
+          codesign --verify --strict --verbose=2 "$binary"
+
+          # A ticket can't be stapled to a bare binary: macOS asks Apple for it on the first run.
+          ditto -c -k "$binary" "$RUNNER_TEMP/notarize.zip"
+          notary=(--key "$key" --key-id "$API_KEY_ID" --issuer "$API_ISSUER_ID")
+          xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" "${notary[@]}" --wait --timeout 30m \
+            --output-format json > "$RUNNER_TEMP/notary.json" || true
+          cat "$RUNNER_TEMP/notary.json"
+          # the status decides: a rejected upload does not reliably fail the command itself
+          if [[ "$(jq -r .status "$RUNNER_TEMP/notary.json")" != "Accepted" ]]; then
+            xcrun notarytool log "$(jq -r .id "$RUNNER_TEMP/notary.json")" "${notary[@]}" || true
+            echo "::error::Apple did not accept $binary for notarization."
+            exit 1
+          fi
+
+      # A bare download loses its executable bit, and Finder then opens it as text.
+      - name: Pack (macOS)
+        if: matrix.os == 'macos-latest'
+        shell: bash
+        run: |
+          chmod 755 "dist/${{ matrix.asset }}"
+          mkdir pack
+          mv "dist/${{ matrix.asset }}" pack/lazyfile
+          cp LICENSE pack/
+          COPYFILE_DISABLE=1 tar -C pack -czf "dist/${{ matrix.asset }}.tar.gz" lazyfile LICENSE
+
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.asset }}
-          path: dist/${{ matrix.asset }}
+          path: dist/*
 
   release:
     name: GitHub Release
