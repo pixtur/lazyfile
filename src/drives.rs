@@ -425,6 +425,9 @@ fn eject_by_command(d: &Drive) -> Result<bool, String> {
     if !users.is_empty() {
         return Err(format!("in use by {}: close it there, then eject again", users.join(", ")));
     }
+    if let Some(p) = own_open(&d.root) {
+        return Err(format!("lazyfile itself still has {} open: eject again, or quit lazyfile and eject it from the desktop", p.display()));
+    }
     Err(why)
 }
 
@@ -451,6 +454,13 @@ pub fn users_of(root: &Path) -> Vec<String> {
         }
     }
     out
+}
+
+/// A file or folder below `root` that lazyfile itself has open (Linux only, from /proc).
+#[cfg_attr(windows, allow(dead_code))]
+pub fn own_open(root: &Path) -> Option<PathBuf> {
+    let open = std::fs::read_dir("/proc/self/fd").ok()?;
+    open.flatten().filter_map(|f| std::fs::read_link(f.path()).ok()).find(|p| p.starts_with(root))
 }
 
 /// Free and total bytes of the file system holding `p`.

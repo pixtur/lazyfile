@@ -386,6 +386,8 @@ pub fn same_op(a: &str, b: &str) -> bool {
 pub trait TrashBin: Send + Sync {
     /// A batch starts: what was read of the trash before may be out of date.
     fn start(&self) {}
+    /// It is over: nothing stays open in the trash (its drive couldn't be ejected).
+    fn end(&self) {}
     fn trash(&self, p: &Path) -> Result<()>;
     /// These are restored later on: found now, before something else that was at the same
     /// place goes to the trash too (it would be the latest).
@@ -407,7 +409,7 @@ pub struct SystemTrash {
     kept: std::sync::Mutex<std::collections::HashMap<PathBuf, InTrash>>,
     /// Folders of their own for big jobs on exFAT and FAT drives.
     #[cfg(target_os = "linux")]
-    jobs: std::sync::Mutex<crate::job_trash::Jobs>,
+    pub(crate) jobs: std::sync::Mutex<crate::job_trash::Jobs>,
 }
 
 /// Where an item is in the system trash.
@@ -456,6 +458,11 @@ impl TrashBin for SystemTrash {
         {
             *self.jobs.lock().unwrap() = Default::default();
         }
+    }
+
+    #[cfg(any(windows, all(unix, not(target_os = "macos"), not(target_os = "ios"), not(target_os = "android"))))]
+    fn end(&self) {
+        self.start();
     }
 
     fn trash(&self, p: &Path) -> Result<()> {
@@ -728,6 +735,7 @@ pub fn run(req: Request, ctx: &mut Ctx) -> (Batch, Option<String>) {
             invert(&b, &mut batch, ctx)
         }
     };
+    ctx.trash.end();
     let skipped = SKIPPED.with(|n| n.get());
     if skipped > 0 {
         let s = if skipped == 1 { "" } else { "s" };

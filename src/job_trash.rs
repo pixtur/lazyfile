@@ -253,6 +253,41 @@ mod tests {
     }
 
     #[test]
+    fn nothing_on_the_drive_stays_open_after_an_operation() {
+        use crate::ops::{Request, SystemTrash};
+        let (d, _trash, files) = drive("exfat", FEW + 3);
+        let root = std::fs::canonicalize(d.path()).unwrap();
+        let bin = SystemTrash::default();
+        for f in &files {
+            bin.jobs.lock().unwrap().trash(f).unwrap();
+        }
+        assert!(crate::drives::own_open(&root).is_some_and(|p| p.ends_with(LIST)), "the job's list, while it runs");
+        crate::ops::TrashBin::end(&bin);
+        assert_eq!(crate::drives::own_open(&root), None);
+        // every operation ends so
+        struct Ends(std::sync::atomic::AtomicUsize);
+        impl crate::ops::TrashBin for Ends {
+            fn end(&self) {
+                self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            }
+            fn trash(&self, _: &Path) -> Result<()> {
+                bail!("no")
+            }
+            fn restore(&self, _: &Path) -> Result<()> {
+                bail!("no")
+            }
+        }
+        let ends = Ends(0.into());
+        let (journal, cancel) = (crate::ops::Journal::at(Some(root.join("journal.jsonl"))), std::sync::atomic::AtomicBool::new(false));
+        let mut progress = |_: &crate::ops::Progress| {};
+        let mut ctx = crate::ops::Ctx { trash: &ends, journal: &journal, cancel: &cancel, progress: &mut progress };
+        for req in [Request::Create { path: root.join("new"), dir: true }, Request::Trash { paths: vec![root.join("new")] }] {
+            crate::ops::run(req, &mut ctx);
+        }
+        assert_eq!(ends.0.load(std::sync::atomic::Ordering::Relaxed), 2, "a failed one too");
+    }
+
+    #[test]
     fn other_drives_keep_the_standard_trash() {
         let (_d, trash, files) = drive("ext4", FEW + 5);
         let mut jobs = Jobs::default();
