@@ -68,7 +68,7 @@ A click on a cell goes there, one on a column's name sorts by it, one on the ave
 
 A `.json`, `.jsonl`, `.ndjson`, `.jsonc` or `.geojson` file shows as a tree: the outer levels open,
 closed objects as `{theme, scale, tags[4], …3 more}` (4 entries in `tags`), closed lists as
-`3× [1, 2, 3]`. The bar on the left says how much of the file is behind each line and not to be seen:
+`3× [1, 2, 3]`, those with a single entry without the count. The bar on the left says how much of the file is behind each line and not to be seen:
 where the data is. Opening an entry passes its bar on to the lines in it. The bars grow with the
 square root, so that small parts show: a quarter of the file is half a bar.
 Comments and commas too many are let pass.

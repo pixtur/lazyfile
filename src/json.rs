@@ -822,7 +822,12 @@ impl Json {
         if inside {
             if !r.open {
                 // (the space, and the ends of the capsule)
-                let (count, what) = self.brief_parts(n, width.saturating_sub(used + 3));
+                let (mut count, mut what) = self.brief_parts(n, width.saturating_sub(used + 3));
+                // (a single one is seen without its count)
+                if self.count(n) == 1 && !count.is_empty() {
+                    what = self.brief_parts(n, (width + count.width()).saturating_sub(used + 1)).1;
+                    count.clear();
+                }
                 spans.push(Span::raw(" "));
                 if !count.is_empty() {
                     let white = |k: f32| theme::blend(Color::Rgb(255, 255, 255), theme::BASE, k);

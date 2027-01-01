@@ -11617,6 +11617,20 @@ fn q_quits_from_inside_a_file() {
 }
 
 #[test]
+fn a_closed_list_with_one_entry_has_no_count() {
+    let (_d, mut app) = reading_file("x.json", r#"{"one": ["only"], "two": ["a", "b"], "row": [{"id": 1, "name": "x"}]}"#, "commander");
+    app.on_key(key(KeyCode::Right));
+    for _ in 0..3 {
+        if matches!(&app.mode, Mode::Tree(t) if t.rows[t.row].open) {
+            app.on_key(key(KeyCode::Left));
+        }
+        app.on_key(key(KeyCode::Down));
+    }
+    let s = csv_screen(&mut app);
+    assert!(s.contains("one [only]") && s.contains("2×") && s.contains("row [id, name]") && !s.contains("1×"), "{s}");
+}
+
+#[test]
 fn what_opens_at_the_bottom_of_the_tree_comes_on_screen() {
     let keys = |name: &str, n: usize| (0..n).map(|i| format!(r#""{name}{i}": {i}"#)).collect::<Vec<_>>().join(", ");
     let text = format!(r#"{{{}, "few": {{{}}}, "many": {{{}}}, {}}}"#, keys("a", 40), keys("f", 3), keys("m", 60), keys("z", 30));
