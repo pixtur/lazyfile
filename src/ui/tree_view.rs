@@ -137,11 +137,11 @@ pub(super) fn draw_table_below(f: &mut Frame, body: Rect, panel: Rect, below: Op
     let area = Rect { y: line.y + 1, height: height - 1, ..body };
     let look = crate::table::Look { shapes: &[], stats: None, measure };
     let layout = t.layout_from(0, area.width as usize, &look);
-    let rows = preview_view::draw_table_ends(f, t.head(&layout, area.width as usize, &look), area);
+    let (rows, foot) = preview_view::draw_table_ends(f, t.head(&layout, area.width as usize, &look), area, t.len());
     let shown = (rows.height as usize).min(t.len());
     f.render_widget(Paragraph::new((0..shown).map(|n| t.line(n, &layout, &[])).collect::<Vec<_>>()), rows);
     let mut clicks = Vec::new();
-    preview_view::table_clicks(&mut clicks, &layout, rows, rows.bottom(), |k| (k < shown).then_some(k));
+    preview_view::table_clicks(&mut clicks, &layout, rows, foot, |k| (k < shown).then_some(k));
     areas.extend(clicks.into_iter().map(|(r, c)| (r, if let OnClick::Cell(row, col) = c { OnClick::Below(row, col) } else { c })));
     above
 }

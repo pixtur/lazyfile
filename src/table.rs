@@ -623,8 +623,8 @@ impl Table {
     /// The names of the columns, and for the last line what the numbers of each come to, or its
     /// type.
     pub fn head(&self, layout: &[(usize, usize)], width: usize, look: &Look) -> [Line<'static>; 2] {
-        let name = Style::default().fg(theme::LAVENDER).add_modifier(Modifier::BOLD);
         let faint = Style::default().fg(theme::OVERLAY0);
+        let name = faint.add_modifier(Modifier::BOLD);
         let (mut names, mut kinds) = (Vec::new(), Vec::new());
         let mut x = 0;
         for &(c, w) in layout {

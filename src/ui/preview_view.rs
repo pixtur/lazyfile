@@ -337,11 +337,11 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
                 crate::preview::Body::Table(t) => Some((t, t.layout_from(0, body.width as usize, &look))),
                 _ => None,
             };
-            let body = match &table {
+            let (body, table_foot) = match &table {
                 Some((t, layout)) if body.height > 3 => {
-                    draw_table_ends(f, t.head(layout, body.width as usize, &look), body)
+                    draw_table_ends(f, t.head(layout, body.width as usize, &look), body, t.len())
                 }
-                _ => body,
+                _ => (body, body.bottom()),
             };
             let wraps = app.wrap && table.is_none() && p.json.is_none();
             let total = table.as_ref().map_or(t.len(), |(t, _)| t.len());
@@ -355,7 +355,6 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
             // `/` while reading: the text looked for, the match shown; its bar takes the
             // last row
             let find = app.read_find.as_ref().filter(|_| app.reading).map(|f| (f.input.text(), f.typing, f.current.as_ref().filter(|(q, _)| *q == e.path).map(|c| c.1)));
-            let table_foot = body.bottom();
             let body = if find.is_some() { Rect { height: body.height.saturating_sub(1), ..body } } else { body };
             // the wheel over it scrolls
             let h = body.height as usize;
@@ -518,13 +517,15 @@ pub(super) fn table_places(layout: &[(usize, usize)], x: u16) -> Vec<(usize, u16
         .collect()
 }
 
-/// The first and the last line of a table in `area`, shaded: the names of its columns, and what
-/// its numbers come to. Returns the room for the rows between.
-pub(super) fn draw_table_ends(f: &mut Frame, [names, sums]: [Line<'static>; 2], area: Rect) -> Rect {
-    let shade = Style::default().bg(blend(Color::Rgb(255, 255, 255), BASE, 0.07));
-    f.render_widget(Paragraph::new(names).style(shade), Rect { height: 1, ..area });
-    f.render_widget(Paragraph::new(sums).style(shade), Rect { y: area.bottom() - 1, height: 1, ..area });
-    Rect { y: area.y + 1, height: area.height - 2, ..area }
+/// The first and the last line of a table with so many rows in `area`: the names of its columns,
+/// and what its numbers come to, right after the rows, or at the bottom when they fill it.
+/// Returns the room for the rows between and the place of the last line.
+pub(super) fn draw_table_ends(f: &mut Frame, [names, sums]: [Line<'static>; 2], area: Rect, rows: usize) -> (Rect, u16) {
+    let between = Rect { y: area.y + 1, height: area.height - 2, ..area };
+    let foot = between.y + rows.min(between.height as usize) as u16;
+    f.render_widget(Paragraph::new(names), Rect { height: 1, ..area });
+    f.render_widget(Paragraph::new(sums), Rect { y: foot, height: 1, ..area });
+    (between, foot)
 }
 
 /// A table whose rows are in `area`, the names above it and the sums in line `foot`: a click on a
