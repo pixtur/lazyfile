@@ -12,7 +12,8 @@ commands, and undo for everything.
 **▶ [Watch the tutorial video](https://www.youtube.com/watch?v=U7pVplIAyNc)** for a quick tour (in
 lazyfile: `:tutorial`).
 
-**Status: early.** It works day to day on Linux; macOS and Windows build but are untested.
+**Status: early.** It works day to day on Linux, and is used on macOS. The Windows version passes the
+same tests but has seen little use.
 
 ![Every folder's total size, the jump list with bookmarks and recent folders on the left, file types, dates and sizes of the focused folder on the right](docs/screenshots/folders.png)
 
@@ -46,6 +47,7 @@ lazyfile: `:tutorial`).
 
 - [Highlights](#highlights)
 - [Install & run](#install--run)
+  - [On macOS](#on-macos)
   - [On Windows](#on-windows)
   - [Staying in the folder you left](#staying-in-the-folder-you-left)
 - [Layout](#layout)
@@ -116,16 +118,25 @@ elsewhere it has the links. Then it says where your terminal has its font settin
 
 ### On macOS
 
-**As an app** (Apple Silicon): download `lazyfile-macos-arm64-app.zip` from the
-[releases page](https://github.com/pixtur/lazyfile/releases), unzip it and move `lazyfile.app`
-to **Applications**. It has a terminal of its own, built on [Ghostty](https://ghostty.org), so
-pictures are sharp and the icons and colors are there without setting anything up. `Cmd` with
-the arrows is `Ctrl` with the arrows, `Cmd+` `+` `-` `0` changes the font size. It opens one
-window; don't quit it with `Cmd+Q` while it copies (that stops the copy; `Shift+Q` asks first).
+There are two ways, both on the [releases page](https://github.com/pixtur/lazyfile/releases):
 
-**In your terminal**: download `lazyfile-macos-arm64.tar.gz` (Apple Silicon) or `lazyfile-macos-x86_64.tar.gz`
-(Intel) from the [releases page](https://github.com/pixtur/lazyfile/releases), then in a
-terminal:
+| | Download | For |
+|---|---|---|
+| **lazyfile.app** | `lazyfile-macos-arm64-app.zip` | Apple Silicon, macOS 13 or later; nothing to set up |
+| **In your terminal** | `lazyfile-macos-arm64.tar.gz` (Apple Silicon), `lazyfile-macos-x86_64.tar.gz` (Intel) | iTerm2, Ghostty, kitty, WezTerm, Terminal |
+
+**lazyfile.app**: unzip it and move it to **Applications**. It has a terminal of its own, built
+on [Ghostty](https://ghostty.org): pictures, videos and PDFs are sharp, and the icons and colors
+are right from the start.
+
+- `Cmd` with the arrows is `Ctrl` with the arrows (which macOS keeps for its desktops), `Cmd`
+  with `+` `-` `0` changes the font size, the left `Option` key is `Alt`.
+- It opens one window. Don't quit it with `Cmd+Q` or close the window while it copies: that
+  stops the copy at once. `Shift+Q` asks first.
+- Videos and PDFs need ffmpeg and poppler, as in a terminal: `:setup` installs them with
+  [Homebrew](https://brew.sh).
+
+**In your terminal**:
 
 ```sh
 cd ~/Downloads
@@ -135,27 +146,24 @@ sudo mv lazyfile /usr/local/bin/
 lazyfile
 ```
 
-If the icons show as `?` in a box, the terminal's font lacks them. `:setup` helps, or by hand:
-install a Nerd Font, e.g. `brew install --cask font-jetbrains-mono-nerd-font`, and pick it in Terminal under
-**Settings** → **Profiles** → **Text** → **Font**; or choose emoji with `:icons`.
+- **Pictures**: the Terminal app shows them only as coarse blocks;
+  [these terminals](docs/preview.md#sharp-pictures) show them sharp.
+- **Icons**: if they show as `?` in a box, the terminal's font lacks them. `:setup` installs one
+  and says where to set it; or choose emoji with `:icons`.
+- **Colors**: the Terminal app before macOS 26 has only 256; lazyfile notices and uses the nearest
+  ones. If the colors look wrong elsewhere (over SSH, say), set `colors = "256"`.
 
-The Terminal app before macOS 26 has only 256 colors; lazyfile notices and uses the nearest
-ones. If the colors look wrong elsewhere (over SSH, say), set `colors = "256"`.
+**Keys.** Back and forward are `Shift+←` `→` (elsewhere `Alt+←` `→`). `§`, above `Tab` on European
+Mac keyboards, opens the jump list, as `` ` `` does. In a terminal macOS keeps `Ctrl` with the
+arrows for switching desktops: `Tab` opens the second list, or turn those shortcuts off in **System
+Settings** → **Keyboard** → **Keyboard Shortcuts** → **Mission Control**.
 
-Back and forward are `Shift+←` `→` on macOS (elsewhere `Alt+←` `→`). macOS keeps `Ctrl` with
-the arrows for itself (switching desktops), so lazyfile never gets them in any terminal:
-`Tab` opens the second list, or turn those shortcuts off in **System Settings** →
-**Keyboard** → **Keyboard Shortcuts** → **Mission Control**.
-
-Up to 0.2.0 the download is the bare, unsigned program, which Finder opens as text. Allow
-it to run once:
-
-```sh
-cd ~/Downloads
-chmod +x lazyfile-macos-arm64
-xattr -d com.apple.quarantine lazyfile-macos-arm64
-./lazyfile-macos-arm64
-```
+**Questions about folders.** macOS asks once for each of Desktop, Documents, Downloads and some
+others before a program may read them. lazyfile reads below your home folder on its own, to count
+sizes and to find folders by name, so these come soon after the first start. To answer them all at
+once, add lazyfile (or your terminal) in **System Settings** → **Privacy & Security** → **Full Disk
+Access** and start it again. `folder_sizes = false` and `folder_index = false` in the
+[config](docs/config.md) stop that reading.
 
 ### On Windows
 

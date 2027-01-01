@@ -313,7 +313,8 @@ impl App {
     pub fn ask_icons_at_first(&mut self) {
         let new = self.session_path.as_ref().is_some_and(|f| !f.exists());
         let chosen = self.config_path.as_ref().is_some_and(|p| crate::config::sets(p, "icons"));
-        if new && !chosen && !crate::theme::no_icons() {
+        // (lazyfile.app brings a font that has them)
+        if new && !chosen && !crate::theme::no_icons() && std::env::var_os("LAZYFILE_APP").is_none() {
             self.mode = Mode::Icons;
         }
     }

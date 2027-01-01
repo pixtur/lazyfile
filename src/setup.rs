@@ -91,12 +91,13 @@ pub struct Setup {
 impl Setup {
     pub fn look() -> Setup {
         let remote = ["SSH_CONNECTION", "SSH_TTY"].iter().any(|v| std::env::var_os(v).is_some());
+        let terminal = Terminal::find(|v| std::env::var(v).unwrap_or_default());
         let there = |p: Part| match p {
             Part::Ffmpeg => on_path("ffmpeg") && on_path("ffprobe"),
             Part::Poppler => on_path("pdftoppm") && on_path("pdfinfo"),
-            Part::Font => remote || font_dirs().iter().any(|d| has_nerd_font(d, 5)),
+            Part::Font => remote || terminal == Terminal::App || font_dirs().iter().any(|d| has_nerd_font(d, 5)),
         };
-        Setup { missing: Part::ALL.into_iter().filter(|p| !there(*p)).collect(), manager: Manager::find(), remote, terminal: Terminal::find(|v| std::env::var(v).unwrap_or_default()), font_page: false }
+        Setup { missing: Part::ALL.into_iter().filter(|p| !there(*p)).collect(), manager: Manager::find(), remote, terminal, font_page: false }
     }
 
     /// The terminal shows pictures as blocks only, whatever is installed here.
@@ -151,6 +152,8 @@ fn has_nerd_font(dir: &Path, depth: usize) -> bool {
 /// The terminal lazyfile runs in, as far as it says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Terminal {
+    /// lazyfile.app, which brings the font along.
+    App,
     Apple,
     ITerm,
     Konsole,
@@ -167,6 +170,9 @@ impl Terminal {
     /// that name themselves come first.
     pub fn find(var: impl Fn(&str) -> String) -> Terminal {
         let set = |v: &str| !var(v).is_empty();
+        if set("LAZYFILE_APP") {
+            return Terminal::App;
+        }
         match var("TERM_PROGRAM").as_str() {
             "Apple_Terminal" => return Terminal::Apple,
             "iTerm.app" => return Terminal::ITerm,
@@ -188,6 +194,7 @@ impl Terminal {
 
     pub fn name(self) -> &'static str {
         match self {
+            Terminal::App => "lazyfile.app",
             Terminal::Apple => "Terminal",
             Terminal::ITerm => "iTerm2",
             Terminal::Konsole => "Konsole",
@@ -203,6 +210,7 @@ impl Terminal {
     /// The way to its font setting, step by step.
     pub fn steps(self) -> &'static [&'static str] {
         match self {
+            Terminal::App => &["The app has its own font, with the icons:", "there is nothing to set."],
             Terminal::Apple => &["Terminal menu → Settings… → Profiles", "choose the profile you use → Text", "Font: Change… → JetBrainsMono Nerd Font"],
             Terminal::ITerm => &["iTerm2 menu → Settings… → Profiles", "choose the profile you use → Text", "Font: JetBrainsMono Nerd Font"],
             Terminal::Konsole => &["Settings → Edit Current Profile… → Appearance", "Font: Choose… → JetBrainsMono Nerd Font"],
@@ -255,6 +263,7 @@ mod tests {
     fn the_terminal_by_what_it_says() {
         let find = |vars: &[(&str, &str)]| Terminal::find(|v| vars.iter().find(|(k, _)| *k == v).map(|(_, x)| x.to_string()).unwrap_or_default());
         assert_eq!(find(&[("TERM_PROGRAM", "Apple_Terminal"), ("TERM", "xterm-256color")]), Terminal::Apple);
+        assert_eq!(find(&[("TERM_PROGRAM", "ghostty"), ("LAZYFILE_APP", "1")]), Terminal::App);
         assert_eq!(find(&[("KONSOLE_VERSION", "260400"), ("TERM", "xterm-256color")]), Terminal::Konsole);
         // started from Konsole: its variable is inherited
         assert_eq!(find(&[("KONSOLE_VERSION", "260400"), ("TERM", "xterm-kitty")]), Terminal::Kitty);

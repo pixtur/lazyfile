@@ -7,6 +7,8 @@ export PATH
 # the locale Trolley sets doesn't exist on macOS
 unset LC_ALL
 export LANG=en_US.UTF-8
+# (lazyfile knows by this that the icon font is there)
+export LAZYFILE_APP=1
 cd "$HOME" || cd /
 # a folder or file the app was opened with (the first)
 if [ -n "$TROLLEY_OPEN_PATHS" ]; then

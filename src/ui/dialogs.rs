@@ -413,11 +413,16 @@ pub(super) fn draw_setup(f: &mut Frame, main: Rect, s: &crate::setup::Setup) {
         if s.remote {
             lines.push(text("(on the computer in front of you, not over SSH)".into()));
         }
-        lines.push(text("Any font with \"Nerd Font\" in its name has the icons.".into()));
-        lines.push(Line::raw(""));
+        let app = s.terminal == crate::setup::Terminal::App;
+        if !app {
+            lines.push(text("Any font with \"Nerd Font\" in its name has the icons.".into()));
+            lines.push(Line::raw(""));
+        }
         lines.extend(s.terminal.steps().iter().map(|t| Line::styled(format!("   {t}"), fg(TEXT))));
         lines.push(Line::raw(""));
-        lines.push(text("Not in the list? Restart the terminal.".into()));
+        if !app {
+            lines.push(text("Not in the list? Restart the terminal.".into()));
+        }
         keys = vec![("enter", "done: do the icons show?".into()), ("←", "back".into()), ("esc", "close (:setup opens this again)".into())];
         format!(" Set the font in {} ", s.terminal.name())
     } else {

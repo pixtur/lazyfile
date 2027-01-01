@@ -2,6 +2,59 @@
 
 ## [Unreleased]
 
+lazyfile is at home on the Mac now, as an app too, and copying to sticks and external disks is done when
+it says so.
+
+### macOS
+
+- lazyfile as an app (`lazyfile.app`, Apple Silicon), with a terminal of its own, built
+  on Ghostty: sharp pictures, all colors and the icons without setting anything up.
+- What went to the trash comes back with undo, also the files an overwrite replaced. Until
+  now lazyfile could only ask you to put them back in the Finder. Trashing no longer needs
+  permission to control the Finder, and makes no sound; the Finder's own "Put Back" may be
+  missing for these files.
+- `:setup` in the Terminal app of macOS says that it shows pictures only as blocks, and where
+  the terminals are listed that show them sharp.
+- `§`, the key above `Tab` on European Mac keyboards, opens the jump list too.
+- Back and forward are `Shift+←` `→` instead of `Alt+←` `→`, which often don't reach
+  lazyfile there. In text fields, `Option+←` `→` of the Terminal app move by words.
+- `transitions` are off by default.
+- Readable in the Terminal app before macOS 26, which has no 24-bit color and showed
+  garish blocks: the nearest of its 256 colors are used there. New setting `colors`
+  (`"auto"`, `"truecolor"`, `"256"`).
+- The downloads are `.tar.gz` archives, so the program stays executable (Finder opened
+  the bare file as text), and releases are set up to be signed and notarized.
+
+### Sticks, cards and external disks
+
+- macOS: USB sticks, cards and external disks are in the jump list, and can be ejected there.
+  Names and sizes a FAT drive can't hold are found before copying.
+- Windows: sticks, cards and external disks can be ejected. External hard disks over USB are
+  no longer taken for built-in ones. A failed delete on a stick says that it may have no
+  Recycle Bin.
+- Ejecting on Linux: the drive stays in the jump list, with the spinner, until the last file is
+  written. It vanished when unmounting began, and a stick pulled out then had empty files on
+  it. What couldn't be written is an error now, and quitting meanwhile warns first.
+- An eject icon before the name of an external drive in the path above the lists: a click ejects
+  it.
+- The jump list says when a drive is being written to, and the time left: `(writing… ~30s left)`.
+  On Linux also while it is ejected (the footer shows how far that is), and when another
+  program's copy is still in memory.
+- Linux, macOS: copying to a stick, card or external disk shows what has arrived there, and is done when
+  everything is written. The bar used to run ahead, with gigabytes still in memory at the end.
+- Linux: after deleting many files on an exFAT or FAT stick it couldn't be ejected ("target is
+  busy") until the next operation: lazyfile kept a file in the stick's trash open.
+
+### Jump list
+
+- The jump list no longer starts without bookmarks: the first time, your home folder (`~`) and
+  the desktop are there. A faint row below them adds the folder you're in.
+- `Ctrl+F` in the jump list searches in the folder the list beside shows.
+- Jump list: a drive's `(add index)` stands at the right, away from its name, and it and the
+  star that makes a bookmark stand out under the mouse, so neither is clicked by accident.
+
+### Everywhere
+
 - `:tutorial` opens the [tutorial video](https://youtu.be/U7pVplIAyNc) in the browser; it leads the
   help section of the command panel.
 - Command line: while you type a command, the match `Enter` would run shows shaded behind the
@@ -18,49 +71,10 @@
   its font setting.
 - The first start asks whether the icons show, as not every font has them: if not, emoji or
   none. `:icons` asks again.
-- The jump list no longer starts without bookmarks: the first time, your home folder (`~`) and
-  the desktop are there. A faint row below them adds the folder you're in.
-- macOS: USB sticks, cards and external disks are in the jump list, and can be ejected there.
-  Names and sizes a FAT drive can't hold are found before copying.
-- Windows: sticks, cards and external disks can be ejected. External hard disks over USB are
-  no longer taken for built-in ones. A failed delete on a stick says that it may have no
-  Recycle Bin.
-- Ejecting on Linux: the drive stays in the jump list, with the spinner, until the last file is
-  written. It vanished when unmounting began, and a stick pulled out then had empty files on
-  it. What couldn't be written is an error now, and quitting meanwhile warns first.
 - `→` goes into every file whose preview lists what's packed in it, whatever its name (`.deck`,
   `.sketch`, …). `Enter` still opens it with its app.
-- macOS: lazyfile as an app (`lazyfile.app`, Apple Silicon), with a terminal of its own: sharp
-  pictures, all colors and the icons without setting anything up.
 - The strips of thumbnails (files around a picture, positions in a video, pages of a PDF) also
   show in Ghostty.
-- macOS: what went to the trash comes back with undo, also the files an overwrite replaced. Until
-  now lazyfile could only ask you to put them back in the Finder. Trashing no longer needs
-  permission to control the Finder, and makes no sound; the Finder's own "Put Back" may be
-  missing for these files.
-- `:setup` in the Terminal app of macOS says that it shows pictures only as blocks, and where
-  the terminals are listed that show them sharp.
-- `Ctrl+F` in the jump list searches in the folder the list beside shows.
-- Jump list: a drive's `(add index)` stands at the right, away from its name, and it and the
-  star that makes a bookmark stand out under the mouse, so neither is clicked by accident.
-- An eject icon before the name of an external drive in the path above the lists: a click ejects
-  it.
-- The jump list says when a drive is being written to, and the time left: `(writing… ~30s left)`.
-  On Linux also while it is ejected (the footer shows how far that is), and when another
-  program's copy is still in memory.
-- Linux, macOS: copying to a stick, card or external disk shows what has arrived there, and is done when
-  everything is written. The bar used to run ahead, with gigabytes still in memory at the end.
-- Linux: after deleting many files on an exFAT or FAT stick it couldn't be ejected ("target is
-  busy") until the next operation: lazyfile kept a file in the stick's trash open.
-- macOS: `§`, the key above `Tab` on European Mac keyboards, opens the jump list too.
-- macOS: back and forward are `Shift+←` `→` instead of `Alt+←` `→`, which often don't reach
-  lazyfile there. In text fields, `Option+←` `→` of the Terminal app move by words.
-- macOS: `transitions` are off by default.
-- macOS: readable in the Terminal app before macOS 26, which has no 24-bit color and showed
-  garish blocks: the nearest of its 256 colors are used there. New setting `colors`
-  (`"auto"`, `"truecolor"`, `"256"`).
-- macOS: the downloads are `.tar.gz` archives, so the program stays executable (Finder opened
-  the bare file as text), and releases are set up to be signed and notarized.
 
 ## [0.2.0] - 2026-12-31
 
