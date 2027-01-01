@@ -41,12 +41,33 @@ impl Drive {
 
 /// The file system's UUID of a block device (`/dev/sdb1`), from `/dev/disk/by-uuid`:
 /// the same drive keeps it wherever it is mounted.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn fs_uuid(dev: &str) -> Option<String> {
     let dev = std::fs::canonicalize(dev).ok()?;
     std::fs::read_dir("/dev/disk/by-uuid").ok()?.flatten().find_map(|e| {
         (std::fs::canonicalize(e.path()).ok()? == dev).then(|| e.file_name().to_string_lossy().into_owned())
     })
+}
+
+/// The volume's UUID, asked at the folder it is mounted in.
+#[cfg(target_os = "macos")]
+pub fn fs_uuid(dev: &str) -> Option<String> {
+    use std::os::unix::ffi::OsStrExt;
+    let at = mount_table().lines().find_map(|l| {
+        let mut it = l.split(' ').map(unescape);
+        (it.next()? == dev).then(|| it.next())?
+    })?;
+    let at = std::ffi::CString::new(Path::new(&at).as_os_str().as_bytes()).ok()?;
+    // SAFETY: plain numbers; zero asks for nothing
+    let mut ask: libc::attrlist = unsafe { std::mem::zeroed() };
+    ask.bitmapcount = libc::ATTR_BIT_MAP_COUNT;
+    ask.volattr = libc::ATTR_VOL_INFO | libc::ATTR_VOL_UUID;
+    // the length of the answer (4 bytes), then the UUID
+    let mut answer = [0u8; 20];
+    // SAFETY: a valid C string, the list asked for and a buffer with its length
+    let ok = unsafe { libc::getattrlist(at.as_ptr(), (&raw mut ask).cast(), answer.as_mut_ptr().cast(), answer.len(), 0) } == 0;
+    let (len, uuid) = answer.split_at(4);
+    (ok && len == 20u32.to_ne_bytes() && uuid.iter().any(|b| *b != 0)).then(|| uuid.iter().map(|b| format!("{b:02X}")).collect())
 }
 
 /// The volume's serial number (`dev` is the drive's root, `E:\`), written as Linux writes
@@ -59,6 +80,9 @@ pub fn fs_uuid(dev: &str) -> Option<String> {
 
 /// Where desktops mount removable drives (the user's own folders first).
 pub fn default_roots() -> Vec<PathBuf> {
+    if cfg!(target_os = "macos") {
+        return vec![PathBuf::from("/Volumes")];
+    }
     let user = std::env::var("USER").unwrap_or_default();
     let mut v = Vec::new();
     if !user.is_empty() {
@@ -70,7 +94,52 @@ pub fn default_roots() -> Vec<PathBuf> {
     v
 }
 
-/// The drives in a mount table (the text of /proc/mounts): block devices mounted below
+/// What is mounted, as Linux writes it in /proc/mounts: a line each, `device folder type
+/// options`, spaces in them as `\040`.
+#[cfg(not(target_os = "macos"))]
+pub fn mount_table() -> String {
+    std::fs::read_to_string("/proc/mounts").unwrap_or_default()
+}
+
+/// The same from macOS, with the options `ro`, `local` (a disk, not a network) and
+/// `nobrowse` (the system's own volumes, which the Finder doesn't show either).
+#[cfg(target_os = "macos")]
+pub fn mount_table() -> String {
+    let size = std::mem::size_of::<libc::statfs>();
+    // SAFETY: without a buffer it only counts
+    let n = unsafe { libc::getfsstat(std::ptr::null_mut(), 0, libc::MNT_NOWAIT) };
+    // (room for some mounted in between)
+    let room = n.max(0) as usize + 8;
+    let mut all: Vec<libc::statfs> = Vec::with_capacity(room);
+    // SAFETY: the buffer holds `room` entries, and its size is given; as many as it says
+    // are filled in
+    unsafe {
+        let n = libc::getfsstat(all.as_mut_ptr(), (room * size) as libc::c_int, libc::MNT_NOWAIT);
+        all.set_len((n.max(0) as usize).min(room));
+    }
+    let text = |s: &[libc::c_char]| {
+        let bytes: Vec<u8> = s.iter().take_while(|c| **c != 0).map(|c| *c as u8).collect();
+        String::from_utf8_lossy(&bytes).into_owned()
+    };
+    all.iter()
+        .map(|m| {
+            let has = |flag: libc::c_int| m.f_flags & flag as u32 != 0;
+            mount_line(&text(&m.f_mntfromname), &text(&m.f_mntonname), &text(&m.f_fstypename), has(libc::MNT_RDONLY), has(libc::MNT_LOCAL), has(libc::MNT_DONTBROWSE))
+        })
+        .collect()
+}
+
+/// A line of [`mount_table`] on macOS. FAT and exFAT may come as `lifs` from
+/// `msdos://disk4s1/STICK`: the type is in front there.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn mount_line(dev: &str, at: &str, fs: &str, ro: bool, local: bool, hidden: bool) -> String {
+    let fs = if fs == "lifs" { dev.split_once("://").map_or(fs, |(scheme, _)| scheme) } else { fs };
+    let options: String = [(true, if ro { "ro" } else { "rw" }), (local, ",local"), (hidden, ",nobrowse")].into_iter().filter(|o| o.0).map(|o| o.1).collect();
+    let escape = |s: &str| s.replace('\\', "\\134").replace(' ', "\\040").replace('\t', "\\011").replace('\n', "\\012");
+    format!("{} {} {} {options}\n", escape(dev), escape(at), escape(fs))
+}
+
+/// The drives in a mount table ([`mount_table`]): block devices mounted below
 /// one of `roots` (not a root itself), in mount order.
 /// Drives in the mount table: (mount point, file system, device, read-only).
 pub fn parse(mounts: &str, roots: &[PathBuf]) -> Vec<(PathBuf, String, String, bool)> {
@@ -78,11 +147,13 @@ pub fn parse(mounts: &str, roots: &[PathBuf]) -> Vec<(PathBuf, String, String, b
     for l in mounts.lines() {
         let mut it = l.split_whitespace();
         let (Some(dev), Some(mp), Some(fs)) = (it.next(), it.next(), it.next()) else { continue };
-        let ro = it.next().is_some_and(|o| o.split(',').any(|o| o == "ro"));
+        let options = it.next().unwrap_or_default();
+        let option = |name: &str| options.split(',').any(|o| o == name);
+        let ro = option("ro");
         // local disks only: network mounts aren't drives to plug out
         // phones (ifuse) count wherever they are mounted
         let phone = fs == crate::phones::FS;
-        if !dev.starts_with("/dev/") && !phone {
+        if !dev.starts_with("/dev/") && !option("local") && !phone || option("nobrowse") {
             continue;
         }
         let mp = PathBuf::from(unescape(mp));
@@ -94,7 +165,7 @@ pub fn parse(mounts: &str, roots: &[PathBuf]) -> Vec<(PathBuf, String, String, b
 }
 
 /// /proc/mounts writes spaces and the like as octal escapes (`\040`).
-fn unescape(s: &str) -> String {
+pub fn unescape(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
@@ -147,7 +218,7 @@ pub fn fs_type(p: &Path) -> Option<String> {
         return Some(fs);
     }
     let p = std::fs::canonicalize(p).ok()?;
-    let text = std::fs::read_to_string("/proc/mounts").ok()?;
+    let text = mount_table();
     text.lines()
         .filter_map(|l| {
             let mut it = l.split_whitespace();
@@ -276,6 +347,10 @@ pub fn eject_commands(d: &Drive, have: impl Fn(&str) -> bool) -> Vec<Vec<String>
         out.push(s(&["umount", &root]));
         return out;
     }
+    // macOS: as the Finder ejects it
+    if have("diskutil") {
+        out.push(s(&["diskutil", "eject", &root]));
+    }
     if have("udisksctl") {
         out.push(s(&["udisksctl", "unmount", "--no-user-interaction", "-b", &d.dev]));
     }
@@ -307,7 +382,8 @@ pub fn eject(d: &Drive) -> Result<bool, String> {
     for cmd in eject_commands(d, have) {
         match std::process::Command::new(&cmd[0]).args(&cmd[1..]).output() {
             Ok(o) if o.status.success() => {
-                let off = cmd[0] == "udisksctl"
+                let off = cmd[0] == "diskutil"
+                    || cmd[0] == "udisksctl"
                     && std::process::Command::new("udisksctl").args(["power-off", "--no-user-interaction", "-b", &d.dev]).output().is_ok_and(|o| o.status.success());
                 return Ok(off);
             }
@@ -430,7 +506,7 @@ pub fn read_only(_p: &Path) -> bool {
 /// The drives now, with their free space.
 #[cfg(not(windows))]
 pub fn scan(roots: &[PathBuf]) -> Vec<Drive> {
-    let text = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
+    let text = mount_table();
     parse(&text, roots)
         .into_iter()
         .filter_map(|(root, fs, dev, read_only)| {
@@ -568,7 +644,7 @@ pub fn watch(roots: Vec<PathBuf>, phones: bool, out: impl Fn(Vec<Drive>) + Send 
             loop {
                 // phones plugged in are mounted (and unmounted when they're gone)
                 if phones {
-                    let mounts = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
+                    let mounts = mount_table();
                     let mounted: Vec<PathBuf> = parse(&mounts, &[]).into_iter().filter(|m| m.1 == crate::phones::FS).map(|m| m.0).collect();
                     if let Some(n) = crate::phones::tend(&mounted, &mut failed) {
                         note(n);
@@ -626,6 +702,53 @@ tmpfs /run/media/me/tmp tmpfs rw 0 0
     }
 
     #[test]
+    fn finds_drives_among_the_volumes_of_macos() {
+        let table = [
+            mount_line("/dev/disk3s1s1", "/", "apfs", true, true, false),
+            mount_line("/dev/disk3s5", "/System/Volumes/Data", "apfs", false, true, true),
+            mount_line("/dev/disk4s1", "/Volumes/My Stick", "exfat", false, true, false),
+            mount_line("msdos://disk5s1/CARD", "/Volumes/CARD", "lifs", true, true, false),
+            mount_line("/dev/disk6s2", "/Volumes/Backup", "apfs", false, true, true),
+            mount_line("//me@server/share", "/Volumes/share", "smbfs", false, false, false),
+        ]
+        .concat();
+        let found: Vec<_> = parse(&table, &[PathBuf::from("/Volumes")]).into_iter().map(|(p, fs, _, ro)| (p, fs, ro)).collect();
+        assert_eq!(found, [(PathBuf::from("/Volumes/My Stick"), "exfat".to_string(), false), (PathBuf::from("/Volumes/CARD"), "msdos".to_string(), true)]);
+        assert!(found.iter().all(|(_, fs, _)| fat_names(fs)), "names are checked before copying there");
+    }
+
+    /// A disk image mounted in the test's own folder, like a stick.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_mounted_volume_is_found_and_ejected() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = std::fs::canonicalize(d.path()).unwrap();
+        let (image, at) = (dir.join("stick.dmg"), dir.join("volumes/My Stick"));
+        std::fs::create_dir_all(&at).unwrap();
+        let run = |args: &[&std::ffi::OsStr]| {
+            let o = std::process::Command::new("hdiutil").args(args).output().unwrap();
+            assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        };
+        run(&["create", "-size", "20m", "-fs", "ExFAT", "-volname", "STICK"].map(std::ffi::OsStr::new).into_iter().chain([image.as_os_str()]).collect::<Vec<_>>());
+        run(&["attach".as_ref(), image.as_os_str(), "-noautoopen".as_ref(), "-mountpoint".as_ref(), at.as_os_str()]);
+        let found = scan(&[dir.join("volumes")]);
+        let fs = fs_type(&at);
+        let uuid = found.first().and_then(|d| fs_uuid(&d.dev));
+        // (ejected before anything is checked: nothing stays mounted)
+        let ejected = found.first().map(eject);
+        if !matches!(ejected, Some(Ok(_))) {
+            let _ = std::process::Command::new("hdiutil").arg("detach").arg("-force").arg(&at).output();
+        }
+        assert_eq!(found.len(), 1, "{}", mount_table());
+        assert_eq!((&found[0].root, found[0].label.as_str(), found[0].read_only), (&at, "My Stick", false));
+        assert!(found[0].total > 0);
+        assert!(uuid.is_some_and(|u| u.len() == 32), "for its index");
+        assert_eq!((found[0].fs.as_str(), fs.as_deref()), ("exfat", Some("exfat")), "{}", mount_table());
+        assert_eq!(ejected, Some(Ok(true)));
+        assert!(scan(&[dir.join("volumes")]).is_empty());
+    }
+
+    #[test]
     fn checks_before_copying_onto_a_drive() {
         let f = |n: &str, s: u64| (n.to_string(), s, false);
         let ok = [f("a.txt", 10), ("docs".to_string(), 0, true)];
@@ -643,9 +766,10 @@ tmpfs /run/media/me/tmp tmpfs rw 0 0
     #[test]
     fn eject_tries_udisks_then_gio_then_umount() {
         let d = Drive { root: PathBuf::from("/run/media/me/STICK"), label: "STICK".into(), fs: "vfat".into(), dev: "/dev/sdb1".into(), free: 0, total: 0, read_only: false, internal: false };
-        let all = eject_commands(&d, |_| true);
+        let all = eject_commands(&d, |t| t != "diskutil");
         assert_eq!(all.iter().map(|c| c[0].as_str()).collect::<Vec<_>>(), ["udisksctl", "gio", "umount"]);
         assert!(all[0].contains(&"/dev/sdb1".to_string()));
+        assert_eq!(eject_commands(&d, |t| t == "diskutil")[0], ["diskutil", "eject", "/run/media/me/STICK"], "macOS");
         assert_eq!(eject_commands(&d, |_| false), vec![vec!["umount".to_string(), "/run/media/me/STICK".to_string()]]);
     }
 

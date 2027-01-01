@@ -790,18 +790,18 @@ pub fn is_remote(p: &Path) -> bool {
     p.to_string_lossy().starts_with(r"\\") || Mounts::read().is_remote(p)
 }
 
-/// Mount points and their file system types (Linux: /proc/mounts).
+/// Mount points and their file system types.
 struct Mounts(Vec<(PathBuf, String)>);
 
 impl Mounts {
     fn read() -> Mounts {
-        let text = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
+        let text = crate::drives::mount_table();
         let mut v: Vec<(PathBuf, String)> = text
             .lines()
             .filter_map(|l| {
                 let mut it = l.split_whitespace();
                 let _dev = it.next()?;
-                let mp = it.next()?.replace("\\040", " ");
+                let mp = crate::drives::unescape(it.next()?);
                 let ty = it.next()?.to_string();
                 Some((PathBuf::from(mp), ty))
             })
@@ -813,7 +813,7 @@ impl Mounts {
 
     fn is_remote(&self, p: &Path) -> bool {
         let Some((_, ty)) = self.0.iter().find(|(mp, _)| p.starts_with(mp)) else { return false };
-        const SKIP: [&str; 14] = ["nfs", "nfs4", "cifs", "smb3", "smbfs", "sshfs", "fuse.sshfs", "fuse.rclone", "9p", "proc", "sysfs", "devtmpfs", "afs", "davfs"];
+        const SKIP: [&str; 18] = ["afpfs", "webdav", "macfuse", "osxfuse", "nfs", "nfs4", "cifs", "smb3", "smbfs", "sshfs", "fuse.sshfs", "fuse.rclone", "9p", "proc", "sysfs", "devtmpfs", "afs", "davfs"];
         // phones over USB (ifuse) are local, like a stick: counted
         SKIP.contains(&ty.as_str()) || ty.starts_with("fuse.") && ty != "fuse.portal" && ty != crate::phones::FS
     }

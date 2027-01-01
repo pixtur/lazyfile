@@ -20,6 +20,8 @@
   none. `:icons` asks again.
 - The jump list no longer starts without bookmarks: the first time, your home folder (`~`) and
   the desktop are there. A faint row below them adds the folder you're in.
+- macOS: USB sticks, cards and external disks are in the jump list, and can be ejected there.
+  Names and sizes a FAT drive can't hold are found before copying.
 - macOS: `§`, the key above `Tab` on European Mac keyboards, opens the jump list too.
 - macOS: back and forward are `Shift+←` `→` instead of `Alt+←` `→`, which often don't reach
   lazyfile there. In text fields, `Option+←` `→` of the Terminal app move by words.
