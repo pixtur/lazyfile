@@ -74,7 +74,8 @@ Comments and commas too many are let pass.
 
 A list of similar objects is a table, and its columns stand in the brackets: `74× [id, name, size]`.
 So are lists of lists of the same length and objects of similar objects, by an id for instance;
-entries that are `null` are empty rows. Open, a table stands in the tree with its first 10 rows, on
+entries that are `null` are empty rows. A list with only one object in it is a table of one row, unless
+that has more than 16 columns. Open, a table stands in the tree with its first 10 rows, on
 a darker ground, and `Enter` goes into all of it. Objects in the rows become columns of their own
 (`size.w`); a longer list in a cell shows as what is in it, and when that is a table too, it shows
 in the lower part while the cursor is on it. A file that is such a list as a whole, as most `.jsonl`

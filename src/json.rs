@@ -24,6 +24,8 @@ const OPEN_ROWS: usize = 60;
 const SAMPLE: usize = 200;
 /// Columns a table made from a list has at most.
 const COLUMNS: usize = 200;
+/// An only object in a list is a table of one row up to so many columns.
+const ONE_ROW: usize = 16;
 /// So many rows of a table stand in the tree.
 pub const TABLE_ROWS: usize = 10;
 /// The bar at the start of a line: how much is in a value, and the space after it.
@@ -318,6 +320,10 @@ impl Json {
     /// objects (by an id, say): better looked at as a table.
     pub fn is_rows(&self, n: u32) -> bool {
         let count = self.count(n);
+        // an only object: as the lists beside it with more (a whole file stays a tree)
+        if count == 1 && n != 0 && self.kind(n) == Kind::List {
+            return self.children(n).all(|c| self.kind(c) == Kind::Object && self.opens(c) && self.columns_up_to(c, ONE_ROW + 1) <= ONE_ROW);
+        }
         // (without what stands for nothing: an empty row)
         let nothing = |c: u32| !self.opens(c) && (self.kind(c) == Kind::Object || self.raw(c) == "null");
         let sample: Vec<u32> = match self.kind(n) {
@@ -350,6 +356,18 @@ impl Json {
     /// The entries of `n` as rows, objects inside them as columns (`size.w`).
     pub fn table(&self, n: u32) -> Table {
         self.table_of(n, usize::MAX)
+    }
+
+    /// How many columns an object takes with those inside it, counted up to `most`.
+    fn columns_up_to(&self, n: u32, most: usize) -> usize {
+        let mut sum = 0;
+        for c in self.children(n) {
+            if sum >= most {
+                break;
+            }
+            sum += if self.kind(c) == Kind::Object && self.opens(c) { self.columns_up_to(c, most - sum) } else { 1 };
+        }
+        sum
     }
 
     /// The first rows of a table, to stand in the tree.
@@ -1088,6 +1106,11 @@ mod tests {
         assert!(j.is_rows(0));
         let t = j.table(0);
         assert_eq!((t.len(), t.cell(0, 0), t.cell(1, 0), t.cell(2, 1)), (4, "".into(), "[\"a\"]".into(), "{}".into()));
+        // an only object in a list, unless it is the file or very wide
+        let keys = |n: usize| (0..n).map(|i| format!("\"k{i}\": {i}")).collect::<Vec<_>>().join(", ");
+        let j = json(&format!(r#"{{"one": [{{"moved": {{"from": "a", "to": "b"}}}}], "wide": [{{"in": {{{}}}}}], "empty": [{{}}], "plain": [1]}}"#, keys(17)));
+        assert_eq!(j.children(0).map(|n| j.is_rows(n)).collect::<Vec<_>>(), [true, false, false, false]);
+        assert!(!json(r#"[{"a": 1}]"#).is_rows(0));
         // not those: different things, one alone, plain values
         for s in [r#"[{"a": 1}, {"b": 2}, {"c": 3}]"#, r#"[{"a": 1}]"#, "[1, 2, 3]", "[[1, 2], [3]]", r#"{"a": {"x": 1}, "b": {"y": 1}, "c": {"z": 1}}"#, "[{}, {}]", r#"[null, {"a": 1}]"#, "[null, null]"] {
             assert!(!json(s).is_rows(0), "{s}");
