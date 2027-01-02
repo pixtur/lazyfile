@@ -11362,6 +11362,135 @@ fn on_the_names_columns_are_selected_copied_and_closed() {
     assert!(matches!(app.mode, Mode::Normal));
 }
 
+/// The cell under the cursor replaced and saved.
+fn edit_cell(app: &mut App, new: &str) {
+    app.on_key(key(KeyCode::Enter));
+    assert!(matches!(&app.mode, Mode::Table(s) if s.edit.is_some()), "{:?}", app.message);
+    type_text(app, new);
+    app.on_key(key(KeyCode::Enter));
+    settle(app);
+    assert!(matches!(&app.mode, Mode::Table(s) if s.edit.is_none()), "{:?}", app.message);
+}
+
+#[test]
+fn enter_edits_a_cell_of_a_csv_file_and_undo_takes_it_back() {
+    let (d, mut app) = reading_csv(LAMPS, "commander");
+    let file = root(&d).join("list.csv");
+    let on_disk = || std::fs::read_to_string(&file).unwrap();
+    app.on_key(key(KeyCode::Right));
+    app.on_key(key(KeyCode::Right));
+    app.on_key(KeyEvent::new(KeyCode::Char('S'), KeyModifiers::SHIFT));
+    assert_eq!(sheet_rows(&app), ["chair", "lamp", "big lamp"]);
+    app.on_key(key(KeyCode::Home));
+    // Esc leaves it as it was, and so does Enter with nothing typed
+    app.on_key(key(KeyCode::Enter));
+    type_text(&mut app, "99");
+    let s = csv_screen(&mut app);
+    if std::env::var_os("SHOW").is_some() {
+        println!("{s}");
+    }
+    assert!(s.contains("99") && s.contains("enter save"), "{s}");
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(key(KeyCode::Enter));
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(on_disk(), LAMPS);
+    // saved: only this cell; the rows stay where they are, the average is of the new ones
+    edit_cell(&mut app, "70");
+    assert_eq!(on_disk(), LAMPS.replace("chair,7,", "chair,70,"));
+    assert_eq!(sheet_rows(&app), ["chair", "lamp", "big lamp"]);
+    assert!(csv_screen(&mut app).contains("Ø 60.833"));
+    // in quotes where it has to be; a pasted line break is a space
+    app.on_key(key(KeyCode::Right));
+    app.on_key(key(KeyCode::Enter));
+    app.on_paste("red, \"old\"\n");
+    app.on_key(key(KeyCode::Enter));
+    settle(&mut app);
+    assert_eq!(on_disk(), LAMPS.replace("chair,7,", "chair,70,\"red, \"\"old\"\"\""));
+    // U, twice
+    app.on_key(ch('U'));
+    settle(&mut app);
+    app.on_key(ch('U'));
+    settle(&mut app);
+    assert_eq!(on_disk(), LAMPS);
+    assert!(matches!(&app.mode, Mode::Table(_)) && csv_screen(&mut app).contains("Ø 39.833"));
+    // several lines: not here
+    app.on_key(key(KeyCode::End));
+    app.on_key(key(KeyCode::Enter));
+    assert!(app.message.as_ref().unwrap().0.contains("several lines"));
+    // the name of a column
+    app.on_key(key(KeyCode::Home));
+    app.on_key(key(KeyCode::Up));
+    edit_cell(&mut app, "remark");
+    assert_eq!(on_disk(), LAMPS.replace("note", "remark"));
+    // changed meanwhile: nothing is written over it
+    app.on_key(key(KeyCode::Down));
+    app.on_key(key(KeyCode::Enter));
+    type_text(&mut app, "x");
+    std::fs::write(&file, "other,file\n1,2\n").unwrap();
+    app.on_key(key(KeyCode::Enter));
+    settle(&mut app);
+    assert_eq!(on_disk(), "other,file\n1,2\n");
+    assert!(app.message.as_ref().unwrap().0.contains("changed on disk"));
+    assert!(matches!(&app.mode, Mode::Table(s) if s.edit.is_some()), "what was typed is still there");
+}
+
+#[test]
+fn a_file_too_big_or_not_utf_8_is_not_edited_by_cells() {
+    let (d, mut app) = reading_csv(LAMPS, "commander");
+    app.on_key(key(KeyCode::Right));
+    app.cfg.edit_max_bytes = 10;
+    app.on_key(key(KeyCode::Enter));
+    assert!(app.message.as_ref().unwrap().0.contains("Too big to edit here"));
+    // (with its byte order mark it stays as it was)
+    app.cfg.edit_max_bytes = 1000;
+    let (d2, mut app) = reading_csv("\u{feff}a,b\r\n1,2\r\n", "vim");
+    app.on_key(key(KeyCode::Right));
+    edit_cell(&mut app, "5");
+    assert_eq!(std::fs::read_to_string(root(&d2).join("list.csv")).unwrap(), "\u{feff}a,b\r\n5,2\r\n");
+    app.on_key(ch('u'));
+    settle(&mut app);
+    assert_eq!(std::fs::read_to_string(root(&d2).join("list.csv")).unwrap(), "\u{feff}a,b\r\n1,2\r\n");
+    drop(d);
+}
+
+#[test]
+fn enter_edits_a_value_in_a_table_of_json() {
+    let text = "{\n  \"rows\": [\n    {\"id\": 1, \"name\": \"lamp\", \"on\": true, \"size\": {\"w\": 3}},\n    {\"id\": 2, \"name\": \"5\", \"on\": null, \"size\": {\"w\": 4.50}}\n  ], // all\n  \"z\": 1\n}\n";
+    let (d, mut app) = reading_file("x.jsonc", text, "commander");
+    let on_disk = || std::fs::read_to_string(root(&d).join("x.jsonc")).unwrap();
+    app.on_key(key(KeyCode::Right));
+    app.on_key(key(KeyCode::Enter));
+    assert!(matches!(app.mode, Mode::Table(_)));
+    // a number stays one
+    edit_cell(&mut app, "12");
+    assert_eq!(on_disk(), text.replace("\"id\": 1", "\"id\": 12"));
+    app.on_key(key(KeyCode::Enter));
+    type_text(&mut app, "1,5");
+    app.on_key(key(KeyCode::Enter));
+    assert!(app.message.as_ref().unwrap().0.contains("no number"), "{:?}", app.message);
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(ch('U'));
+    settle(&mut app);
+    assert_eq!(on_disk(), text);
+    // and a text, whatever is in it
+    app.on_key(key(KeyCode::Down));
+    app.on_key(key(KeyCode::Right));
+    edit_cell(&mut app, "7 \"x\"");
+    assert_eq!(on_disk(), text.replace("\"5\"", r#""7 \"x\"""#));
+    // null can become anything; inside an object, too
+    app.on_key(key(KeyCode::Right));
+    edit_cell(&mut app, "false");
+    app.on_key(key(KeyCode::Right));
+    edit_cell(&mut app, "9");
+    let now = text.replace("\"5\"", r#""7 \"x\"""#).replace("null", "false").replace("4.50", "9");
+    assert_eq!(on_disk(), now);
+    // the tree it was opened from has it, too
+    app.on_key(key(KeyCode::Esc));
+    assert_eq!(tree_at(&app), ".rows");
+    let s = csv_screen(&mut app);
+    assert!(s.contains("7 \"x\"") && s.contains("false"), "{s}");
+}
+
 #[test]
 fn a_click_sorts_by_a_column_or_goes_to_a_cell() {
     let (_d, mut app) = reading_csv(LAMPS, "commander");
@@ -12175,7 +12304,7 @@ fn a_json_list_of_objects_opens_as_a_table_and_a_broken_file_as_text() {
     app.on_key(key(KeyCode::Right));
     app.on_key(key(KeyCode::Down));
     app.on_key(KeyEvent::new(KeyCode::End, KeyModifiers::CONTROL));
-    app.on_key(key(KeyCode::Enter));
+    app.on_key(ch('T'));
     assert_eq!(tree_at(&app), ".[1].why.code");
     app.on_key(key(KeyCode::Esc));
     assert!(matches!(app.mode, Mode::Table(_)));
@@ -12226,6 +12355,6 @@ fn a_table_in_a_cell_shows_below_and_is_gone_into() {
     app.on_key(key(KeyCode::Right));
     app.on_key(key(KeyCode::Enter));
     app.on_key(key(KeyCode::Down));
-    app.on_key(key(KeyCode::Enter));
+    app.on_key(ch('T'));
     assert_eq!(tree_at(&app), ".curves[0].keys[1].time");
 }

@@ -170,7 +170,7 @@ impl Table {
     pub fn from_rows(text: String, rows: impl Iterator<Item = (usize, usize)>, left_out: usize, bare: bool) -> Table {
         let rows = rows.map(|(start, line)| Row { start: start as u32, line: line as u32 }).collect();
         let mut t = Table { text, sep: Table::UNIT, rows, columns: Vec::new(), header: true, uneven: None, encoding: None, stats: Vec::new(), found: Mutex::new(None), left_out, bare };
-        t.look();
+        t.look(Some(true));
         t
     }
 
@@ -179,23 +179,79 @@ impl Table {
         let first = text.lines().next().unwrap_or("");
         let hint = first.strip_prefix("sep=").filter(|s| s.len() == 1).map(|s| s.as_bytes()[0]);
         let sep = hint.unwrap_or_else(|| if tabs { b'\t' } else { separator(&text) });
+        Table::made(text, encoding, sep, None)
+    }
+
+    /// The same file with other text in it: separator and header stay what they are.
+    pub fn with_text(&self, text: String) -> Result<Table, String> {
+        Table::made(text, self.encoding, self.sep, Some(self.header))
+    }
+
+    fn made(text: String, encoding: Option<&'static str>, sep: u8, header: Option<bool>) -> Result<Table, String> {
         let mut rows = split(&text, sep).map_err(|line| format!("a quote opened in line {line} is never closed"))?;
-        if hint.is_some() {
+        if text.lines().next().is_some_and(|l| l.len() == 5 && l.starts_with("sep=")) {
             rows.remove(0);
         }
         if rows.is_empty() {
             return Err("no rows".into());
         }
         let mut t = Table { text, sep, rows, columns: Vec::new(), header: true, uneven: None, encoding, stats: Vec::new(), found: Mutex::new(None), left_out: 0, bare: false };
-        t.look();
+        t.look(header);
         Ok(t)
     }
 
-    /// Goes through all rows once: the header, the columns' types, empty cells and widths.
-    fn look(&mut self) {
+    /// The whole file, as text.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// Not UTF-8: what it is.
+    pub fn encoding(&self) -> Option<&'static str> {
+        self.encoding
+    }
+
+    /// Where a cell is in the text, with its quotes, without the spaces around it. `row` counts
+    /// the header, if there is one. None: the row is shorter.
+    fn place(&self, row: usize, col: usize) -> Option<std::ops::Range<usize>> {
+        let text = self.row_text(row);
+        let mut cells = Cells::new(text, self.sep);
+        for _ in 0..col {
+            cells.next()?;
+        }
+        let from = text.len() - cells.rest?.len();
+        cells.next()?;
+        let to = cells.rest.map_or(text.len(), |r| text.len() - r.len() - 1);
+        let cell = &text[from..to];
+        let from = self.rows[row].start as usize + from + (cell.len() - cell.trim_start().len());
+        Some(from..from + cell.trim().len())
+    }
+
+    /// A cell's text in the row `row`, which counts the header.
+    pub fn cell_in(&self, row: usize, col: usize) -> Option<String> {
+        self.place(row, col)?;
+        Cells::new(self.row_text(row), self.sep).nth(col).map(|c| c.trim().to_string())
+    }
+
+    /// The whole text with `new` in this cell, and nothing else changed.
+    pub fn with_cell(&self, row: usize, col: usize, new: &str) -> Result<String, String> {
+        let at = self.place(row, col).ok_or("The row is too short for this column")?;
+        let quoted = self.text[at.clone()].starts_with('"') || new.contains(['"', '\n', '\r', self.sep as char]) || new.trim() != new;
+        let cell = if quoted { format!("\"{}\"", new.replace('"', "\"\"")) } else { new.to_string() };
+        let text = [&self.text[..at.start], &cell, &self.text[at.end..]].concat();
+        // (read again: the same rows and columns, and this in the cell)
+        let t = self.with_text(text.clone())?;
+        if (t.rows.len(), t.columns.len()) != (self.rows.len(), self.columns.len()) || t.cell_in(row, col).as_deref() != Some(new.trim()) {
+            return Err("The table would be another one with this".into());
+        }
+        Ok(text)
+    }
+
+    /// Goes through all rows once: the header (unless that is known), the columns' types, empty
+    /// cells and widths.
+    fn look(&mut self, header: Option<bool>) {
         let first: Vec<String> = self.cells(0).iter().map(|c| c.trim().to_string()).collect();
         let made = self.sep == Table::UNIT;
-        self.header = made || self.has_header(&first);
+        self.header = header.unwrap_or_else(|| self.has_header(&first));
         let from = usize::from(self.header);
         let n = self.rows.len() - from;
         // (number, date: still possible; any cell filled)
@@ -1116,6 +1172,21 @@ mod tests {
         let t = table("name,n\nLamp,1\nchair,2\nlamp lamp,3\n");
         assert_eq!(*t.find("lamp"), [0, 2]);
         assert_eq!(*t.find("name"), [0usize; 0], "the header isn't a row");
+    }
+
+    #[test]
+    fn one_cell_is_changed_and_nothing_else() {
+        let text = "a;b;c\r\n1; two ;\"th\"\"ree\"\r\n4;;6\r\n7\r\n";
+        let t = table(text);
+        let with = |row, col, new: &str| t.with_cell(row, col, new);
+        assert_eq!(with(1, 1, "2").unwrap(), text.replace(" two ", " 2 "));
+        assert_eq!(with(1, 2, "3").unwrap(), text.replace("\"th\"\"ree\"", "\"3\""), "stays in quotes");
+        assert_eq!(with(2, 1, "x;y \"z\"").unwrap(), text.replace("4;;6", "4;\"x;y \"\"z\"\"\";6"));
+        assert_eq!(with(2, 2, "").unwrap(), text.replace("4;;6", "4;;"));
+        assert_eq!(with(0, 0, "name").unwrap(), text.replace("a;b", "name;b"));
+        assert!(with(3, 1, "x").is_err(), "no such cell");
+        // (a row that would be gone)
+        assert!(table("a\n1\n2\n").with_cell(1, 0, "").is_err());
     }
 
     #[test]

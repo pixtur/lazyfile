@@ -6,6 +6,7 @@ use crate::table::{Look, Measure, Shape, Stat, Table};
 /// Up to this many rows are sorted and filtered at once; more in a worker, the rows before
 /// staying until it is done.
 const AT_ONCE: usize = 20_000;
+const BOM: &[u8] = b"\xef\xbb\xbf";
 
 pub struct Sheet {
     /// The file's preview, which holds the table.
@@ -51,6 +52,15 @@ pub struct Sheet {
     pub outer: Option<Box<Sheet>>,
     /// JSON: the value each row is.
     entries: Vec<u32>,
+    /// The cursor's cell is being edited.
+    pub edit: Option<CellEdit>,
+}
+
+pub struct CellEdit {
+    pub input: TextInput,
+    was: String,
+    /// Enter was pressed, and the file isn't written yet.
+    pub saving: bool,
 }
 
 /// A number for the next question to a worker.
@@ -88,7 +98,7 @@ impl Sheet {
         let order = Arc::new((0..t.len() as u32).collect::<Vec<_>>());
         let shapes = vec![Shape::Fitting; t.columns.len()];
         let entries = preview.json.as_ref().map_or(Vec::new(), |j| j.children(0).collect());
-        Some(Sheet { view: order.clone(), order, shapes, preview, filter: TextInput::new(""), typing: false, sort: None, stats: None, picked: Vec::new(), picked_stats: Vec::new(), picked_at: Vec::new(), row: 0, col: 0, head: false, cols: Vec::new(), top: 0, left: 0, follow: true, working: false, asked: 0, g_pending: false, node: 0, back: None, outer: None, entries })
+        Some(Sheet { view: order.clone(), order, shapes, preview, filter: TextInput::new(""), typing: false, sort: None, stats: None, picked: Vec::new(), picked_stats: Vec::new(), picked_at: Vec::new(), row: 0, col: 0, head: false, cols: Vec::new(), top: 0, left: 0, follow: true, working: false, asked: 0, g_pending: false, node: 0, back: None, outer: None, entries, edit: None })
     }
 
     /// The entries of a value in a JSON file.
@@ -122,6 +132,85 @@ impl Sheet {
     /// JSON: the entry the cursor's row is.
     pub fn entry(&self) -> Option<u32> {
         self.entries.get(self.table_row()?).copied()
+    }
+
+    /// The cursor's row in the file's table, which counts the line of the names.
+    fn line_in_table(&self) -> Option<usize> {
+        let t = self.table();
+        if self.head { t.header.then_some(0) } else { self.table_row().map(|r| r + usize::from(t.header)) }
+    }
+
+    /// What the cursor's cell has to be edited, or why it can't be.
+    fn to_edit(&self) -> Result<String, String> {
+        const FILE: &str = "F4 edits the file";
+        let text = match &self.preview.json {
+            Some(_) if self.head => return Err(format!("The names are keys in every row: {FILE}")),
+            Some(j) => match self.at() {
+                Some(n) => j.value(n),
+                None if self.col == 0 && self.keyed() => return Err(format!("This is the key of the row: {FILE}")),
+                None => return Err(format!("This row has nothing there: {FILE}")),
+            },
+            None => {
+                if let Some(e) = self.table().encoding() {
+                    return Err(format!("Only UTF-8 files can be edited, this one is {e}"));
+                }
+                let Some(row) = self.line_in_table() else { return Err(if self.head { "The file has no names for its columns".into() } else { "No rows".into() }) };
+                self.table().cell_in(row, self.col).ok_or(format!("The row is too short for this column: {FILE}"))?
+            }
+        };
+        if text.contains(char::is_control) { Err(format!("This cell has several lines or tabs: {FILE}")) } else { Ok(text) }
+    }
+
+    /// The file, if it is still as shown here: where it is, its stamp, and whether it starts
+    /// with a byte order mark.
+    fn on_disk(&self, most: u64) -> Result<(PathBuf, ops::Stamp, bool), String> {
+        let path = ops::real_path(&self.preview.path).map_err(|e| format!("Can't edit this: {e}"))?;
+        let size = std::fs::metadata(&path).map_err(|e| format!("Can't edit this: {e}"))?.len();
+        if size > most {
+            return Err(format!("Too big to edit here ({}, at most {}: edit_max_bytes)", listing::human_size(size), listing::human_size(most)));
+        }
+        let stamp = ops::Stamp::of(&path).ok_or("Can't read the file")?;
+        let bytes = std::fs::read(&path).map_err(|e| format!("Can't read the file: {e}"))?;
+        let bom = bytes.starts_with(BOM);
+        let shown = self.preview.json.as_ref().map_or_else(|| self.table().text(), |j| j.text());
+        if &bytes[if bom { BOM.len() } else { 0 }..] != shown.as_bytes() {
+            return Err("The file changed on disk: Esc, then → again shows it as it is now".into());
+        }
+        Ok((path, stamp, bom))
+    }
+
+    /// The file's text with `new` in the cursor's cell.
+    fn with_cell(&self, new: &str) -> Result<String, String> {
+        match &self.preview.json {
+            Some(j) => j.with_value(self.at().ok_or("Nothing there")?, new),
+            None => self.table().with_cell(self.line_in_table().ok_or("No rows")?, self.col, new),
+        }
+    }
+
+    /// The file was written again, with the same values but for what they are: here, and in what
+    /// this was opened from.
+    pub(super) fn renew(&mut self, json: &Arc<crate::json::Json>, modified: Option<std::time::SystemTime>) {
+        let mut p = self.preview.with_table(json.table(self.node));
+        (p.json, p.modified) = (Some(json.clone()), modified);
+        self.entries = json.children(self.node).collect();
+        self.show_again(p);
+        if let Some(t) = &mut self.back {
+            t.renew(json, modified);
+        }
+        if let Some(o) = &mut self.outer {
+            o.renew(json, modified);
+        }
+    }
+
+    /// Another table of as many rows: they stay where they are, sorted and filtered as before.
+    fn show_again(&mut self, p: crate::preview::Preview) {
+        self.preview = Arc::new(p);
+        let columns = self.table().columns.len();
+        self.shapes.resize(columns, Shape::Fitting);
+        self.cols.retain(|&c| c < columns);
+        self.col = self.col.min(columns.saturating_sub(1));
+        self.stats = self.stats.is_some().then(|| Arc::new(self.table().stats_of(Some(&self.view))));
+        self.picked_again();
     }
 
     /// The whole text of a cell, also where the table only says what is in it.
@@ -355,6 +444,9 @@ impl App {
         if !matches!(self.mode, Mode::Table(_)) {
             self.open_sheet();
         }
+        if self.editing_cell() {
+            return self.info("Enter saves the cell, Esc leaves it as it was");
+        }
         let Mode::Table(s) = &mut self.mode else { return };
         s.col = col;
         match row {
@@ -370,6 +462,9 @@ impl App {
 
     /// The mark after a column's name: closed, or open again.
     pub(super) fn fold_column(&mut self, col: usize) {
+        if self.editing_cell() {
+            return;
+        }
         let Mode::Table(s) = &mut self.mode else { return };
         s.col = col;
         s.shapes[col] = if s.shapes[col] == Shape::Closed { Shape::Fitting } else { Shape::Closed };
@@ -430,7 +525,129 @@ impl App {
         }
     }
 
+    fn editing_cell(&self) -> bool {
+        matches!(&self.mode, Mode::Table(s) if s.edit.is_some())
+    }
+
+    /// Enter on a cell: into the table in it, to the list or object in the tree, else its text is
+    /// edited right there.
+    fn enter_cell(&mut self) {
+        if self.enter_below() {
+            return;
+        }
+        let most = self.cfg.edit_max_bytes;
+        let Mode::Table(s) = &mut self.mode else { return };
+        if let (Some(n), Some(j)) = (s.at(), &s.preview.json)
+            && matches!(j.kind(n), crate::json::Kind::Object | crate::json::Kind::List)
+        {
+            return self.show_in_tree();
+        }
+        if s.working {
+            return self.info("Still sorting or filtering");
+        }
+        match s.to_edit().and_then(|text| s.on_disk(most).map(|_| text)) {
+            // (all of it selected: typing replaces it, an arrow goes into it)
+            Ok(was) => s.edit = Some(CellEdit { input: TextInput::with_selected(&was, 0, usize::MAX), was, saving: false }),
+            Err(why) => self.info(why),
+        }
+    }
+
+    fn on_cell_key(&mut self, k: KeyEvent) {
+        let Mode::Table(s) = &mut self.mode else { return };
+        let Some(e) = &mut s.edit else { return };
+        match k.code {
+            _ if e.saving => {}
+            KeyCode::Esc => s.edit = None,
+            KeyCode::Enter => self.save_cell(),
+            _ => _ = e.input.on_key(k),
+        }
+    }
+
+    /// The edited cell into the file, as quick edit saves: journaled, the old file kept for undo.
+    fn save_cell(&mut self) {
+        let most = self.cfg.edit_max_bytes;
+        let Mode::Table(s) = &mut self.mode else { return };
+        let Some(e) = &s.edit else { return };
+        let new = e.input.text();
+        if new == e.was {
+            s.edit = None;
+            return self.info("Nothing changed");
+        }
+        let made = s.on_disk(most).and_then(|d| Ok((d, s.with_cell(&new)?)));
+        let ((path, expect, bom), text) = match made {
+            Ok(m) => m,
+            Err(why) => return self.fail(why),
+        };
+        let content = [if bom { BOM } else { &[] }, text.as_bytes()].concat();
+        let pending = self.pending;
+        self.send(Request::Write { path, content, expect });
+        // (not even tried, on a read-only drive: said so)
+        let sent = self.pending > pending;
+        if let Mode::Table(s) = &mut self.mode
+            && let Some(e) = &mut s.edit
+        {
+            e.saving = sent;
+        }
+    }
+
+    /// Operations ended: `written` are the files that have other content now. A table or tree of
+    /// one of them shows it; where too much is another for that, it is left.
+    pub(super) fn inside_written(&mut self, written: &[PathBuf], saved: bool) {
+        let shown = match &mut self.mode {
+            Mode::Table(s) => {
+                if let Some(e) = &mut s.edit {
+                    e.saving = false;
+                }
+                s.preview.clone()
+            }
+            Mode::Tree(t) => t.preview.clone(),
+            _ => return,
+        };
+        let Some(path) = ops::real_path(&shown.path).ok().filter(|p| written.contains(p)) else { return };
+        if let Mode::Table(s) = &mut self.mode
+            && saved
+        {
+            s.edit = None;
+        }
+        self.below = None;
+        let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+        let text = std::fs::read(&path).ok().and_then(|b| String::from_utf8(b).ok()).map(|t| t.strip_prefix('\u{feff}').map_or(t.clone(), str::to_string));
+        let renewed = match (text, &shown.json) {
+            (Some(text), Some(old)) => match crate::json::Json::parse(text, old.many) {
+                Ok(new) if old.same_shape(&new) => {
+                    let new = Arc::new(new);
+                    match &mut self.mode {
+                        Mode::Table(s) => s.renew(&new, modified),
+                        Mode::Tree(t) => t.renew(&new, modified),
+                        _ => {}
+                    }
+                    true
+                }
+                _ => false,
+            },
+            (Some(text), None) => match &mut self.mode {
+                Mode::Table(s) => match s.table().with_text(text) {
+                    Ok(t) if (t.len(), t.columns.len()) == (s.table().len(), s.table().columns.len()) => {
+                        let mut p = s.preview.with_table(t);
+                        p.modified = modified;
+                        s.show_again(p);
+                        true
+                    }
+                    _ => false,
+                },
+                _ => false,
+            },
+            _ => false,
+        };
+        if !renewed {
+            self.leave_inside();
+        }
+    }
+
     pub(super) fn on_sheet_key(&mut self, k: KeyEvent) {
+        if self.editing_cell() {
+            return self.on_cell_key(k);
+        }
         let vim = self.cfg.vim_keys();
         let page = (self.hits.preview.height as isize - 1).max(1);
         let Mode::Table(s) = &mut self.mode else { return };
@@ -460,7 +677,9 @@ impl App {
                 'v' => (KeyCode::Char('V'), true),
                 'f' => (KeyCode::Char('F'), true),
                 'q' => (KeyCode::Char('Q'), false),
-                'S' | 'C' | 'A' | 'V' | 'F' | 'Q' => (k.code, true),
+                'u' => (KeyCode::Char('U'), false),
+                't' => (KeyCode::Char('T'), false),
+                'S' | 'C' | 'A' | 'V' | 'F' | 'Q' | 'U' | 'Y' | 'T' => (k.code, true),
                 _ => return,
             },
             c => (c, ctrl || mac && k.modifiers.contains(KeyModifiers::SHIFT)),
@@ -495,6 +714,9 @@ impl App {
             KeyCode::Char('A') if plain && !typing => self.next_measure(),
             KeyCode::Char('F') if plain && !typing => self.toggle_full(),
             KeyCode::Char('V') if plain && !typing => self.toggle_raw(),
+            KeyCode::Char('U') if plain && !typing => self.undo_last(),
+            KeyCode::Char('Y') if plain && !typing => self.redo_last(),
+            KeyCode::Char('T') if plain && !typing && s.preview.json.is_some() => if !s.head { self.show_in_tree() },
             KeyCode::F(10) => self.quit_from_inside(),
             KeyCode::Char('q') if ctrl => self.quit_from_inside(),
             KeyCode::Char('Q') if plain && !typing => self.quit_from_inside(),
@@ -503,12 +725,7 @@ impl App {
                 self.start_edit();
             }
             KeyCode::Enter if s.typing => s.typing = false,
-            KeyCode::Enter if s.head => {}
-            KeyCode::Enter => {
-                if !self.enter_below() {
-                    self.show_in_tree();
-                }
-            }
+            KeyCode::Enter => self.enter_cell(),
             KeyCode::Esc if s.typing || !s.filter.text().is_empty() => {
                 s.typing = false;
                 s.filter.set("");
@@ -567,9 +784,15 @@ impl App {
         self.info(if self.raw { "Raw: files as they are written" } else { "CSV files as tables, JSON as a tree, Markdown and HTML as pages" });
     }
 
-    /// Pasted text is looked for.
+    /// Pasted text is looked for, or goes into the cell being edited.
     pub(super) fn paste_in_sheet(&mut self, t: &str) {
         let Mode::Table(s) = &mut self.mode else { return };
+        if let Some(e) = &mut s.edit {
+            if !e.saving {
+                e.input.insert_str(&t.trim_end_matches(['\r', '\n']).replace("\r\n", " ").replace(char::is_control, " "));
+            }
+            return;
+        }
         s.filter.insert_str(&t.replace(char::is_control, " "));
         self.sheet_rows(false);
     }

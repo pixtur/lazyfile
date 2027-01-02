@@ -196,6 +196,41 @@ impl Json {
         Ok(j)
     }
 
+    /// The whole file.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// Whether `o` has as many values, each in the same place: only what they are may differ.
+    pub fn same_shape(&self, o: &Json) -> bool {
+        self.nodes.len() == o.nodes.len() && self.nodes.iter().zip(&o.nodes).all(|(a, b)| (a.next, a.count, a.key == NONE) == (b.next, b.count, b.key == NONE))
+    }
+
+    /// The whole text with `new` as the value `n` (none that holds others), and nothing else
+    /// changed. A text stays one; a number, `true` or `null` has to be written as JSON has them.
+    pub fn with_value(&self, n: u32, new: &str) -> Result<String, String> {
+        let plain = |s: &str| matches!(s, "true" | "false" | "null") || serde_json::from_str::<serde_json::Number>(s).is_ok();
+        let old = self.raw(n);
+        let typed = new.trim();
+        let text = || serde_json::to_string(new).map_err(|e| e.to_string());
+        let value = match self.kind(n) {
+            Kind::Object | Kind::List => return Err("Not a single value".into()),
+            Kind::Text => text()?,
+            _ if plain(typed) => typed.to_string(),
+            // (what could be anything)
+            _ if old == "null" => text()?,
+            Kind::Number => return Err(format!("{new} is no number as JSON has them (12.5, null)")),
+            Kind::Word => return Err(format!("{new} is neither true, false nor null")),
+        };
+        let from = self.nodes[n as usize].start as usize;
+        let all = [&self.text[..from], &value, &self.text[from + old.len()..]].concat();
+        let j = Json::parse(all.clone(), self.many)?;
+        if !self.same_shape(&j) || j.raw(n) != value {
+            return Err("The file would be another one with this".into());
+        }
+        Ok(all)
+    }
+
     /// Bytes in memory.
     pub fn weight(&self) -> usize {
         self.text.len() + self.nodes.len() * size_of::<Node>()

@@ -145,7 +145,7 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
         (r, c) => format!("{} · {} selected", rows_text(r), columns_text(c)),
     };
     let parts = vec![
-        (if s.working { "working…" } else { "" }.to_string(), YELLOW, 6),
+        (if s.edit.as_ref().is_some_and(|e| e.saving) { "saving…" } else if s.working { "working…" } else { "" }.to_string(), YELLOW, 6),
         (if t.left_out > 0 { format!("{} columns left out", t.left_out) } else { String::new() }, PEACH, 1),
         (chosen, YELLOW, 5),
         (sum, YELLOW, 4),
@@ -266,6 +266,17 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
             f.buffer_mut().set_style(Rect { x, y, width: w, height: 1 }, fg(BASE).bg(LAVENDER));
             f.buffer_mut().set_style(Rect { x, y: area.y, width: w, height: 1 }, Style::default().underlined());
         }
+    }
+    // its text being edited: right there, over what is beside it where that is longer
+    if let Some(e) = &s.edit
+        && let Some(&(_, x, w)) = preview_view::table_places(&layout, body.x).iter().find(|p| p.0 == s.col)
+    {
+        let y = if s.head { whole.y } else { body.y + (stuck.lines_above + s.row.saturating_sub(s.top)) as u16 };
+        let least = (e.input.chars.iter().collect::<String>().width() as u16 + 2).max(w).min(body.width);
+        let x = x.min(body.right() - least);
+        let at = Rect { x, y: y.min(body.bottom() - 1), width: least, height: 1 };
+        f.render_widget(ratatui::widgets::Clear, at);
+        f.render_widget(Paragraph::new(input_line(&e.input, at.width as usize)).style(Style::default().bg(blend(LAVENDER, BASE, 0.2))), at);
     }
     let (len, top) = (s.view.len(), s.top);
     // (a line without a row: a click there goes to the nearest one)

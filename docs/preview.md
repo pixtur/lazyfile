@@ -50,6 +50,8 @@ text, however much the column cuts off; a long one stands below the table.
 |---|---|
 | `↑` `↓` `←` `→` (vim: `h` `j` `k` `l`) | to another cell; `PgUp` `PgDn` a page, `Home` `End` the first and last row, `Ctrl+Home` `End` the first and last column |
 | typing (vim: `/` first) | only the rows with this; several words with `&` between them (`blue&lamp`), in any column and order. `Esc` shows all again |
+| `Enter` | edit the cell, or the name of a column: `Enter` saves, `Esc` leaves it as it was ([below](#editing-a-cell)). In JSON, a list or an object opens instead, as a table or in the tree |
+| `U` `Y` (vim: `u` `Y`) | undo and redo, as in the list |
 | `Space` `Insert` | select the row (or not) and go on. Selected rows that scroll out of view stay at the top or bottom edge, those the filter hides on top. They are compared: what is the same in all of them is faint. `C` and the line after the rows are of these rows alone then, and the frame has the sum `Σ`, the average `Ø` and the range `[1 – 3]` of the cursor's column. `Esc` (after the filter) drops the selection |
 | `S` (vim: `s`) | sort by this column: up, down, as in the file. Numbers and dates by value, empty cells last |
 | `A` (vim: `a`) | at the end of number columns: the average `Ø`, the sum `Σ`, the smallest and largest number. Of the rows shown: filter, and it is the sum of those |
@@ -60,8 +62,20 @@ text, however much the column cuts off; a long one stands below the table.
 | `F` (vim: `f`) | the whole width for the table, without the list |
 | `V` (vim: `v`) | the file as it is written |
 | `F4` | quick edit |
+| `T` (vim: `t`) | JSON: show this cell in the tree |
 | `Q` (vim: `q`) | quit lazyfile |
 | `Esc` | back to reading, or to the table or tree it was opened from; sorting and widths are still there when you go in again |
+
+#### Editing a cell
+
+All of the text is selected at first: typing replaces it, an arrow goes into it. Saving changes this
+cell in the file and nothing else: quotes, spaces, comments and line ends stay as they are. `U` takes it back.
+The rows stay where they are, also when they are sorted by this column.
+
+- In JSON a text stays a text and a number a number (or becomes `null`); `null` can become anything.
+- If the file changed on disk meanwhile, nothing is written.
+- Up to 1 MB (`edit_max_bytes` in the [config](config.md), as for quick edit), and only UTF-8. Cells with
+  several lines, rows and columns are for `F4`.
 
 A closed column is only a `›` in the line of the names; with the cursor there, the frame has its name.
 
@@ -97,7 +111,7 @@ long for that shows whole below the tree.
 |---|---|
 | `→` (vim: `l`) | open, a table with its first rows (near the bottom, the view scrolls to show what opened and the line after it); an open one: on to its first line. On a row of a table with a `▸` (in a capsule where the cursor is): what is in it, right there on a brighter ground and in brighter colors, and so on inside that: the more there are in each other, the smaller the steps between their grounds. On `▸ show 8 more…`: these rows, 200 at a time |
 | `←` (vim: `h`) | close; then to what the line is in |
-| `Enter` | while searching: done, all lines again, on this match, in the middle. Else into the table, onto the row the cursor is on; `Esc` comes back. On anything else: open and close, and in a table show this cell in the tree |
+| `Enter` | while searching: done, all lines again, on this match, in the middle. Else into the table, onto the row the cursor is on; `Esc` comes back. On anything else: open and close |
 | `Ctrl+→` `←` (macOS: `Shift+→` `←`; vim: `E` `C`) | open or close everything below |
 | typing (vim: `/` first) | only the values with these words in them or in the keys on the way there: `items lamp`. `↑` `↓` go from match to match, `Tab` completes the word as shown behind the cursor. `Esc` shows all again, the cursor staying where it is |
 | `Ctrl+C` | copy the value |

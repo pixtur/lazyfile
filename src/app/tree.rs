@@ -437,6 +437,19 @@ impl Tree {
         }
     }
 
+    /// The file was written again, with the same values but for what they are.
+    pub(super) fn renew(&mut self, json: &Arc<Json>, modified: Option<std::time::SystemTime>) {
+        let mut p = self.preview.with_table(json.table(0));
+        (p.body, p.line_map) = (crate::preview::Body::Text(Vec::new()), self.preview.line_map.clone());
+        (p.json, p.modified) = (Some(json.clone()), modified);
+        (self.preview, self.json) = (Arc::new(p), json.clone());
+        self.kept = None;
+        if let Some(s) = &mut self.from {
+            s.renew(json, modified);
+        }
+        self.lay();
+    }
+
     /// The line in the file the cursor is on.
     fn line(&self) -> usize {
         self.node().map_or(0, |n| self.json.line_of(n))

@@ -786,6 +786,8 @@ impl App {
                 ed.leave_after_save = false;
             }
         }
+        let written: Vec<PathBuf> = (batch.steps.iter()).filter_map(|s| if let ops::Step::Rewrote { path, .. } = s { Some(path.clone()) } else { None }).collect();
+        self.inside_written(&written, kind == DoneKind::Do);
         for s in &batch.steps {
             if let ops::Step::Moved { from, to } = s {
                 self.bookmarks.moved(from, to);

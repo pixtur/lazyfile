@@ -99,13 +99,20 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     for (k, _) in hints.iter_mut().filter(|(k, _)| k == "`") {
         *k = app.jump_key.to_string();
     }
-    // a table made of JSON: where Enter goes
+    // a table: what Enter does with this cell
     if let Mode::Table(s) = &app.mode
-        && s.preview.json.is_some()
         && !s.typing
-        && !s.head
+        && s.edit.is_none()
     {
-        hints.insert(1, ("enter".into(), if app.below.is_some() { "into the table" } else { "in the tree" }.into()));
+        let holds = s.at().zip(s.preview.json.as_ref()).is_some_and(|(n, j)| matches!(j.kind(n), crate::json::Kind::Object | crate::json::Kind::List));
+        let does = if app.below.is_some() && !s.head { "into the table" } else if holds { "in the tree" } else { "edit" };
+        // (the names of JSON's columns are keys: not to be edited here)
+        if !(s.head && s.preview.json.is_some()) {
+            hints.insert(1, ("enter".into(), does.into()));
+        }
+        if s.preview.json.is_some() && !s.head && !holds {
+            hints.insert(2, (if app.cfg.vim_keys() { "t" } else { "T" }.into(), "in the tree".into()));
+        }
     }
     // a tree: on from the match that was gone to
     if let Mode::Tree(t) = &app.mode
@@ -783,7 +790,9 @@ pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
             _ => &[("↑↓", "move"), ("→", "differences"), ("space a", "choose"), ("< >", "direction"), ("c", "sync"), ("f", "filter"), ("[ ]", "one way"), ("b", "content / quick"), ("F5", "again"), ("w", "wrap"), ("ctrl-x", "swap"), ("esc", "back")],
         }
     } else if let Mode::Table(s) = &app.mode {
-        if app.cfg.vim_keys() && s.typing {
+        if s.edit.is_some() {
+            &[("enter", "save"), ("esc", "cancel"), ("ctrl-u", "clear")]
+        } else if app.cfg.vim_keys() && s.typing {
             &[("type", "filter"), ("enter", "done"), ("esc", "clear")]
         } else if s.head {
             // (on the names: what is done with columns)
@@ -796,11 +805,11 @@ pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
                 (_, _, false) => &[("space", "select column"), ("ctrl-←→", "close / open"), ("S", "sort"), ("C", "copy as CSV"), ("↓", "rows"), ("esc", "none selected")],
             }
         } else if app.cfg.vim_keys() {
-            &[("/", "filter"), ("space", "select"), ("s", "sort"), ("a", "avg/sum"), ("H L", "width"), ("f", "full"), ("v", "raw"), ("ctrl-c", "copy"), ("c", "column"), ("f4", "edit"), ("esc", "back")]
+            &[("/", "filter"), ("space", "select"), ("s", "sort"), ("a", "avg/sum"), ("H L", "width"), ("f", "full"), ("v", "raw"), ("ctrl-c", "copy"), ("c", "column"), ("esc", "back")]
         } else if app.mac_keys {
-            &[("type", "filter"), ("space", "select"), ("S", "sort"), ("A", "avg/sum"), ("shift-←→", "width"), ("F", "full"), ("V", "raw"), ("ctrl-c", "copy"), ("C", "column"), ("f4", "edit"), ("esc", "back")]
+            &[("type", "filter"), ("space", "select"), ("S", "sort"), ("A", "avg/sum"), ("shift-←→", "width"), ("F", "full"), ("V", "raw"), ("ctrl-c", "copy"), ("C", "column"), ("esc", "back")]
         } else {
-            &[("type", "filter"), ("space", "select"), ("S", "sort"), ("A", "avg/sum"), ("ctrl-←→", "width"), ("F", "full"), ("V", "raw"), ("ctrl-c", "copy"), ("C", "column"), ("f4", "edit"), ("esc", "back")]
+            &[("type", "filter"), ("space", "select"), ("S", "sort"), ("A", "avg/sum"), ("ctrl-←→", "width"), ("F", "full"), ("V", "raw"), ("ctrl-c", "copy"), ("C", "column"), ("esc", "back")]
         }
     } else if let Mode::Tree(t) = &app.mode {
         let rows = t.table().is_some();

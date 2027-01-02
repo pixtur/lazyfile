@@ -9,7 +9,11 @@ and its shape, find a row or a key, copy a value.
 
 ## Decisions
 
-- **A viewer.** No editing of cells, no formulas, no jq language.
+- **A viewer**, but for single cells: no formulas, no jq language, no adding of rows or columns.
+- **`Enter` edits a cell** (user, 2027-01-02: feature creep, but contained). The text is spliced into the file
+  as it is, read again to check that nothing else changed, and written as by quick edit (journal, undo, the same
+  size limit, as each save keeps the old file). JSON keeps the type of a value. Showing a cell in the tree
+  moved to `T`.
 - **Up to 50 MB** (user, 2027-01-01: bigger ones are super rare). A file is read whole into
   memory, in the preview worker. So row counts, column types, sorting and filtering always
   cover the whole file, and nothing has to be read piece by piece. A setting,
@@ -102,7 +106,7 @@ a file shows as text.
   `↑` `↓` `Home` `End` stays on the level, `L` turns all of it, `F3` as when finding in a text.
 - **Only `Esc` leaves a table** (user, 2027-01-01): `←` in the first column did too for a while.
 - **The frame says what the file is** (user, 2027-01-01), as the list's does: name and way in the top
-  rule, counts and filter in the bottom one. The lines go to the data. `Enter` on any other cell shows it in the tree.
+  rule, counts and filter in the bottom one. The lines go to the data.
 - **Values right behind their keys** (user, 2027-01-01), at 70 % of their color, without colon and
   quotes: the color tells a text from a number. One column for all of them was tried: too far away from short keys.
 - **The bar counts values**, not bytes, as a share of the whole file (user, 2027-01-01: "find the
