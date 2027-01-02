@@ -66,7 +66,7 @@ text, however much the column cuts off; a long one stands below the table.
 | `F4` | quick edit |
 | `T` (vim: `t`) | JSON: show this row in the tree, with the tables it is in |
 | `Q` (vim: `q`) | quit lazyfile |
-| `Esc` | back to reading, or to the table or tree it was opened from; sorting and widths are still there when you go in again |
+| `Esc` `Backspace` | back to reading, or to the table or tree it was opened from; sorting and widths are still there when you go in again. While something is typed, `Backspace` deletes from it first |
 
 #### Editing a cell
 
@@ -119,16 +119,16 @@ long for that shows whole below the tree.
 | typing (vim: `/` first) | only the values with these words in them or in the keys on the way there: `items lamp`. `price:123` finds the value under such a key alone, also in a list there; parts are enough (`pri:12`). `↑` `↓` go from match to match, `Tab` completes the word as shown behind the cursor. `Esc` shows all again, the cursor staying where it is |
 | `Ctrl+C` | copy the value |
 | `C` (vim: `y`) | copy the way to it: `.items[3].name` |
-| `F` `V` `F4` `Q` `Esc` | as in a table |
+| `F` `V` `F4` `Q` `Esc` `Backspace` | as in a table |
 
 A tree can also be gone through by its levels. The vim keys are much as in `jless`. In the commander
-scheme, where letters are looked for, `L`, `Space` and `Backspace` do this only while nothing is typed:
+scheme, where letters are looked for, `L` and `Space` do this only while nothing is typed:
 
 | commander | vim | |
 |---|---|---|
 | `Shift+↓` `↑` | `J` `K` (`Shift+↓` `↑`) | the next and previous line at the same level |
 | `Shift+Home` `End` | `0` `^`, `$` | the first and last line at this level |
-| `Backspace` | `H` (`Shift+←`) | to what the line is in, leaving it open |
+| | `H` (`Shift+←`) | to what the line is in, leaving it open |
 | `→` | `L` (`Shift+→`) | to the first line inside (`L` opens it first, `→` once more goes there) |
 | `L` | `e` `c` | open or close this one and all beside it (`L` by turns) |
 | `Ctrl+→` `←` (macOS: `Shift`) | `E` `C` | open or close this one and everything below it |

@@ -14,6 +14,7 @@
 - `↑` from the first row goes onto the names of the columns: `Space` selects columns there, `C` copies them as CSV,
   `Enter` closes one to a `›` or opens it and goes on to the next (or a click on the `‹` after a name), `Ctrl+←` the selected ones,
   `E` all others or all.
+- `Backspace` goes back out of a table or JSON tree, as `Esc` does; while something is typed, it deletes from that.
 - `Enter` on a row of a JSON tree with a table open in it goes into that table, not the one around it.
 - A JSON file that is a list with tables in its rows shows them in place, as such a list inside a file does.
 - `Alt+←` `→` go back and forward through the tables and the tree of a JSON file, each as it was left.
@@ -36,7 +37,7 @@
   `Tab` completes the word and `Enter` goes there, with all lines around it. `.jsonl` files mostly are one at once. Files with a mistake say in which line.
 - With the vim keys, JSON trees have those of `jless`: `H` `J` `K` `L` go by levels, `0` `$` to the first and last
   line of one, `e` `c` open and close all beside, `E` `C` all below, `n` `N` go to the next match, `y` copies the path.
-  In the commander scheme: `Shift+↑` `↓` `Home` `End`, `Backspace` to what a line is in, `L` for the whole level,
+  In the commander scheme: `Shift+↑` `↓` `Home` `End`, `L` for the whole level,
   `F3` for the next match.
 - `F` (vim: `f`, `:full_width`) reads a file over the whole width, without the list.
 - `V` (vim: `v`, `:raw`) switches between the table and the file as it is written; the same for

@@ -844,6 +844,16 @@ impl App {
         }
     }
 
+    /// In a tree or a table: Backspace with nothing typed is Esc.
+    pub(super) fn back_key(&self, k: KeyEvent) -> KeyEvent {
+        let typed = match &self.mode {
+            Mode::Tree(t) => !t.filter.text().is_empty(),
+            Mode::Table(s) => !s.filter.text().is_empty(),
+            _ => true,
+        };
+        if k.code == KeyCode::Backspace && k.modifiers.is_empty() && !typed { KeyEvent::new(KeyCode::Esc, k.modifiers) } else { k }
+    }
+
     /// The keys that go through a tree by its levels, in either scheme, while nothing is typed
     /// (the commander ones with letters only before a filter). False: none of them.
     fn on_level_key(&mut self, k: KeyEvent, vim: bool) -> bool {
@@ -876,7 +886,6 @@ impl App {
             KeyCode::Char(c) if vim && c != '=' => c,
             KeyCode::Home if shift && !vim => '0',
             KeyCode::End if shift && !vim => '$',
-            KeyCode::Backspace if fresh && !vim => 'H',
             KeyCode::Char(' ') if fresh => ' ',
             KeyCode::Char('L') if fresh && !vim => '=',
             _ => return false,
@@ -927,6 +936,7 @@ impl App {
         if self.editing_cell() {
             return self.on_cell_key(k);
         }
+        let k = self.back_key(k);
         if self.on_place_key(k) {
             return;
         }

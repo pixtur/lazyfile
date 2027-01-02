@@ -887,6 +887,7 @@ impl App {
         if self.editing_cell() {
             return self.on_cell_key(k);
         }
+        let k = self.back_key(k);
         let vim = self.cfg.vim_keys();
         let page = (self.hits.preview.height as isize - 1).max(1);
         let Mode::Table(s) = &mut self.mode else { return };

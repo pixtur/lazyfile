@@ -11720,6 +11720,29 @@ fn back_leads_to_what_was_looked_for_in_a_tree() {
 }
 
 #[test]
+fn backspace_goes_back_as_esc_does() {
+    let json = r#"{"rows": [{"a": 1, "b": 2}, {"a": 3, "b": 4}]}"#;
+    for keys in ["commander", "vim"] {
+        let (_d, mut app) = reading_file("x.json", json, keys);
+        app.on_key(key(KeyCode::Right));
+        app.on_key(key(KeyCode::Enter));
+        assert!(matches!(app.mode, Mode::Table(_)));
+        // what is typed first, a letter at a time
+        type_text(&mut app, if keys == "vim" { "/3" } else { "3" });
+        app.on_key(key(KeyCode::Backspace));
+        assert!(matches!(&app.mode, Mode::Table(s) if s.view.len() == 2), "{keys}");
+        if keys == "vim" {
+            app.on_key(key(KeyCode::Backspace));
+            assert!(matches!(&app.mode, Mode::Table(s) if !s.typing));
+        }
+        app.on_key(key(KeyCode::Backspace));
+        assert!(matches!(app.mode, Mode::Tree(_)), "{keys}");
+        app.on_key(key(KeyCode::Backspace));
+        assert!(matches!(app.mode, Mode::Normal) && app.reading, "{keys}");
+    }
+}
+
+#[test]
 fn a_value_is_looked_for_by_its_name() {
     // in a table: the cursor goes to that column, the value is marked there alone
     let (_d, mut app) = reading_csv("item,price,size\nlamp,120,12\nchair,7,120\nbox,12,1\n", "commander");
@@ -12635,10 +12658,10 @@ fn the_commander_keys_go_through_a_tree_by_its_levels_too() {
     app.on_key(ch('L'));
     assert_eq!(open(&app), 3);
     assert_eq!((shift(&mut app, KeyCode::Down), shift(&mut app, KeyCode::End), shift(&mut app, KeyCode::Up), shift(&mut app, KeyCode::Home)), (".b".into(), ".d".into(), ".c".into(), ".a".into()));
-    // Backspace: out, leaving it open; Space opens and closes
+    // ← out of it; Space opens and closes
     app.on_key(key(KeyCode::Right));
     assert_eq!(tree_at(&app), ".a.x");
-    app.on_key(key(KeyCode::Backspace));
+    app.on_key(key(KeyCode::Left));
     assert_eq!((open(&app), tree_at(&app)), (3, ".a".into()));
     app.on_key(ch(' '));
     assert_eq!(open(&app), 2);
