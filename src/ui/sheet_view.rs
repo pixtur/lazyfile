@@ -8,11 +8,12 @@ const CELL_ROWS: usize = 4;
 /// and its value, if it is a plain one, in the top rule; how much there is and the filter (or how to start one) in the bottom one,
 /// (`hint`; while typing, what would complete it), and at its right `parts`, each with how much it matters where there is no room for all.
 /// Returns whether the whole value is there.
-pub(super) fn draw_frame(f: &mut Frame, panel: Rect, file: &Path, (way, value, color): (&str, &str, Color), count: &str, (filter, typing, hint): (&crate::input::TextInput, bool, &str), mut parts: Vec<(String, Color, u8)>) -> bool {
+pub(super) fn draw_frame(f: &mut Frame, panel: Rect, file: &Path, (way, value, style): (&str, &str, Style), count: &str, (filter, typing, hint): (&crate::input::TextInput, bool, &str), mut parts: Vec<(String, Color, u8)>) -> bool {
     let width = (panel.width as usize).saturating_sub(4);
     let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let kind = kind_of(&name, false);
-    let shown = trunc(&name, if way.is_empty() { width.saturating_sub(4) } else { (width / 2).max(width.saturating_sub(way.width() + 6)) });
+    let after = if way.is_empty() { value } else { way };
+    let shown = trunc(&name, if after.is_empty() { width.saturating_sub(4) } else { (width / 2).max(width.saturating_sub(after.width() + 6)) });
     let room = width.saturating_sub(shown.width() + 6);
     let mut top = vec![
         Span::raw(" "),
@@ -29,7 +30,7 @@ pub(super) fn draw_frame(f: &mut Frame, panel: Rect, file: &Path, (way, value, c
     let room = (width + 1).saturating_sub(top.iter().map(|s| s.width()).sum::<usize>() + 2);
     let whole = end == value.len() && text.width() <= room;
     if !value.is_empty() && (whole || room > 8) {
-        top.push(Span::styled(format!(" {} ", trunc(&text, room)), fg(color)));
+        top.push(Span::styled(format!(" {} ", trunc(&text, room)), style));
     }
 
     parts.retain(|p| !p.0.is_empty());
@@ -101,6 +102,10 @@ pub(super) fn rows_text(n: usize) -> String {
     format!("{} row{}", group_digits(n as u64), if n == 1 { "" } else { "s" })
 }
 
+fn columns_text(n: usize) -> String {
+    format!("{n} column{}", if n == 1 { "" } else { "s" })
+}
+
 /// Finds any of these words.
 pub(super) fn marks(words: &[String]) -> Option<regex::Regex> {
     let words: Vec<String> = words.iter().map(|w| regex::escape(w)).collect();
@@ -126,13 +131,23 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
         false => format!("{} of {} rows", group_digits(s.view.len() as u64), group_digits(t.len() as u64)),
     };
     let sorted = s.sort.map_or(String::new(), |(c, down)| format!("by {} {}", trunc(&t.columns[c].name, 24), if down { "↓" } else { "↑" }));
-    let way = preview.json.as_ref().map_or_else(|| t.columns[s.col].name.clone(), |j| j.path(s.at().unwrap_or(s.node)));
+    let way = match &preview.json {
+        Some(j) => j.path(s.at().unwrap_or(s.node)),
+        None if s.head => String::new(),
+        None => t.columns[s.col].name.clone(),
+    };
     // several selected: what the numbers of this column come to, in all of them
     let sum = s.picked_stats.get(s.col).filter(|_| s.picked.len() > 1).map_or(String::new(), |k| t.summary(s.col, k));
+    let chosen = match (s.picked.len(), s.cols.len()) {
+        (0, 0) => String::new(),
+        (n, 0) => format!("{} selected", group_digits(n as u64)),
+        (0, n) => format!("{} selected", columns_text(n)),
+        (r, c) => format!("{} · {} selected", rows_text(r), columns_text(c)),
+    };
     let parts = vec![
         (if s.working { "working…" } else { "" }.to_string(), YELLOW, 6),
         (if t.left_out > 0 { format!("{} columns left out", t.left_out) } else { String::new() }, PEACH, 1),
-        (if s.picked.is_empty() { String::new() } else { format!("{} selected", group_digits(s.picked.len() as u64)) }, YELLOW, 5),
+        (chosen, YELLOW, 5),
         (sum, YELLOW, 4),
         (sorted, PEACH, 3),
         (format!("column {} of {}", s.col + 1, t.columns.len()), OVERLAY0, 2),
@@ -140,12 +155,13 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
     let hint = if s.typing || !s.filter.text().is_empty() { "" } else if app.cfg.vim_keys() { "/ filters the rows" } else { "type to filter the rows" };
     // (JSON: the whole value, unless it shows as a table below)
     let cell = match (s.at(), &preview.json) {
+        _ if s.head => t.columns[s.col].name.clone(),
         (Some(n), Some(j)) if below.is_none() => j.peek(n),
         _ => s.table_row().map(|r| t.cell(r, s.col)).unwrap_or_default(),
     };
     // (a table shown below says what it is)
     let cell = if below.is_some() { String::new() } else { cell };
-    let whole = draw_frame(f, panel, &preview.path, (&way, &cell, t.color(s.col, cell.trim())), &about, (&s.filter, s.typing, hint), parts);
+    let whole = draw_frame(f, panel, &preview.path, (&way, &cell, if s.head { fg(TEXT).bold() } else { fg(t.color(s.col, cell.trim())) }), &about, (&s.filter, s.typing, hint), parts);
     let low = if whole { 0 } else { draw_below(f, area, Span::raw(""), &cell) };
 
     // the table: the cursor's column and row on screen
@@ -211,8 +227,24 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
     // (what says why there are none is a line, too)
     let used = rows.len() - rest + usize::from(empty);
     let (_, foot) = preview_view::draw_table_ends(f, t.head(&layout, width, &s.look(app.measure)), whole, used);
-    // selected rows tinted, their cells in the cursor's column (what the sum is of) more so
+    // after each name the mark that closes its column; selected columns tinted
     let places = preview_view::table_places(&layout, body.x);
+    let folds: Vec<(Rect, usize)> = (places.iter())
+        .map(|&(c, x, w)| match s.shapes[c] {
+            crate::table::Shape::Closed => (Rect { x, y: whole.y, width: w, height: 1 }, c),
+            _ => (Rect { x: x + w, y: whole.y, width: 1, height: 1 }, c),
+        })
+        .filter(|(r, _)| r.right() <= body.right())
+        .collect();
+    for (r, _) in folds.iter().filter(|(r, c)| s.shapes[*c] != crate::table::Shape::Closed && r.width == 1) {
+        f.buffer_mut()[(r.x, r.y)].set_symbol("‹").set_fg(blend(OVERLAY0, BASE, 0.6));
+    }
+    for &(_, x, w) in places.iter().filter(|p| s.cols.contains(&p.0)) {
+        let width = w.min(body.right().saturating_sub(x));
+        f.buffer_mut().set_style(Rect { x, y: whole.y, width, height: 1 }, fg(YELLOW).bg(blend(YELLOW, BASE, 0.28)));
+        f.buffer_mut().set_style(Rect { x, y: body.y, width, height: foot - body.y }, Style::default().bg(blend(YELLOW, BASE, 0.12)));
+    }
+    // selected rows tinted, their cells in the cursor's column (what the sum is of) more so
     for (k, _) in rows.iter().enumerate().filter(|(_, r)| r.is_some_and(|r| picked.contains(&r))) {
         let y = body.y + k as u16;
         f.buffer_mut().set_style(Rect { y, height: 1, ..body }, Style::default().bg(blend(YELLOW, BASE, 0.12)));
@@ -221,7 +253,11 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
         }
     }
     // the cursor: its row faintly, its cell and the column's name clearly
-    if (s.top..s.top + h).contains(&s.row) && !empty {
+    if s.head {
+        for (_, x, w) in places.into_iter().filter(|p| p.0 == s.col) {
+            f.buffer_mut().set_style(Rect { x, y: whole.y, width: w.min(body.right().saturating_sub(x)), height: 1 }, fg(BASE).bg(if s.cols.contains(&s.col) { YELLOW } else { LAVENDER }));
+        }
+    } else if (s.top..s.top + h).contains(&s.row) && !empty {
         let y = body.y + (stuck.lines_above + s.row - s.top) as u16;
         let on_picked = s.table_row().is_some_and(|r| picked.contains(&(r as u32)));
         let bg = if on_picked { blend(YELLOW, BASE, 0.22) } else { blend(SURFACE0, BASE, 0.6) };
@@ -236,6 +272,7 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
     let near = |k: usize| rows.get(k).copied().flatten().or_else(|| if k == 0 { rows.get(1).copied().flatten() } else { None });
     let lines = if rest > 0 && stuck.lines_below == 0 { rows.len() - rest } else { rows.len() };
     preview_view::table_clicks(&mut app.hits.areas, &layout, Rect { height: lines as u16, ..body }, foot, |k| near(k).map(|r| r as usize));
+    app.hits.areas.extend(folds.into_iter().map(|(r, c)| (r, crate::app::OnClick::Fold(c))));
     app.hits.preview = Rect { height: h as u16, ..body };
     scrollbar(f, &mut app.hits.scrollbars, Rect { y: body.y, height: body.height, ..panel }, crate::app::Scrolls::Sheet, [len, h, top], LAVENDER);
 }

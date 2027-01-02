@@ -108,6 +108,7 @@ impl App {
             }
             OnClick::Jump => self.open_jump(),
             OnClick::Cell(row, col) => self.click_sheet(row, col),
+            OnClick::Fold(col) => self.fold_column(col),
             OnClick::Below(row, col) => self.click_below(row, col),
             OnClick::Node(row) => self.click_tree(row),
             OnClick::Measure => self.next_measure(),

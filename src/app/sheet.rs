@@ -31,6 +31,10 @@ pub struct Sheet {
     /// The cursor: which of the rows shown, which column.
     pub row: usize,
     pub col: usize,
+    /// The cursor is on the name of the column, above the rows.
+    pub head: bool,
+    /// The selected columns, from left to right.
+    pub cols: Vec<usize>,
     /// The first row and column on screen.
     pub top: usize,
     pub left: usize,
@@ -84,7 +88,7 @@ impl Sheet {
         let order = Arc::new((0..t.len() as u32).collect::<Vec<_>>());
         let shapes = vec![Shape::Fitting; t.columns.len()];
         let entries = preview.json.as_ref().map_or(Vec::new(), |j| j.children(0).collect());
-        Some(Sheet { view: order.clone(), order, shapes, preview, filter: TextInput::new(""), typing: false, sort: None, stats: None, picked: Vec::new(), picked_stats: Vec::new(), picked_at: Vec::new(), row: 0, col: 0, top: 0, left: 0, follow: true, working: false, asked: 0, g_pending: false, node: 0, back: None, outer: None, entries })
+        Some(Sheet { view: order.clone(), order, shapes, preview, filter: TextInput::new(""), typing: false, sort: None, stats: None, picked: Vec::new(), picked_stats: Vec::new(), picked_at: Vec::new(), row: 0, col: 0, head: false, cols: Vec::new(), top: 0, left: 0, follow: true, working: false, asked: 0, g_pending: false, node: 0, back: None, outer: None, entries })
     }
 
     /// The entries of a value in a JSON file.
@@ -109,6 +113,9 @@ impl Sheet {
 
     /// JSON: the value the cursor is on.
     pub fn at(&self) -> Option<u32> {
+        if self.head {
+            return None;
+        }
         self.value(self.table_row()?, self.col)
     }
 
@@ -159,6 +166,30 @@ impl Sheet {
         self.step(1);
     }
 
+    /// The cursor's column selected, or no longer; on to the next.
+    fn pick_column(&mut self) {
+        match self.cols.binary_search(&self.col) {
+            Ok(at) => {
+                self.cols.remove(at);
+            }
+            Err(at) => self.cols.insert(at, self.col),
+        }
+        self.col = (self.col + 1).min(self.table().columns.len().saturating_sub(1));
+    }
+
+    /// From the names of the columns, the selected ones, else the cursor's; from a cell, its own.
+    fn shape(&mut self, wider: bool) {
+        let cols = if self.head && !self.cols.is_empty() { self.cols.clone() } else { vec![self.col] };
+        for c in cols {
+            self.shapes[c] = match (self.shapes[c], wider) {
+                (Shape::Closed, true) => Shape::Fitting,
+                (_, true) => Shape::Full,
+                (Shape::Full, false) if !self.head => Shape::Fitting,
+                (_, false) => Shape::Closed,
+            };
+        }
+    }
+
     /// The selected rows in the order of the table, and what their numbers come to.
     fn picked_again(&mut self) {
         if self.picked.len() > 1 {
@@ -204,7 +235,7 @@ impl Sheet {
         };
         let len = self.view.len();
         self.top = self.top.min(len.saturating_sub(1));
-        if self.follow {
+        if self.follow && !self.head {
             self.top = self.top.clamp((self.row + 1).saturating_sub(height), self.row);
             while self.top < self.row && self.row >= end(self, self.top) {
                 self.top += 1;
@@ -212,6 +243,10 @@ impl Sheet {
         }
         while self.top > 0 && end(self, self.top - 1) >= len {
             self.top -= 1;
+        }
+        // (from the names, down is onto the first row on screen)
+        if self.head {
+            self.row = self.top;
         }
     }
 
@@ -228,7 +263,7 @@ impl Sheet {
         let at = self.view.iter().position(|&v| v as usize == r);
         if let Some(at) = at {
             self.row = at;
-            self.follow = true;
+            (self.follow, self.head) = (true, false);
         }
         at.is_some()
     }
@@ -248,7 +283,7 @@ impl Sheet {
         (self.order, self.view, self.stats, self.working) = (rows.order, rows.view, rows.stats, false);
         self.picked_again();
         // (the same row under the cursor, if it is still there)
-        if !on.is_some_and(|r| self.go_to_row(r)) {
+        if self.head || !on.is_some_and(|r| self.go_to_row(r)) {
             (self.row, self.top) = (0, 0);
         }
     }
@@ -331,6 +366,13 @@ impl App {
             }
             None => self.sort_sheet(),
         }
+    }
+
+    /// The mark after a column's name: closed, or open again.
+    pub(super) fn fold_column(&mut self, col: usize) {
+        let Mode::Table(s) = &mut self.mode else { return };
+        s.col = col;
+        s.shapes[col] = if s.shapes[col] == Shape::Closed { Shape::Fitting } else { Shape::Closed };
     }
 
     /// By the cursor's column: up, down, as in the file.
@@ -426,17 +468,25 @@ impl App {
         let last = s.table().columns.len().saturating_sub(1);
         let typing = vim && s.typing;
         match code {
+            // above the first row: the names of the columns
+            KeyCode::Up if s.row == 0 || s.head => s.head = true,
+            KeyCode::Down if s.head => s.head = s.view.is_empty(),
+            KeyCode::PageUp if s.head => {}
             KeyCode::Up => s.step(-1),
             KeyCode::Down => s.step(1),
             KeyCode::PageUp => s.step(-page),
-            KeyCode::PageDown => s.step(page),
+            KeyCode::PageDown => {
+                s.head = false;
+                s.step(page);
+            }
             KeyCode::Home if ctrl => s.col = 0,
             KeyCode::End if ctrl => s.col = last,
-            KeyCode::Home => s.step(isize::MIN),
-            KeyCode::End => s.step(isize::MAX),
+            KeyCode::Home | KeyCode::End => {
+                s.head = false;
+                s.step(if code == KeyCode::Home { isize::MIN } else { isize::MAX });
+            }
             // as wide as its cells, as fits, closed
-            KeyCode::Left if size => s.shapes[s.col] = if s.shapes[s.col] == Shape::Full { Shape::Fitting } else { Shape::Closed },
-            KeyCode::Right if size => s.shapes[s.col] = if s.shapes[s.col] == Shape::Closed { Shape::Fitting } else { Shape::Full },
+            KeyCode::Left | KeyCode::Right if size => s.shape(code == KeyCode::Right),
             KeyCode::Left => s.col = s.col.saturating_sub(1),
             KeyCode::Right => s.col = (s.col + 1).min(last),
             KeyCode::Char('c') if ctrl => self.copy_from_sheet(false),
@@ -453,6 +503,7 @@ impl App {
                 self.start_edit();
             }
             KeyCode::Enter if s.typing => s.typing = false,
+            KeyCode::Enter if s.head => {}
             KeyCode::Enter => {
                 if !self.enter_below() {
                     self.show_in_tree();
@@ -463,12 +514,14 @@ impl App {
                 s.filter.set("");
                 self.sheet_rows(false);
             }
-            KeyCode::Esc if !s.picked.is_empty() => {
+            KeyCode::Esc if !s.picked.is_empty() || !s.cols.is_empty() => {
                 s.picked.clear();
+                s.cols.clear();
                 s.picked_again();
                 self.info("Nothing selected");
             }
             KeyCode::Esc => self.leave_sheet(),
+            KeyCode::Char(' ') | KeyCode::Insert if plain && !typing && s.head => s.pick_column(),
             KeyCode::Char(' ') | KeyCode::Insert if plain && !typing => s.pick(),
             KeyCode::Char(_) if !plain && !(ctrl && matches!(code, KeyCode::Char('u' | 'w'))) => {}
             KeyCode::Char(_) | KeyCode::Backspace => {
@@ -522,13 +575,22 @@ impl App {
     }
 
     /// The cell under the cursor onto the clipboard, or its column: the selected rows, else
-    /// those shown, a line each.
+    /// those shown, a line each. Selected columns: as CSV, with their names.
     fn copy_from_sheet(&mut self, column: bool) {
         let Mode::Table(s) = &self.mode else { return };
         let (t, col) = (s.table(), s.col);
-        let (text, what) = if column {
-            let rows = if s.picked.is_empty() { &s.view[..] } else { &s.picked[..] };
-            let n = rows.len();
+        let rows = if s.picked.is_empty() { &s.view[..] } else { &s.picked[..] };
+        let n = rows.len();
+        let (text, what) = if !s.cols.is_empty() && (column || s.head) {
+            let line = |cells: Vec<String>| cells.iter().map(|c| crate::table::csv_cell(c)).collect::<Vec<_>>().join(",") + "\n";
+            // (made-up numbers aren't names)
+            let mut text = if t.header { line(s.cols.iter().map(|&c| t.columns[c].name.clone()).collect()) } else { String::new() };
+            rows.iter().for_each(|&r| text += &line(s.cols.iter().map(|&c| s.whole(r as usize, c)).collect()));
+            let many = |n: usize, what: &str| format!("{} {what}{}", crate::ui::group_digits(n as u64), if n == 1 { "" } else { "s" });
+            (text, format!("{} of {} as CSV", many(s.cols.len(), "column"), many(n, "row")))
+        } else if s.head && !column {
+            (t.columns[col].name.clone(), "The name of the column".to_string())
+        } else if column {
             let cells: Vec<String> = rows.iter().map(|&r| s.whole(r as usize, col).replace("\r\n", " ").replace(['\n', '\r'], " ")).collect();
             (cells.join("\n"), format!("{} cell{} of {}", crate::ui::group_digits(n as u64), if n == 1 { "" } else { "s" }, t.columns[col].name))
         } else {

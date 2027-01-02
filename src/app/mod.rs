@@ -980,6 +980,8 @@ pub enum OnClick {
     CloseJump,
     /// A table: this row (none: the column's name) and column.
     Cell(Option<usize>, usize),
+    /// A table: this column closed, or open again (the mark after its name).
+    Fold(usize),
     /// A line of the JSON file gone into.
     Node(usize),
     /// A cell of the table below it (None: a column's name).

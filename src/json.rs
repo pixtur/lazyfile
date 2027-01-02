@@ -958,8 +958,7 @@ impl Json {
         let mut spans = vec![Span::raw(" ")];
         for (k, mut s) in line.spans.into_iter().enumerate() {
             s.style = line.style.patch(s.style);
-            s.style.fg = s.style.fg.map(|c| if matches!(r.part, Part::Entry(_)) { r.bright(c, strength) } else if s.style.add_modifier.contains(Modifier::BOLD) { theme::blend(theme::LAVENDER, r.ground(r.level()), strength) } else { theme::blend(c, r.ground(r.level()), strength) });
-            s.style = s.style.remove_modifier(Modifier::BOLD);
+            s.style.fg = s.style.fg.map(|c| if matches!(r.part, Part::Entry(_)) { r.bright(c, strength) } else if r.part == Part::Names && k % 2 == 0 && k / 2 < layout.len() { theme::blend(theme::LAVENDER, r.ground(r.level()), strength) } else { theme::blend(c, r.ground(r.level()), strength) });
             // (a column and the gap after it by turns)
             if k % 2 == 0 && layout.get(k / 2).is_some_and(|l| l.0 < 64 && r.opened >> l.0 & 1 == 1) {
                 s.style = s.style.fg(OPEN_COLOR).add_modifier(Modifier::BOLD);

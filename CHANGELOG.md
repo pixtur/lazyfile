@@ -11,6 +11,8 @@
   `S` (or a click on a name) sorts by a column, `Ctrl+←` `→` (macOS: `Shift`) makes it narrower or wider, `Ctrl+C`
   copies the cell and `C` the column. `A` (or a click) shows the sum instead of the average, or
   the range, of the rows shown. `F4` is quick edit there.
+- `↑` from the first row goes onto the names of the columns: `Space` selects columns there, `C` copies them as CSV,
+  `Ctrl+←` closes them to a `›` (or a click on the `‹` after a name).
 - Inside a table `Space` selects rows. Out of view they stay at the top or bottom edge, and what is
   the same in all of them is faint. Averages, sums and `C` are of the selected rows then; the sum,
   average and range of the cursor's column stand at the bottom.

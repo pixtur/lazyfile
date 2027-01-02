@@ -55,6 +55,7 @@ text, however much the column cuts off; a long one stands below the table.
 | `A` (vim: `a`) | at the end of number columns: the average `Ø`, the sum `Σ`, the smallest and largest number. Of the rows shown: filter, and it is the sum of those |
 | `Ctrl+←` `→` (macOS: `Shift+←` `→`; vim: `H` `L`) | the column narrower (down to a mark) or wider (as wide as its cells) |
 | `Ctrl+C` | copy the cell |
+| `↑` on the first row | onto the names of the columns. `Space` selects columns there, `C` copies them as CSV with their names (the selected rows, else those shown), `Ctrl+←` closes the selected ones or this one and `Ctrl+→` opens them. `Ctrl+C` copies the name, or the selected columns; `↓` goes back to the rows |
 | `C` (vim: `c`) | copy the column: the selected rows, else those shown, a line each |
 | `F` (vim: `f`) | the whole width for the table, without the list |
 | `V` (vim: `v`) | the file as it is written |
@@ -62,7 +63,10 @@ text, however much the column cuts off; a long one stands below the table.
 | `Q` (vim: `q`) | quit lazyfile |
 | `Esc` | back to reading, or to the table or tree it was opened from; sorting and widths are still there when you go in again |
 
-A click on a cell goes there, one on a column's name sorts by it, one on the average shows the sum.
+A closed column is only a `›` in the line of the names; with the cursor there, the frame has its name.
+
+A click on a cell goes there, one on a column's name sorts by it, one on the `‹` after it closes the
+column, one on `›` opens it again, one on the average shows the sum.
 
 ### JSON
 

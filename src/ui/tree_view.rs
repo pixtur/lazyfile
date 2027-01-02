@@ -23,7 +23,7 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
     // (what is in an object or a list is in the tree)
     let plain = t.node().filter(|&n| !t.json.opens(n));
     let value = plain.map_or((String::new(), TEXT), |n| (t.json.value(n), t.json.color(n)));
-    let whole = sheet_view::draw_frame(f, panel, &t.preview.path, (&way, &value.0, value.1), &about, (&t.filter, t.typing, hint), vec![working]);
+    let whole = sheet_view::draw_frame(f, panel, &t.preview.path, (&way, &value.0, fg(value.1)), &about, (&t.filter, t.typing, hint), vec![working]);
 
     // a value that its line and the frame cut off: whole at the bottom
     let cut = t.rows.get(t.row).filter(|r| !whole && t.json.line(r, width + 3).width() > t.json.line(r, width + 1).width());

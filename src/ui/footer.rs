@@ -103,6 +103,7 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     if let Mode::Table(s) = &app.mode
         && s.preview.json.is_some()
         && !s.typing
+        && !s.head
     {
         hints.insert(1, ("enter".into(), if app.below.is_some() { "into the table" } else { "in the tree" }.into()));
     }
@@ -776,6 +777,16 @@ pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
     } else if let Mode::Table(s) = &app.mode {
         if app.cfg.vim_keys() && s.typing {
             &[("type", "filter"), ("enter", "done"), ("esc", "clear")]
+        } else if s.head {
+            // (on the names: what is done with columns)
+            match (app.cfg.vim_keys(), app.mac_keys, s.cols.is_empty()) {
+                (true, _, true) => &[("space", "select column"), ("H L", "close / open"), ("s", "sort"), ("c", "copy column"), ("ctrl-c", "copy name"), ("j", "rows"), ("esc", "back")],
+                (true, _, false) => &[("space", "select column"), ("H L", "close / open"), ("s", "sort"), ("c", "copy as CSV"), ("j", "rows"), ("esc", "none selected")],
+                (_, true, true) => &[("space", "select column"), ("shift-←→", "close / open"), ("S", "sort"), ("C", "copy column"), ("ctrl-c", "copy name"), ("↓", "rows"), ("esc", "back")],
+                (_, true, false) => &[("space", "select column"), ("shift-←→", "close / open"), ("S", "sort"), ("C", "copy as CSV"), ("↓", "rows"), ("esc", "none selected")],
+                (_, _, true) => &[("space", "select column"), ("ctrl-←→", "close / open"), ("S", "sort"), ("C", "copy column"), ("ctrl-c", "copy name"), ("↓", "rows"), ("esc", "back")],
+                (_, _, false) => &[("space", "select column"), ("ctrl-←→", "close / open"), ("S", "sort"), ("C", "copy as CSV"), ("↓", "rows"), ("esc", "none selected")],
+            }
         } else if app.cfg.vim_keys() {
             &[("/", "filter"), ("space", "select"), ("s", "sort"), ("a", "avg/sum"), ("H L", "width"), ("f", "full"), ("v", "raw"), ("ctrl-c", "copy"), ("c", "column"), ("f4", "edit"), ("esc", "back")]
         } else if app.mac_keys {

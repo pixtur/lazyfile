@@ -2,7 +2,7 @@
 //!
 //! The file stays in memory as it is, with only the start of each row noted; cells are split
 //! for the rows shown. So a big file costs little more than its size.
-use ratatui::style::{Modifier, Style};
+use ratatui::style::Style;
 use ratatui::text::{Line, Span};
 use std::borrow::Cow;
 use std::path::Path;
@@ -643,14 +643,14 @@ impl Table {
     /// type.
     pub fn head(&self, layout: &[(usize, usize)], width: usize, look: &Look) -> [Line<'static>; 2] {
         let faint = Style::default().fg(theme::OVERLAY0);
-        let name = faint.add_modifier(Modifier::BOLD);
         let (mut names, mut kinds) = (Vec::new(), Vec::new());
         let mut x = 0;
         for &(c, w) in layout {
             let col = &self.columns[c];
             let right = col.kind == Type::Number;
             let kind = self.about(c, look, w);
-            names.push(Span::styled(fit(&col.name, w, right), name));
+            let closed = look.shapes.get(c) == Some(&Shape::Closed);
+            names.push(Span::styled(if closed { fit("›", w, false) } else { fit(&col.name, w, right) }, faint));
             kinds.push(Span::styled(fit(&kind, w, right), faint));
             names.push(Span::raw(" ".repeat(GAP)));
             kinds.push(Span::raw(" ".repeat(GAP)));
@@ -672,7 +672,8 @@ impl Table {
             let col = &self.columns[c];
             let s = cells.get(c).map_or("", |s| s.trim());
             let color = self.color(c, s);
-            let text = if col.kind == Type::Number && shapes.get(c) != Some(&Shape::Full) { fit(&self.number_cell(c, s), w, true) } else { fit(&shown(s), w, col.kind == Type::Number) };
+            // (closed: its name's line has the mark)
+            let text = if shapes.get(c) == Some(&Shape::Closed) { " ".repeat(w) } else if col.kind == Type::Number && shapes.get(c) != Some(&Shape::Full) { fit(&self.number_cell(c, s), w, true) } else { fit(&shown(s), w, col.kind == Type::Number) };
             spans.push(Span::styled(text, Style::default().fg(color)));
             spans.push(Span::raw(" ".repeat(GAP)));
         }
@@ -691,6 +692,11 @@ impl Table {
             _ => theme::GREEN,
         }
     }
+}
+
+/// A cell of a CSV file: in quotes where it has to be.
+pub fn csv_cell(s: &str) -> Cow<'_, str> {
+    if s.contains([',', '"', '\n', '\r']) { Cow::Owned(format!("\"{}\"", s.replace('"', "\"\""))) } else { Cow::Borrowed(s) }
 }
 
 /// So many columns don't fit.

@@ -11309,6 +11309,60 @@ fn cells_and_columns_are_copied() {
 }
 
 #[test]
+fn on_the_names_columns_are_selected_copied_and_closed() {
+    let (_d, mut app) = reading_csv(LAMPS, "commander");
+    app.on_key(key(KeyCode::Right));
+    let ctrl = |c| KeyEvent::new(c, KeyModifiers::CONTROL);
+    let copy = KeyEvent::new(KeyCode::Char('C'), KeyModifiers::SHIFT);
+    let head = |app: &App| matches!(&app.mode, Mode::Table(s) if s.head);
+    // above the first row, and down again
+    app.on_key(key(KeyCode::Up));
+    assert!(head(&app));
+    app.on_key(key(KeyCode::Down));
+    assert!(matches!(&app.mode, Mode::Table(s) if !s.head && s.row == 0));
+    app.on_key(key(KeyCode::Up));
+    app.on_key(ctrl(KeyCode::Char('c')));
+    assert_eq!(app.edit_clip, "item");
+    // closed: a mark, its name in the frame; still to be selected and copied
+    app.on_key(key(KeyCode::Right));
+    app.on_key(ctrl(KeyCode::Left));
+    app.message = None;
+    let s = csv_screen(&mut app);
+    if std::env::var_os("SHOW").is_some() {
+        println!("{s}");
+    }
+    assert!(s.contains("list.csv  price ") && s.contains("item    ‹ ›  note") && !s.contains("12.5"), "{s}");
+    app.on_key(ch(' '));
+    app.on_key(ch(' '));
+    app.message = None;
+    let s = csv_screen(&mut app);
+    assert!(s.contains("2 columns selected") && s.contains("copy as CSV"), "{s}");
+    type_text(&mut app, "lamp");
+    assert!(head(&app), "filtering leaves the cursor on the names");
+    app.on_key(copy);
+    assert_eq!(app.edit_clip, "price,note\n12.5,blue and tall\n100,\"two, lines\nof it\"\n");
+    assert!(app.message.as_ref().unwrap().0.contains("2 columns of 2 rows as CSV"));
+    // the selected ones together: both open, both closed
+    app.on_key(ctrl(KeyCode::Right));
+    assert!(csv_screen(&mut app).contains("12.5"));
+    app.on_key(ctrl(KeyCode::Left));
+    assert!(csv_screen(&mut app).contains("item    ‹ ›  ›"));
+    // Esc: the filter, the selection, out
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(key(KeyCode::Esc));
+    assert!(matches!(&app.mode, Mode::Table(s) if s.cols.is_empty() && s.view.len() == 3));
+    // the marks can be clicked
+    for shown in [true, false] {
+        csv_screen(&mut app);
+        let r = app.hits.areas.iter().find(|(_, c)| *c == OnClick::Fold(1)).unwrap().0;
+        app.on_mouse(MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: r.x, row: r.y, modifiers: KeyModifiers::NONE });
+        assert_eq!(csv_screen(&mut app).contains("12.5"), shown);
+    }
+    app.on_key(key(KeyCode::Esc));
+    assert!(matches!(app.mode, Mode::Normal));
+}
+
+#[test]
 fn a_click_sorts_by_a_column_or_goes_to_a_cell() {
     let (_d, mut app) = reading_csv(LAMPS, "commander");
     let click = |app: &mut App, what: OnClick| {

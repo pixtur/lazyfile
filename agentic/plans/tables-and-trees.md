@@ -45,6 +45,11 @@ and its shape, find a row or a key, copy a value.
   first as everywhere: sums and copying are of it. `Space` selects as in the list, also while
   filtering (pick one, filter for the next), so words are joined with `&`.
 
+- **The names of the columns are a row, too** (user, 2027-01-02): `↑` from the first one. What is done there is
+  done with columns: `Space` selects, `C` copies the selected as CSV, `Ctrl+←` closes at once.
+  Closed ones stay as a `›`, can be selected, and the frame has the name. The `‹` stands in the gap after
+  a name, so it takes no width. A click on a name still sorts.
+
 ## Stages
 
 - [x] 1. CSV and TSV as a table: separator found (`,` `;` tab), quoted cells, header kept in
