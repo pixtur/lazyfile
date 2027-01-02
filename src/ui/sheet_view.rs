@@ -181,7 +181,17 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
     let h = body.height as usize - stuck.lines_above - stuck.lines_below;
     let layout = t.layout_from(s.left, width, &s.look(app.measure));
     let (layout, shapes) = s.columns_now(layout, width, app.cfg.tree_transition());
-    let re = marks(&s.words());
+    let words = s.words();
+    // (`name:value`: the value in the columns it is looked for in, the name in theirs)
+    let attributes: Vec<(&str, &str)> = words.iter().filter_map(|w| crate::table::attribute(w)).collect();
+    let cell_marks: Vec<Option<regex::Regex>> = (layout.iter())
+        .map(|&(c, _)| {
+            let name = t.columns[c].name.to_lowercase();
+            let values = attributes.iter().filter(|(n, v)| !v.is_empty() && name.contains(n)).map(|a| a.1.to_string());
+            marks(&words.iter().cloned().chain(values).collect::<Vec<_>>())
+        })
+        .collect();
+    let name_marks = marks(&words.iter().cloned().chain(attributes.iter().map(|a| a.0.to_string())).collect::<Vec<_>>());
     // all lines, each with its row of the table (None: the one that counts the rest)
     let scrolled = s.view.iter().skip(s.top).take(h).copied();
     let rest = h - s.view.len().saturating_sub(s.top).min(h);
@@ -212,8 +222,16 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
             let mut l = t.line(*r as usize, &layout, &shapes);
             // (cells and the gaps between them by turns)
             let same = |k: usize| picked.contains(r) && k.is_multiple_of(2) && layout.get(k / 2).is_some_and(|l| alike[l.0]);
-            l.spans = (l.spans.into_iter().enumerate()).flat_map(|(k, s)| if same(k) { vec![s.style(fg(OVERLAY0))] } else { crate::table::in_colors(s) }).collect();
-            re.as_ref().map_or(l.clone(), |re| preview_view::mark_matches(l, re))
+            l.spans = (l.spans.into_iter().enumerate())
+                .flat_map(|(k, s)| {
+                    let spans = if same(k) { vec![s.style(fg(OVERLAY0))] } else { crate::table::in_colors(s) };
+                    match cell_marks.get(k / 2).and_then(|m| m.as_ref()).filter(|_| k.is_multiple_of(2)) {
+                        Some(re) => preview_view::mark_matches(Line::from(spans), re).spans,
+                        None => spans,
+                    }
+                })
+                .collect();
+            l
         })
         .collect();
     f.render_widget(Paragraph::new(shown), body);
@@ -225,7 +243,7 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
     // (what says why there are none is a line, too)
     let used = rows.len() - rest + usize::from(empty);
     let [names, sums] = t.head(&layout, width, &crate::table::Look { shapes: &shapes, ..s.look(app.measure) });
-    let names = re.as_ref().map_or(names.clone(), |re| preview_view::mark_matches(names, re));
+    let names = name_marks.as_ref().map_or(names.clone(), |re| preview_view::mark_matches(names, re));
     let (_, foot) = preview_view::draw_table_ends(f, [names, sums], whole, used);
     // after each name the mark that closes its column; selected columns tinted
     let places = preview_view::table_places(&layout, &shapes, body.x);

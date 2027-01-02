@@ -18,6 +18,7 @@
 - `Alt+←` `→` go back and forward through the tables and the tree of a JSON file, each as it was left.
 - Typing in a table finds names of columns, too, and brings a column out of view on screen, closed ones open meanwhile;
   `Tab` (vim: also `n`) goes on to the next.
+- `price:123`, or just `pri:12`, finds a value by the name of its column or key, in tables and JSON trees.
 - A click on `+12 ›`, which says how many columns don't fit, goes on to them.
 - `Enter` edits a cell of a CSV or JSON table or a value in the JSON tree, `R` the name of a CSV column. Only that cell changes in the file, and `U` undoes it.
   `T` shows a row of a JSON table in the tree.

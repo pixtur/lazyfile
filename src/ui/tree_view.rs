@@ -38,8 +38,13 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
         return;
     }
     let lines = t.frame(h, app.cfg.tree_transition());
-    let marks = sheet_view::marks(&sheet::words(&t.filter));
-    let shown: Vec<Line> = lines.iter().map(|(r, _)| t.json.line(r, width)).map(|l| marks.as_ref().map_or(l.clone(), |re| preview_view::mark_matches(l, re))).collect();
+    let words = sheet::words(&t.filter);
+    let marks = sheet_view::marks(&words);
+    // (`name:value`: its parts, in the lines that have both)
+    let parts = words.iter().filter_map(|w| crate::table::attribute(w)).flat_map(|(n, v)| [n, v]).filter(|p| !p.is_empty()).map(str::to_string);
+    let hit_marks = sheet_view::marks(&words.iter().cloned().chain(parts).collect::<Vec<_>>());
+    let hit = |r: &crate::json::Row| t.found.as_ref().is_some_and(|f| f.hits.contains(&r.node));
+    let shown: Vec<Line> = lines.iter().map(|(r, _)| (t.json.line(r, width), if hit(r) { &hit_marks } else { &marks })).map(|(l, m)| m.as_ref().map_or(l.clone(), |re| preview_view::mark_matches(l, re))).collect();
     f.render_widget(Paragraph::new(shown), body);
     if t.rows.is_empty() {
         f.render_widget(Paragraph::new(Line::styled("Not found. Esc shows all", fg(OVERLAY0))), text);

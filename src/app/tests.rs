@@ -11715,6 +11715,42 @@ fn back_leads_to_what_was_looked_for_in_a_tree() {
 }
 
 #[test]
+fn a_value_is_looked_for_by_its_name() {
+    // in a table: the cursor goes to that column, the value is marked there alone
+    let (_d, mut app) = reading_csv("item,price,size\nlamp,120,12\nchair,7,120\nbox,12,1\n", "commander");
+    app.on_key(key(KeyCode::Right));
+    type_text(&mut app, "pri:12");
+    assert_eq!(sheet_rows(&app), ["lamp", "box"]);
+    assert!(matches!(&app.mode, Mode::Table(s) if s.col == 1));
+    app.on_key(KeyEvent::new(KeyCode::Home, KeyModifiers::CONTROL));
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(130, 24)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let b = term.backend().buffer();
+    let marked = |y: u16| (42..130).filter(|&x| b[(x, y)].fg == crate::theme::PEACH).map(|x| b[(x, y)].symbol()).collect::<String>();
+    assert_eq!((marked(1), marked(2), marked(3)), ("pri".into(), "12".into(), "12".into()));
+    // with another word, and none
+    type_text(&mut app, "&box");
+    assert_eq!(sheet_rows(&app), ["box"]);
+    app.on_key(key(KeyCode::Esc));
+    type_text(&mut app, "price:99");
+    assert!(csv_screen(&mut app).contains("No row and no column has this"));
+    // in a tree: such a key, and the entries of its list
+    let (_d, mut app) = reading_file("x.json", r#"{"lamp": {"price": 120, "size": 12}, "chair": {"price": 7, "size": 120}, "prices": [5, 12]}"#, "commander");
+    app.on_key(key(KeyCode::Right));
+    type_text(&mut app, "pri:12");
+    settle(&mut app);
+    let hits = |app: &App| if let Mode::Tree(t) = &app.mode { let mut h: Vec<String> = t.found.as_ref().unwrap().hits.iter().map(|&n| t.json.path(n)).collect(); h.sort(); h } else { panic!() };
+    assert_eq!(hits(&app), [".lamp.price", ".prices[1]"]);
+    type_text(&mut app, "0");
+    settle(&mut app);
+    assert_eq!(hits(&app), [".lamp.price"]);
+    app.on_key(key(KeyCode::Esc));
+    type_text(&mut app, "price:");
+    settle(&mut app);
+    assert_eq!(hits(&app), [".chair.price", ".lamp.price", ".prices"]);
+}
+
+#[test]
 fn matches_are_gone_to_through_names_and_cells() {
     let (_d, mut app) = reading_csv("blue,price,note\nred,1,blue\ngreen,2,none\nblue,3,bluer\n", "vim");
     let at = |app: &App| if let Mode::Table(s) = &app.mode { (s.head, s.table_row(), s.col) } else { panic!() };

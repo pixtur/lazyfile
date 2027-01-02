@@ -518,8 +518,11 @@ impl Sheet {
     /// in its row if none of those is in view (the cursor's column may be there to be summed up);
     /// the next one from where it was, an open one if there is.
     fn seek(&mut self) {
+        let by_name: Vec<String> = self.in_cells.iter().filter(|w| crate::table::attribute(w).is_some()).cloned().collect();
         let hits = match self.table_row().or_else(|| self.view.first().map(|&r| r as usize)) {
             _ if !self.named.is_empty() => self.named.clone(),
+            // (by the name of its column: there)
+            Some(r) if !by_name.is_empty() => self.table().columns_with(Some(r), &by_name),
             Some(r) if !self.in_cells.is_empty() => {
                 // (those with the most of the words)
                 let each: Vec<Vec<usize>> = self.in_cells.iter().map(|w| self.table().columns_with(Some(r), std::slice::from_ref(w))).collect();
@@ -533,7 +536,7 @@ impl Sheet {
         let open = |c: &usize| self.shapes[*c] != Shape::Closed;
         let on = |c: &usize| *c >= from;
         // (in view, and not gone away from by what was typed before)
-        if self.named.is_empty() && self.col == from && (self.drawn.is_empty() || hits.iter().any(|c| open(c) && self.drawn.iter().any(|d| d.0 == *c))) {
+        if self.named.is_empty() && by_name.is_empty() && self.col == from && (self.drawn.is_empty() || hits.iter().any(|c| open(c) && self.drawn.iter().any(|d| d.0 == *c))) {
             return;
         }
         let to = hits.iter().find(|c| on(c) && open(c)).or(hits.iter().find(|c| open(c))).or(hits.iter().find(|c| on(c))).or(hits.first());
@@ -699,7 +702,7 @@ impl App {
             let crate::preview::Body::Table(t) = &preview.body else { return None };
             let order = if sort { Arc::new(t.order(by)) } else { order };
             // (a word that is only in names of columns: to those, all rows stay)
-            let (named, in_cells): (Vec<String>, Vec<String>) = words.iter().cloned().partition(|w| !t.columns_with(None, std::slice::from_ref(w)).is_empty() && t.find(w).is_empty());
+            let (named, in_cells): (Vec<String>, Vec<String>) = words.iter().cloned().partition(|w| !t.columns_with(None, std::slice::from_ref(w)).is_empty() && t.rows_with(w).is_empty());
             let named = if named.is_empty() { Vec::new() } else { t.columns_with(None, &named) };
             let view = if in_cells.is_empty() { order.clone() } else { Arc::new(t.matching(&in_cells, &order)) };
             let stats = (!in_cells.is_empty()).then(|| Arc::new(t.stats_of(Some(&view))));

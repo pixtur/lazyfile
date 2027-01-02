@@ -696,7 +696,7 @@ impl Table {
     pub fn matching(&self, words: &[String], order: &[u32]) -> Vec<u32> {
         let mut hits = vec![0usize; self.len()];
         for w in words {
-            self.find(w).iter().for_each(|&r| hits[r] += 1);
+            self.rows_with(w).iter().for_each(|&r| hits[r] += 1);
         }
         order.iter().copied().filter(|&r| hits[r as usize] == words.len()).collect()
     }
@@ -741,14 +741,44 @@ impl Table {
         (0..=col).rev().take_while(|&l| l == col || ends(l)).last().filter(|_| ends(col)).unwrap_or(col)
     }
 
+    /// The columns with this (lower case) in their name.
+    fn named(&self, name: &str) -> Vec<usize> {
+        (0..self.columns.len()).filter(|&c| self.columns[c].name.to_lowercase().contains(name)).collect()
+    }
+
+    /// The rows with a word (lower case) in them, or as `name:value` with the value in a column
+    /// whose name has the other part.
+    pub fn rows_with(&self, word: &str) -> Arc<Vec<usize>> {
+        let as_is = self.find(word);
+        let Some((name, value)) = attribute(word) else { return as_is };
+        let cols = self.named(name);
+        if cols.is_empty() {
+            return as_is;
+        }
+        let under = |r: usize| {
+            let cells = self.cells(r + usize::from(self.header));
+            cols.iter().any(|&c| cells.get(c).is_some_and(|s| holds(s, value)))
+        };
+        let mut rows: Vec<usize> = match value {
+            "" => (0..self.len()).filter(|&r| under(r)).collect(),
+            _ => self.find(value).iter().copied().filter(|&r| under(r)).collect(),
+        };
+        rows.extend(as_is.iter());
+        rows.sort_unstable();
+        rows.dedup();
+        Arc::new(rows)
+    }
+
     /// The columns with any of `words` (lower case) in their cell of row `n`; None: in their name.
     pub fn columns_with(&self, n: Option<usize>, words: &[String]) -> Vec<usize> {
         let has = |s: &str| {
             let s = s.to_lowercase();
             words.iter().any(|w| s.contains(w.as_str()))
         };
+        let attributes: Vec<(&str, Vec<usize>)> = words.iter().filter_map(|w| attribute(w)).map(|(name, value)| (value, self.named(name))).collect();
+        let under = |c: usize, s: &str| attributes.iter().any(|(value, cols)| cols.contains(&c) && holds(s, value));
         match n {
-            Some(n) => self.cells(n + usize::from(self.header)).iter().take(self.columns.len()).enumerate().filter(|(_, s)| has(s)).map(|x| x.0).collect(),
+            Some(n) => self.cells(n + usize::from(self.header)).iter().take(self.columns.len()).enumerate().filter(|(c, s)| has(s) || under(*c, s)).map(|x| x.0).collect(),
             None => self.columns.iter().enumerate().filter(|(_, c)| has(&c.name)).map(|x| x.0).collect(),
         }
     }
@@ -758,7 +788,7 @@ impl Table {
         let (mut left, mut out) = (cols, Vec::new());
         // (nothing is in the cells that only names have: no row need be read)
         let words: Vec<String> = {
-            let (cells, _): (Vec<String>, Vec<String>) = words.iter().cloned().partition(|w| !self.find(w).is_empty());
+            let (cells, _): (Vec<String>, Vec<String>) = words.iter().cloned().partition(|w| !self.rows_with(w).is_empty());
             let named = self.columns_with(None, words);
             left.retain(|c| {
                 let hit = named.contains(c);
@@ -816,6 +846,16 @@ impl Table {
 
 /// The color of a JSON list in a cell, without the values in it.
 const LIST: ratatui::style::Color = theme::OVERLAY0;
+
+/// A word as `name:value`: what is looked for in the columns or keys with that name only.
+pub fn attribute(word: &str) -> Option<(&str, &str)> {
+    word.split_once(':').filter(|(name, _)| !name.is_empty())
+}
+
+/// This value (lower case) is in the text; none: anything is.
+fn holds(s: &str, value: &str) -> bool {
+    if value.is_empty() { !s.trim().is_empty() } else { s.to_lowercase().contains(value) }
+}
 
 /// A cell of [`Table::line`] in its colors: of a list only the values have one.
 pub fn in_colors(s: Span<'static>) -> Vec<Span<'static>> {
@@ -1316,6 +1356,16 @@ mod tests {
         let left = t.page_from(11, 50, &LOOK);
         let last = t.layout_from(left, 50, &LOOK);
         assert!(left < 11 && last.last().unwrap().0 == 11 && t.more(&last, 50, &[]).is_none());
+    }
+
+    #[test]
+    fn a_value_is_found_by_the_name_of_its_column() {
+        let t = table("price,amount,at\n123,5,18:12\n5,123,9:00\n1234,,18:30\n");
+        for (word, rows) in [("price:123", vec![0, 2]), ("pri:12", vec![0, 2]), ("amount:123", vec![1]), ("amount:", vec![0, 1]), ("a:5", vec![0]), ("price:9", vec![]), ("none:5", vec![]), ("18:12", vec![0]), ("at:18:3", vec![2])] {
+            assert_eq!(*t.rows_with(word), rows, "{word}");
+        }
+        assert_eq!(t.columns_with(Some(1), &["price:5".into()]), [0]);
+        assert_eq!(t.matching(&["pri:123".into(), "18:30".into()], &[0, 1, 2]), [2]);
     }
 
     #[test]

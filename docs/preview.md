@@ -50,7 +50,7 @@ text, however much the column cuts off; a long one stands below the table.
 | Key | |
 |---|---|
 | `↑` `↓` `←` `→` (vim: `h` `j` `k` `l`) | to another cell; `PgUp` `PgDn` a page, `Home` `End` the first and last row, `Ctrl+Home` `End` the first and last column |
-| typing (vim: `/` first) | only the rows with this; several words with `&` between them (`blue&lamp`), in any column and order. When what was found is in a column out of view, the cursor goes there. A word that only names of columns have leads to that column and hides no rows; `lamp&price` goes to the price of the lamp. Closed columns with something found are open meanwhile. `Esc` shows all again |
+| typing (vim: `/` first) | only the rows with this; several words with `&` between them (`blue&lamp`), in any column and order. When what was found is in a column out of view, the cursor goes there. A word that only names of columns have leads to that column and hides no rows; `lamp&price` goes to the price of the lamp. `price:123` finds the value in columns with that name alone; parts are enough (`pri:12`), and `price:` finds all rows that have one. Closed columns with something found are open meanwhile. `Esc` shows all again |
 | `Tab` `Shift+Tab` (vim: also `n` `N` after `Enter`) | the next cell or name of a column with this, or the one before, round at the ends |
 | `Enter` | edit the cell: `Enter` saves, `Esc` leaves it as it was ([below](#editing-a-cell)). In JSON, a cell with a table in it opens that instead |
 | `U` `Y` (vim: `u` `Y`) | undo and redo, as in the list |
@@ -116,7 +116,7 @@ long for that shows whole below the tree.
 | `←` (vim: `h`) | close; then to what the line is in |
 | `Enter` | while searching: done, all lines again, on this match, in the middle. Else into the table, onto the row the cursor is on; `Esc` comes back. On anything else: open and close |
 | `Ctrl+→` `←` (macOS: `Shift+→` `←`; vim: `E` `C`) | open or close everything below |
-| typing (vim: `/` first) | only the values with these words in them or in the keys on the way there: `items lamp`. `↑` `↓` go from match to match, `Tab` completes the word as shown behind the cursor. `Esc` shows all again, the cursor staying where it is |
+| typing (vim: `/` first) | only the values with these words in them or in the keys on the way there: `items lamp`. `price:123` finds the value under such a key alone, also in a list there; parts are enough (`pri:12`). `↑` `↓` go from match to match, `Tab` completes the word as shown behind the cursor. `Esc` shows all again, the cursor staying where it is |
 | `Ctrl+C` | copy the value |
 | `C` (vim: `y`) | copy the way to it: `.items[3].name` |
 | `F` `V` `F4` `Q` `Esc` | as in a table |

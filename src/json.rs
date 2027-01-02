@@ -777,6 +777,8 @@ impl Json {
             let s = if s.contains('\\') { unquoted(s) } else { Cow::Borrowed(s) };
             words.iter().take(64).enumerate().filter(|(_, w)| has(&s, w)).fold(0u64, |b, (i, _)| b | 1 << i)
         };
+        // (`name:value`: in the value of such a key, also in a list there)
+        let attributes: Vec<(u64, &str, &str)> = words.iter().take(64).enumerate().filter_map(|(i, w)| crate::table::attribute(w).map(|(name, value)| (1 << i, name, value))).collect();
         // (what the values around have: where they end, which words, which value)
         let mut stack: Vec<(u32, u64, u32)> = Vec::new();
         for n in 1..self.nodes.len() as u32 {
@@ -787,6 +789,18 @@ impl Json {
             let mut own = if node.key == NONE { 0 } else { bits(self.token(node.key as usize).trim_matches('"')) };
             if node.next == n + 1 && !matches!(self.kind(n), Kind::Object | Kind::List) {
                 own |= bits(self.token(node.start as usize).trim_matches('"'));
+            }
+            if !attributes.is_empty()
+                && let Some(named) = std::iter::once(n).chain(stack.iter().rev().map(|s| s.2)).find(|&x| self.nodes[x as usize].key != NONE)
+                && (named == n || self.kind(named) == Kind::List)
+            {
+                let (key, plain) = (self.key(named), !matches!(self.kind(n), Kind::Object | Kind::List));
+                let value = if plain { unquoted(self.token(node.start as usize)) } else { Cow::Borrowed("") };
+                for (bit, name, text) in &attributes {
+                    if has(&key, name) && if text.is_empty() { named == n } else { plain && has(&value, text) } {
+                        own |= bit;
+                    }
+                }
             }
             let with = own | stack.last().map_or(0, |s| s.1);
             if own != 0 && with == all_bits {
@@ -803,7 +817,11 @@ impl Json {
                 stack.push((node.next, with, n));
             }
         }
-        found.more = words.last().map_or(String::new(), |w| self.longer(&found.hits, w));
+        found.more = words.last().map_or(String::new(), |w| match crate::table::attribute(w) {
+            Some((_, "")) => String::new(),
+            Some((_, value)) => self.longer(&found.hits, value),
+            None => self.longer(&found.hits, w),
+        });
         found
     }
 
