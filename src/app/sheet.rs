@@ -108,9 +108,21 @@ pub(super) fn next_ask() -> u64 {
 }
 
 /// What is looked for: words, with a space or (as Space selects in a table) a `&` between
-/// them, in lower case.
+/// them, in lower case. A space after `name:` is none between words: `price: 12` is `price:12`.
 pub fn words(filter: &TextInput) -> Vec<String> {
-    filter.text().split(|c: char| c.is_whitespace() || c == '&').filter(|w| !w.is_empty()).map(str::to_lowercase).collect()
+    let mut words: Vec<String> = Vec::new();
+    for part in filter.text().split('&') {
+        let mut named = false;
+        for w in part.split_whitespace().map(str::to_lowercase) {
+            let name = !named && w.len() > 1 && w.ends_with(':');
+            match words.last_mut().filter(|_| named) {
+                Some(last) => last.push_str(&w),
+                None => words.push(w),
+            }
+            named = name;
+        }
+    }
+    words
 }
 
 /// The selected rows out of sight, in the order of the table, and how many lines they get: fewer
@@ -554,6 +566,10 @@ impl Sheet {
             self.col = next(&self.named, Some(self.col)).or(next(&self.named, None)).unwrap_or(self.col);
             return;
         }
+        // (none to go to: the names alone would leave the cursor there)
+        if self.view.is_empty() {
+            return;
+        }
         // the lines: the names, then the rows
         let words = self.words();
         let lines = self.view.len() + 1;
@@ -991,6 +1007,8 @@ impl App {
                 }
                 self.leave_sheet();
             }
+            // (after `price:` the value follows, with a space or without)
+            KeyCode::Char(' ') if plain && !vim && s.filter.text().trim_end().ends_with(':') => _ = s.filter.on_key(k),
             KeyCode::Char(' ') | KeyCode::Insert if plain && !typing && s.head => s.pick_column(),
             KeyCode::Char(' ') | KeyCode::Insert if plain && !typing => s.pick(),
             KeyCode::Char(_) if !plain && !(ctrl && matches!(code, KeyCode::Char('u' | 'w'))) => {}

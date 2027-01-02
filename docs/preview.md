@@ -50,7 +50,7 @@ text, however much the column cuts off; a long one stands below the table.
 | Key | |
 |---|---|
 | `↑` `↓` `←` `→` (vim: `h` `j` `k` `l`) | to another cell; `PgUp` `PgDn` a page, `Home` `End` the first and last row, `Ctrl+Home` `End` the first and last column |
-| typing (vim: `/` first) | only the rows with this; several words with `&` between them (`blue&lamp`), in any column and order. When what was found is in a column out of view, the cursor goes there. A word that only names of columns have leads to that column and hides no rows; `lamp&price` goes to the price of the lamp. `price:123` finds the value in columns with that name alone; parts are enough (`pri:12`), and `price:` finds all rows that have one. Closed columns with something found are open meanwhile. `Esc` shows all again |
+| typing (vim: `/` first) | only the rows with this; several words with `&` between them (`blue&lamp`), in any column and order. When what was found is in a column out of view, the cursor goes there. A word that only names of columns have leads to that column and hides no rows; `lamp&price` goes to the price of the lamp. `price:123` finds the value in columns with that name alone; parts are enough (`pri:12`), a space after the colon is fine, and `price:` finds all rows that have one. Closed columns with something found are open meanwhile. `Esc` shows all again |
 | `Tab` `Shift+Tab` (vim: also `n` `N` after `Enter`) | the next cell or name of a column with this, or the one before, round at the ends |
 | `Enter` | edit the cell: `Enter` saves, `Esc` leaves it as it was ([below](#editing-a-cell)). In JSON, a cell with a table in it opens that instead |
 | `U` `Y` (vim: `u` `Y`) | undo and redo, as in the list |

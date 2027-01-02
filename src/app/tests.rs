@@ -11739,6 +11739,20 @@ fn a_value_is_looked_for_by_its_name() {
     app.on_key(key(KeyCode::Esc));
     type_text(&mut app, "price:99");
     assert!(csv_screen(&mut app).contains("No row and no column has this"));
+    // Tab without a row: nowhere to go
+    for c in [KeyCode::Tab, KeyCode::BackTab] {
+        app.on_key(key(c));
+        assert!(sheet_rows(&app).is_empty());
+    }
+    // a space after the colon selects no row, it is part of this
+    app.on_key(key(KeyCode::Esc));
+    type_text(&mut app, "price: 12");
+    assert_eq!(sheet_rows(&app), ["lamp", "box"]);
+    assert!(matches!(&app.mode, Mode::Table(s) if s.picked.is_empty() && s.words() == ["price:12"]));
+    app.on_key(key(KeyCode::Tab));
+    assert!(matches!(&app.mode, Mode::Table(s) if (s.row, s.col) == (1, 1)));
+    app.on_key(ch(' '));
+    assert!(matches!(&app.mode, Mode::Table(s) if s.picked.len() == 1), "and else it selects");
     // in a tree: such a key, and the entries of its list
     let (_d, mut app) = reading_file("x.json", r#"{"lamp": {"price": 120, "size": 12}, "chair": {"price": 7, "size": 120}, "prices": [5, 12]}"#, "commander");
     app.on_key(key(KeyCode::Right));
