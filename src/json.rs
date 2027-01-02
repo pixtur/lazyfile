@@ -2,7 +2,7 @@
 //!
 //! The file stays in memory as text, with 16 bytes noted for each value in it: where it and
 //! its key start, where the values inside it end. All else is read from the text when it
-//! shows. Comments and commas too many (`.jsonc`, many configs) are let pass.
+//! shows. Comments, commas too many and keys without quotes (`.jsonc`, many configs) are let pass.
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use std::borrow::Cow;
@@ -456,7 +456,7 @@ impl Json {
             let mut names: HashSet<&str> = HashSet::new();
             let mut keys = 0;
             for c in sample.iter().flat_map(|&c| self.children(c)) {
-                names.insert(self.token(self.nodes[c as usize].key as usize));
+                names.insert(self.token(self.nodes[c as usize].key as usize).trim_matches('"'));
                 keys += 1;
             }
             keys as f32 / (names.len() * sample.len()).max(1) as f32
@@ -1198,7 +1198,7 @@ impl<'a> Made<'a> {
             return;
         }
         for c in j.children(n) {
-            let id = (within, j.token(j.nodes[c as usize].key as usize));
+            let id = (within, j.token(j.nodes[c as usize].key as usize).trim_matches('"'));
             let (column, inside) = self.known.get(&id).copied().unwrap_or((None, 0));
             if j.is_flat(c, depth) {
                 let inside = if inside > 0 { inside } else { self.known.len() + 1 };
@@ -1338,8 +1338,9 @@ fn string_end(b: &[u8], from: usize) -> Option<usize> {
     }
 }
 
+/// The end of a number, a word or a key without quotes (also in other letters than these).
 fn word_end(b: &[u8], from: usize) -> usize {
-    from + b[from..].iter().take_while(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'-' | b'.')).count()
+    from + b[from..].iter().take_while(|c| c.is_ascii_alphanumeric() || !c.is_ascii() || matches!(c, b'+' | b'-' | b'.' | b'_' | b'$')).count()
 }
 
 const AFTER: &str = "something after the end";
@@ -1403,10 +1404,12 @@ impl Parser<'_> {
             let Some(mut c) = c else { return Err(if open.is_empty() { "empty".into() } else { "ends before all is closed".into() }) };
             let mut key = NONE;
             if open.last().is_some_and(|o| o.1) {
-                if c != b'"' {
-                    return Err("a key in quotes expected".into());
-                }
-                key = self.string()?;
+                // (without quotes, as JavaScript has them: a word)
+                key = match word_end(self.b, self.at) {
+                    _ if c == b'"' => self.string()?,
+                    end if end > self.at => std::mem::replace(&mut self.at, end) as u32,
+                    _ => return Err("a key expected".into()),
+                };
                 self.skip();
                 if self.b.get(self.at) != Some(&b':') {
                     return Err("a colon expected after the key".into());
@@ -1520,6 +1523,25 @@ mod tests {
     }
 
     #[test]
+    fn keys_without_quotes_are_read_as_those_with() {
+        let j = json("{\n  Styles : [\n    { Name: \"Light\", back_color : -5, $x: [1], größe: {w: 1} },\n    { \"Name\": \"Dark\", back_color: 7, $x: [], größe: {w: 2}, },\n  ],\n  a-b: true, 12: null\n}");
+        let styles = j.children(0).next().unwrap();
+        let t = j.table(styles);
+        assert_eq!(t.columns.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["Name", "back_color", "$x", "größe.w"], "with and without are one");
+        assert_eq!((t.cell(1, 0), t.cell(0, 1)), ("Dark".into(), "-5".into()));
+        let name = j.cell(styles + 1, "back_color").unwrap();
+        assert_eq!(j.path(name), ".Styles[0].back_color");
+        assert_eq!(j.find(&["back:7".into()]).hits.len(), 1);
+        // a value changed: the rest as it was
+        let new = j.with_value(name, "8").unwrap();
+        assert_eq!(new, j.text().replace("-5", "8"));
+        // what is no JSON still isn't
+        for s in ["{a b: 1}", "{: 1}", "{a: b}", "{a}", "{(a): 1}"] {
+            assert!(Json::parse(s.into(), false).is_err(), "{s}");
+        }
+    }
+
+    #[test]
     fn a_list_of_objects_is_a_table() {
         let j = json(CONFIG);
         let items = j.at_line(4);
@@ -1601,7 +1623,7 @@ mod tests {
         assert_eq!(why("{\"a\": tru}"), "line 1: \"tru\" is no value");
         assert_eq!(why("{\"a\": [1, 2"), "line 1: ends before all is closed");
         assert_eq!(why("{\"a\": \"b\n}"), "line 1: a text without its closing quote");
-        assert_eq!(why("{a: 1}"), "line 1: a key in quotes expected");
+        assert_eq!(why("{: 1}"), "line 1: a key expected");
         assert_eq!(why("[1, 2}"), "line 1: a value expected");
         assert_eq!(why(" "), "line 1: empty");
         assert!(Json::parse("\"abc\\".into(), false).is_err());

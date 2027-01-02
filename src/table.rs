@@ -923,6 +923,8 @@ fn list_parts(s: &str) -> Option<Vec<(&str, ratatui::style::Color)>> {
         let cut = after.starts_with('…');
         out.push((part, match part {
             _ if sign(c) => LIST,
+            // (a key without quotes)
+            _ if after.trim_start().starts_with(':') => theme::BLUE,
             _ if ["true", "false", "null"].iter().any(|w| *w == part || cut && w.starts_with(part)) => theme::MAUVE,
             _ if part.parse::<f64>().is_ok() && !c.is_alphabetic() || cut && (c == '-' || c.is_ascii_digit()) => theme::NUMBER,
             _ => return None,

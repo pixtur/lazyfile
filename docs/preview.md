@@ -91,7 +91,7 @@ closed objects as `{theme, scale, tags[4], …3 more}` (4 entries in `tags`), cl
 `3× [1, 2, 3]`, those with a single entry without the count. The bar on the left says how much of the file is behind each line and not to be seen:
 where the data is. Opening an entry passes its bar on to the lines in it. The bars grow with the
 square root, so that small parts show: a quarter of the file is half a bar.
-Comments and commas too many are let pass.
+Comments, commas too many and keys without quotes (`{Name: "Light"}`) are let pass.
 
 A list of similar objects is a table, and its columns stand in the brackets: `74× [id, name, size]`.
 So are lists of lists of the same length and objects of similar objects, by an id for instance;
