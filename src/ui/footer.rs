@@ -115,6 +115,7 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
             if s.preview.json.is_none() && s.table().header {
                 hints.insert(1, ("R".into(), "rename".into()));
             }
+            hints.insert(0, (if app.cfg.vim_keys() { "e" } else { "E" }.into(), if s.all_closed() { "open all" } else { "close all" }.into()));
             let closed = s.shapes.get(s.col) == Some(&crate::table::Shape::Closed);
             hints.insert(0, ("enter".into(), if closed { "open" } else { "close" }.into()));
         } else if table || !holds {
@@ -811,12 +812,12 @@ pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
         } else if s.head {
             // (on the names: what is done with columns)
             match (app.cfg.vim_keys(), app.mac_keys, s.cols.is_empty()) {
-                (true, _, true) => &[("space", "select column"), ("H L", "width"), ("s", "sort"), ("c", "copy column"), ("ctrl-c", "copy name"), ("j", "rows"), ("esc", "back")],
-                (true, _, false) => &[("space", "select column"), ("H L", "width"), ("s", "sort"), ("c", "copy as CSV"), ("j", "rows"), ("esc", "none selected")],
-                (_, true, true) => &[("space", "select column"), ("shift-←→", "width"), ("S", "sort"), ("C", "copy column"), ("ctrl-c", "copy name"), ("↓", "rows"), ("esc", "back")],
-                (_, true, false) => &[("space", "select column"), ("shift-←→", "width"), ("S", "sort"), ("C", "copy as CSV"), ("↓", "rows"), ("esc", "none selected")],
-                (_, _, true) => &[("space", "select column"), ("ctrl-←→", "width"), ("S", "sort"), ("C", "copy column"), ("ctrl-c", "copy name"), ("↓", "rows"), ("esc", "back")],
-                (_, _, false) => &[("space", "select column"), ("ctrl-←→", "width"), ("S", "sort"), ("C", "copy as CSV"), ("↓", "rows"), ("esc", "none selected")],
+                (true, _, true) => &[("space", "select"), ("H L", "width"), ("s", "sort"), ("c", "copy column"), ("ctrl-c", "copy name"), ("j", "rows"), ("esc", "back")],
+                (true, _, false) => &[("space", "select"), ("H L", "width"), ("s", "sort"), ("c", "copy as CSV"), ("j", "rows"), ("esc", "none selected")],
+                (_, true, true) => &[("space", "select"), ("shift-←→", "width"), ("S", "sort"), ("C", "copy column"), ("ctrl-c", "copy name"), ("↓", "rows"), ("esc", "back")],
+                (_, true, false) => &[("space", "select"), ("shift-←→", "width"), ("S", "sort"), ("C", "copy as CSV"), ("↓", "rows"), ("esc", "none selected")],
+                (_, _, true) => &[("space", "select"), ("ctrl-←→", "width"), ("S", "sort"), ("C", "copy column"), ("ctrl-c", "copy name"), ("↓", "rows"), ("esc", "back")],
+                (_, _, false) => &[("space", "select"), ("ctrl-←→", "width"), ("S", "sort"), ("C", "copy as CSV"), ("↓", "rows"), ("esc", "none selected")],
             }
         } else if app.cfg.vim_keys() {
             &[("/", "filter"), ("space", "select"), ("s", "sort"), ("a", "avg/sum"), ("H L", "width"), ("f", "full"), ("v", "raw"), ("ctrl-c", "copy"), ("c", "column"), ("esc", "back")]

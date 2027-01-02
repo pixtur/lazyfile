@@ -59,7 +59,7 @@ text, however much the column cuts off; a long one stands below the table.
 | `A` (vim: `a`) | at the end of number columns: the average `Ø`, the sum `Σ`, the smallest and largest number. Of the rows shown: filter, and it is the sum of those |
 | `Ctrl+←` `→` (macOS: `Shift+←` `→`; vim: `H` `L`) | the column narrower (down to a mark) or wider (as wide as its cells) |
 | `Ctrl+C` | copy the cell |
-| `↑` on the first row | onto the names of the columns. `Enter` closes or opens this one and goes on to the next, `R` renames it (CSV). `Space` selects columns there, `C` copies them as CSV with their names (the selected rows, else those shown), `Ctrl+←` closes the selected ones or this one and `Ctrl+→` opens them. `Ctrl+C` copies the name, or the selected columns; `↓` goes back to the rows |
+| `↑` on the first row | onto the names of the columns. `Enter` closes or opens this one and goes on to the next, `E` (vim: `e`) closes all but the selected ones, or opens them all again: then typing shows just the columns with what you look for. `R` renames a column (CSV). `Space` selects columns there, `C` copies them as CSV with their names (the selected rows, else those shown), `Ctrl+←` closes the selected ones or this one and `Ctrl+→` opens them. `Ctrl+C` copies the name, or the selected columns; `↓` goes back to the rows |
 | `C` (vim: `c`) | copy the column: the selected rows, else those shown, a line each |
 | `F` (vim: `f`) | the whole width for the table, without the list |
 | `V` (vim: `v`) | the file as it is written |

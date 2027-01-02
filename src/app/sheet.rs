@@ -106,6 +106,8 @@ pub struct Rows {
     named: Vec<usize>,
     /// The closed columns with something that is looked for.
     lift: Vec<usize>,
+    /// ... open from now on.
+    lifts: bool,
     /// The filter changed: the cursor goes to what it found.
     seek: bool,
 }
@@ -444,7 +446,7 @@ impl Sheet {
             (self.row, self.top) = (0, 0);
         }
         (self.in_cells, self.named) = (rows.in_cells, rows.named);
-        if rows.seek || !self.filtered() {
+        if rows.lifts || !self.filtered() {
             self.lift(rows.lift);
         }
         if rows.seek {
@@ -454,6 +456,27 @@ impl Sheet {
 
     fn filtered(&self) -> bool {
         !self.words().is_empty()
+    }
+
+    /// All columns closed, or all open again: the selected ones stay open.
+    fn turn_all(&mut self) {
+        let others: Vec<usize> = (0..self.shapes.len()).filter(|c| !self.cols.contains(c)).collect();
+        let to = if self.all_closed() { Shape::Fitting } else { Shape::Closed };
+        self.slide = Some((self.drawn.clone(), Instant::now()));
+        self.lifted.clear();
+        for c in others {
+            self.shapes[c] = to;
+        }
+        for &c in &self.cols {
+            if self.shapes[c] == Shape::Closed {
+                self.shapes[c] = Shape::Fitting;
+            }
+        }
+    }
+
+    /// All but the selected columns are closed (or open only for what is looked for).
+    pub fn all_closed(&self) -> bool {
+        (0..self.shapes.len()).filter(|c| !self.cols.contains(c)).all(|c| self.shapes[c] == Shape::Closed || self.lifted.contains(&c))
     }
 
     /// These closed columns open for as long as something in them is looked for; those opened for
@@ -638,11 +661,16 @@ impl App {
 
     /// The rows sorted (`sort`: anew) and filtered.
     fn sheet_rows(&mut self, sort: bool) {
+        let by_key = sort && !matches!(&self.mode, Mode::Table(s) if s.working);
+        self.ask_rows(sort, !by_key, !by_key);
+    }
+
+    /// ... `lifts`: closed columns open for what is looked for; `seek`: the cursor goes there.
+    fn ask_rows(&mut self, sort: bool, lifts: bool, seek: bool) {
         let Mode::Table(s) = &mut self.mode else { return };
         // (a worker still sorting: its order isn't here yet)
         let sort = sort || s.working;
         s.asked = next_ask();
-        let by_key = sort && !s.working;
         let closed: Vec<usize> = (0..s.shapes.len()).filter(|c| s.shapes[*c] == Shape::Closed || s.lifted.contains(c)).collect();
         let (asked, by, words, preview, order) = (s.asked, s.sort, s.words(), s.preview.clone(), s.order.clone());
         let make = move || {
@@ -654,7 +682,7 @@ impl App {
             let view = if in_cells.is_empty() { order.clone() } else { Arc::new(t.matching(&in_cells, &order)) };
             let stats = (!in_cells.is_empty()).then(|| Arc::new(t.stats_of(Some(&view))));
             let lift = if words.is_empty() { Vec::new() } else { t.columns_in(&view, &words, closed) };
-            Some(Rows { asked, order, view, stats, in_cells, named, lift, seek: !by_key && !words.is_empty() })
+            Some(Rows { asked, order, view, stats, in_cells, named, lift, lifts, seek: seek && !words.is_empty() })
         };
         if s.table().len() <= AT_ONCE {
             if let Some(rows) = make() {
@@ -840,6 +868,7 @@ impl App {
                 'n' | 'N' => (KeyCode::Tab, false),
                 'u' => (KeyCode::Char('U'), false),
                 'R' if s.head => (k.code, true),
+                'e' | 'E' if s.head => (KeyCode::Char('E'), true),
                 't' => (KeyCode::Char('T'), false),
                 'S' | 'C' | 'A' | 'V' | 'F' | 'Q' | 'U' | 'Y' | 'T' => (k.code, true),
                 _ => return,
@@ -902,6 +931,12 @@ impl App {
                 }
             }
             KeyCode::Enter => self.enter_cell(),
+            KeyCode::Char('E') if plain && !typing && s.head => {
+                s.turn_all();
+                if s.filtered() {
+                    self.ask_rows(false, true, false);
+                }
+            }
             KeyCode::Char('R') if plain && !typing && s.head => self.enter_cell(),
             KeyCode::Esc if s.typing || !s.filter.text().is_empty() => {
                 s.typing = false;

@@ -11487,6 +11487,46 @@ fn closed_columns_with_what_is_looked_for_are_open_meanwhile() {
 }
 
 #[test]
+fn e_closes_all_columns_but_the_selected_ones_and_opens_them_again() {
+    for (keys, e) in [("commander", 'E'), ("vim", 'e')] {
+        let (_d, mut app) = reading_csv(LAMPS, keys);
+        let closed = |app: &App| if let Mode::Table(s) = &app.mode { (0..3).filter(|&c| s.shapes[c] == crate::table::Shape::Closed).collect::<Vec<_>>() } else { panic!() };
+        app.on_key(key(KeyCode::Right));
+        app.on_key(key(KeyCode::Up));
+        assert!(csv_screen(&mut app).contains(&format!("{e} close all")));
+        app.on_key(ch(e));
+        assert_eq!(closed(&app), [0, 1, 2]);
+        let s = csv_screen(&mut app);
+        assert!(s.contains(&format!("{e} open all")) && s.contains("esc back"), "{s}");
+        app.on_key(ch(e));
+        assert!(closed(&app).is_empty());
+        // one is open, one is selected: that stays, the others close first
+        app.on_key(ch(' '));
+        app.on_key(key(KeyCode::Home));
+        app.on_key(key(KeyCode::Up));
+        app.on_key(ch(e));
+        assert_eq!(closed(&app), [1, 2]);
+        // looking for something: what has it stays open, the cursor where it is
+        if keys == "vim" {
+            app.on_key(ch('/'));
+        }
+        type_text(&mut app, "pri");
+        app.on_key(key(KeyCode::Enter));
+        if keys == "commander" {
+            // (Enter closed it, for good)
+            continue;
+        }
+        assert_eq!(closed(&app), [2]);
+        app.on_key(ch(e));
+        assert!(closed(&app).is_empty(), "all were closed: open");
+        app.on_key(ch(e));
+        assert!(closed(&app) == [2] && matches!(&app.mode, Mode::Table(s) if s.col == 1));
+        app.on_key(key(KeyCode::Esc));
+        assert_eq!(closed(&app), [1, 2]);
+    }
+}
+
+#[test]
 fn matches_are_gone_to_through_names_and_cells() {
     let (_d, mut app) = reading_csv("blue,price,note\nred,1,blue\ngreen,2,none\nblue,3,bluer\n", "vim");
     let at = |app: &App| if let Mode::Table(s) = &app.mode { (s.head, s.table_row(), s.col) } else { panic!() };
