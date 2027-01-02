@@ -34,7 +34,7 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
     if h == 0 {
         return;
     }
-    let lines = t.frame(h, app.cfg.layout_transition());
+    let lines = t.frame(h, app.cfg.tree_transition());
     let marks = sheet_view::marks(&sheet::words(&t.filter));
     let shown: Vec<Line> = lines.iter().map(|(r, _)| t.json.line(r, width)).map(|l| marks.as_ref().map_or(l.clone(), |re| preview_view::mark_matches(l, re))).collect();
     f.render_widget(Paragraph::new(shown), body);

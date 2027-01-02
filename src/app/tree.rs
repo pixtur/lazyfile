@@ -212,7 +212,8 @@ impl Tree {
             self.top = self.row.saturating_sub(height / 2);
         }
         if std::mem::take(&mut self.unfolded) {
-            let down = (self.end() + 1).saturating_sub(height).min(self.row.saturating_sub(ABOVE));
+            // (and the line after it: so its end is seen)
+            let down = (self.end() + 2).saturating_sub(height).min(self.row.saturating_sub(ABOVE));
             self.top = self.top.max(down);
         }
         if self.follow {

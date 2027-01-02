@@ -89,8 +89,8 @@ a file shows as text.
   steps, so a table gets other grounds as more opens in it. Texts are muted in the outermost only.
 - **Searching in the tree** (user, 2027-01-02): `↑` `↓` from match to match, `Enter` ends the search
   there, in the middle of the screen, without going into the table. Tables stay tables then.
-- **Scrolling, opening and closing in the tree move** (user, 2027-01-02), as long as a layout
-  change and with its setting (`transitions`). The next key ends an opening at once.
+- **Scrolling, opening and closing in the tree move** (user, 2027-01-02), as long as going
+  into a folder (`transition_ms`; half as long again was too slow). The next key ends an opening at once.
 - **Only `Esc` leaves a table** (user, 2027-01-01): `←` in the first column did too for a while.
 - **The frame says what the file is** (user, 2027-01-01), as the list's does: name and way in the top
   rule, counts and filter in the bottom one. The lines go to the data. `Enter` on any other cell shows it in the tree.

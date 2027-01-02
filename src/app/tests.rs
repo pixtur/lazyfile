@@ -11690,12 +11690,12 @@ fn what_opens_at_the_bottom_of_the_tree_comes_on_screen() {
     let (row, top) = at(&app);
     app.on_key(key(KeyCode::Right));
     let s = csv_screen(&mut app);
-    assert!(s.contains("few") && s.contains("f2 2") && !s.contains("many"), "just as far as it takes: {s}");
-    assert_eq!(at(&app), (row, top + 3));
+    assert!(s.contains("few") && s.contains("f2 2") && s.contains("▸ many") | s.contains("▾ many") && !s.contains("m0 0"), "as far as it takes to see it and the next line: {s}");
+    assert_eq!(at(&app), (row, top + 4));
     // closed: nothing moves
     app.on_key(key(KeyCode::Left));
     csv_screen(&mut app);
-    assert_eq!(at(&app), (row, top + 3));
+    assert_eq!(at(&app), (row, top + 4));
     // more than fits: near the top, with a little of what is above
     app.on_key(key(KeyCode::Down));
     assert_eq!(tree_at(&app), ".many");
