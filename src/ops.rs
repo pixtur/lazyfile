@@ -54,8 +54,14 @@ pub enum Step {
     /// Deleted for good: cannot be undone.
     Deleted { path: PathBuf },
     /// A file's content replaced (a quick edit saved); the old content is in `backup`,
-    /// `stamp` is the file right after writing.
-    Rewrote { path: PathBuf, backup: PathBuf, stamp: Stamp },
+    /// `stamp` is the file right after writing, `before` with the old content.
+    Rewrote {
+        path: PathBuf,
+        backup: PathBuf,
+        stamp: Stamp,
+        #[serde(default)]
+        before: Option<Stamp>,
+    },
     /// A folder packed into a zip (written, read back and checked); `stamp` is the zip
     /// right after. The folder goes to the trash in the next step.
     Packed { from: PathBuf, to: PathBuf, stamp: Stamp },
@@ -811,6 +817,16 @@ enum Planned {
     Chmod { path: PathBuf, from: u32, to: u32 },
 }
 
+thread_local! {
+    /// Files an undo or redo gave back content they had: their stamp with it then, and since.
+    static AGAIN: std::cell::RefCell<Vec<(PathBuf, Stamp, Stamp)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The stamp of a file with the content it had at `then`, if undoing brought that back since.
+fn stamp_since(path: &Path, then: Stamp) -> Stamp {
+    AGAIN.with(|a| (a.borrow().iter()).filter(|x| x.0 == path).fold(then, |s, (_, was, new)| if *was == s { *new } else { s }))
+}
+
 fn do_step(p: Planned, batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
     if ctx.cancel.load(Ordering::Relaxed) {
         bail!("cancelled");
@@ -898,7 +914,7 @@ fn do_step(p: Planned, batch: &mut Batch, ctx: &mut Ctx) -> Result<()> {
             std::fs::copy(&path, &backup).with_context(|| format!("backup of {}", path.display()))?;
             replace_content(&path, &source)?;
             let stamp = Stamp::of(&path).ok_or_else(|| anyhow!("{} vanished", path.display()))?;
-            Step::Rewrote { path, backup, stamp }
+            Step::Rewrote { path, backup, stamp, before: Some(expect) }
         }
         Planned::Pack(from, to) => {
             if exists(&to) {
@@ -1858,11 +1874,18 @@ fn invert(b: &Batch, out: &mut Batch, ctx: &mut Ctx) -> Result<()> {
             // back to the old bits, if nobody changed them since
             Step::Chmoded { path, from, to } => Planned::Chmod { path: path.clone(), from: *to, to: *from },
             // back to the old content, if nobody changed the file since
-            Step::Rewrote { path, backup, stamp } => {
-                if Stamp::of(path) != Some(*stamp) {
+            Step::Rewrote { path, backup, stamp, before } => {
+                let now = stamp_since(path, *stamp);
+                if Stamp::of(path) != Some(now) {
                     bail!("{} changed since it was saved: not undoing over it", path.display());
                 }
-                Planned::Rewrite { path: path.clone(), source: backup.clone(), expect: *stamp }
+                do_step(Planned::Rewrite { path: path.clone(), source: backup.clone(), expect: now }, out, ctx)?;
+                // (the content is that of then, the date is new: the step before this one is still
+                // the last that changed it)
+                if let (Some(then), Some(new)) = (before, Stamp::of(path)) {
+                    AGAIN.with(|a| a.borrow_mut().push((path.clone(), *then, new)));
+                }
+                continue;
             }
         };
         do_step(planned, out, ctx)?;
@@ -3013,6 +3036,41 @@ mod tests {
         assert_eq!(fs::read_to_string(&f).unwrap(), "new\n");
         // no temporary file left beside it
         assert_eq!(fs::read_dir(&t.root).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn several_saves_of_a_file_are_undone_one_by_one() {
+        let t = setup();
+        let f = t.p("a.txt");
+        let wait = || std::thread::sleep(Duration::from_millis(5));
+        let text = || fs::read_to_string(&f).unwrap();
+        // (all as long: only the date tells them apart)
+        fs::write(&f, "one").unwrap();
+        let save = |s: &str| {
+            wait();
+            t.ok(Request::Write { path: f.clone(), content: s.as_bytes().to_vec(), expect: Stamp::of(&f).unwrap() })
+        };
+        let (two, six, ten) = (save("two"), save("six"), save("ten"));
+        let undo = |b: &Batch| {
+            wait();
+            t.ok(Request::Undo(b.clone()))
+        };
+        let (a, b) = (undo(&ten), undo(&six));
+        assert_eq!(text(), "two");
+        // on and back again
+        let (six, ten) = (undo(&b), undo(&a));
+        assert_eq!(text(), "ten");
+        undo(&ten);
+        undo(&six);
+        undo(&two);
+        assert_eq!(text(), "one");
+        // but not over what something else wrote in between
+        let (two, six) = (save("two"), save("six"));
+        undo(&six);
+        wait();
+        fs::write(&f, "new").unwrap();
+        assert!(t.run(Request::Undo(two)).1.is_some_and(|e| e.contains("changed since it was saved")));
+        assert_eq!(text(), "new");
     }
 
     #[test]
