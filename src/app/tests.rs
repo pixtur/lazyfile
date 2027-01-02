@@ -11928,10 +11928,10 @@ fn a_tree_is_filtered_by_keys_and_values() {
             app.on_key(ch('h'));
         }
     });
-    app.on_key(ch('L'));
+    app.on_key(ch('E'));
     let s = csv_screen(&mut app);
     assert!(s.contains("name   size.w"), "{s}");
-    app.on_key(ch('H'));
+    app.on_key(ch('C'));
     let s = csv_screen(&mut app);
     assert!(s.contains("items \u{e0b6}3×\u{e0b4} [id"), "{s}");
 }
@@ -11982,6 +11982,119 @@ fn a_search_in_the_tree_jumps_completes_and_goes_there() {
     type_text(&mut app, "nowhere");
     app.on_key(key(KeyCode::Enter));
     assert!(csv_screen(&mut app).contains("Not found"));
+}
+
+#[test]
+fn the_vim_keys_go_through_a_tree_by_its_levels() {
+    let text = r#"{"a": {"x": 1, "y": {"deep": {"er": 1}}, "z": 3}, "b": {"lamp": 1}, "c": [{"id": 1, "lamp": "lamp", "in": [{"k": 1}, {"k": 2}]}, {"id": 2, "lamp": "sofa", "in": [{"k": 3}, {"k": 4}]}], "d": "lamp"}"#;
+    let (_d, mut app) = reading_file("x.json", text, "vim");
+    app.on_key(key(KeyCode::Right));
+    let go = |app: &mut App, keys: &str| {
+        keys.chars().for_each(|c| app.on_key(ch(c)));
+        tree_at(app)
+    };
+    let opened = |app: &App| {
+        let Mode::Tree(t) = &app.mode else { panic!("not in the tree") };
+        t.rows.iter().filter(|r| r.open).map(|r| t.json.path(r.node)).collect::<Vec<_>>()
+    };
+    // all closed, with those beside it; the cursor stays
+    assert_eq!(go(&mut app, "gCc"), ".a");
+    assert_eq!(opened(&app), [""; 0]);
+    assert_eq!((go(&mut app, "J"), go(&mut app, "$"), go(&mut app, "J"), go(&mut app, "K"), go(&mut app, "0")), (".b".into(), ".d".into(), ".d".into(), ".c".into(), ".a".into()));
+    // into it, along its level, and out
+    assert_eq!((go(&mut app, "L"), go(&mut app, "$"), go(&mut app, "J"), go(&mut app, "^"), go(&mut app, "H")), (".a.x".into(), ".a.z".into(), ".a.z".into(), ".a.x".into(), ".a".into()));
+    assert_eq!(opened(&app), [".a"], "only left, not closed");
+    // over what is open to the next one; the arrows with Shift do the same
+    let shift = |c| KeyEvent::new(c, KeyModifiers::SHIFT);
+    app.on_key(shift(KeyCode::Down));
+    assert_eq!(tree_at(&app), ".b");
+    app.on_key(shift(KeyCode::Up));
+    app.on_key(shift(KeyCode::Right));
+    assert_eq!(tree_at(&app), ".a.x");
+    app.on_key(shift(KeyCode::Left));
+    assert_eq!(tree_at(&app), ".a");
+    // those beside it opened, not what is in them; all below; Space turns one
+    go(&mut app, "e");
+    assert_eq!(opened(&app), [".a", ".b", ".c"]);
+    go(&mut app, "E");
+    assert_eq!(opened(&app), [".a", ".a.y", ".a.y.deep", ".b", ".c"]);
+    go(&mut app, "C ");
+    assert_eq!(opened(&app), [".a", ".b", ".c"]);
+    // rows of a table are a level, too
+    assert_eq!((go(&mut app, "JJL"), go(&mut app, "J"), go(&mut app, "H")), (".c[0]".into(), ".c[1]".into(), ".c".into()));
+    assert_eq!((go(&mut app, "LL"), go(&mut app, "J"), go(&mut app, "H")), (".c[0].in[0]".into(), ".c[0].in[1]".into(), ".c[0]".into()));
+    // by half pages and pages, and by lines with Ctrl
+    let ctrl = |app: &mut App, c| {
+        app.on_key(KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL));
+        tree_at(app)
+    };
+    go(&mut app, "g");
+    assert_eq!((ctrl(&mut app, 'n'), ctrl(&mut app, 'p')), (".a.x".into(), ".a".into()));
+    // (the names of a table are no line to stop at: twice, to be back at the top)
+    for (down, up) in [('d', 'u'), ('f', 'b')] {
+        assert_ne!(ctrl(&mut app, down), ".a");
+        ctrl(&mut app, up);
+        assert_eq!(ctrl(&mut app, up), ".a");
+    }
+    // n and N: what was looked for last, round at the ends; a row of a table is one place
+    go(&mut app, "n");
+    assert!(app.message.as_ref().unwrap().0.contains("Nothing looked for yet"));
+    app.on_key(ch('/'));
+    type_text(&mut app, "lamp");
+    app.on_key(key(KeyCode::Enter));
+    let first = tree_at(&app);
+    let mut seen = vec![first.clone()];
+    while seen.len() < 9 {
+        let at = go(&mut app, "n");
+        if at == first {
+            break;
+        }
+        seen.push(at);
+    }
+    assert_eq!(seen, [".b.lamp", ".c[0]", ".c[1]", ".d"]);
+    assert_eq!((go(&mut app, "N"), go(&mut app, "N")), (".d".into(), ".c[1]".into()));
+    go(&mut app, "y");
+    assert_eq!(app.edit_clip, ".c[1]");
+}
+
+#[test]
+fn the_commander_keys_go_through_a_tree_by_its_levels_too() {
+    let text = r#"{"a": {"x": 1, "y": {"deep": 1}, "z": 3}, "b": {"lamp": 1}, "c": [{"id": 1, "name": "lamp"}, {"id": 2, "name": "sofa"}], "d": "lamp"}"#;
+    let (_d, mut app) = reading_file("x.json", text, "commander");
+    app.on_key(key(KeyCode::Right));
+    let shift = |app: &mut App, c| {
+        app.on_key(KeyEvent::new(c, KeyModifiers::SHIFT));
+        tree_at(app)
+    };
+    let open = |app: &App| {
+        let Mode::Tree(t) = &app.mode else { panic!("not in the tree") };
+        t.rows.iter().filter(|r| r.open && t.json.parents(r.node).len() == 1).count()
+    };
+    // the whole level closed and opened; along it
+    app.on_key(ch('L'));
+    assert_eq!((open(&app), tree_at(&app)), (0, ".a".into()));
+    app.on_key(ch('L'));
+    assert_eq!(open(&app), 3);
+    assert_eq!((shift(&mut app, KeyCode::Down), shift(&mut app, KeyCode::End), shift(&mut app, KeyCode::Up), shift(&mut app, KeyCode::Home)), (".b".into(), ".d".into(), ".c".into(), ".a".into()));
+    // Backspace: out, leaving it open; Space opens and closes
+    app.on_key(key(KeyCode::Right));
+    assert_eq!(tree_at(&app), ".a.x");
+    app.on_key(key(KeyCode::Backspace));
+    assert_eq!((open(&app), tree_at(&app)), (3, ".a".into()));
+    app.on_key(ch(' '));
+    assert_eq!(open(&app), 2);
+    // while something is typed they are part of it
+    type_text(&mut app, "b L");
+    assert!(matches!(&app.mode, Mode::Tree(t) if t.filter.text() == "b L"));
+    (0..3).for_each(|_| app.on_key(key(KeyCode::Backspace)));
+    type_text(&mut app, "lamp");
+    app.on_key(key(KeyCode::Enter));
+    let first = tree_at(&app);
+    assert!(csv_screen(&mut app).contains("next match"));
+    app.on_key(key(KeyCode::F(3)));
+    assert_ne!(tree_at(&app), first);
+    assert!(app.message.as_ref().unwrap().0.starts_with("Match "));
+    assert_eq!(shift(&mut app, KeyCode::F(3)), first);
 }
 
 #[test]

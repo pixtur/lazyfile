@@ -96,6 +96,10 @@ a file shows as text.
   there, in the middle of the screen, without going into the table. Tables stay tables then.
 - **Scrolling, opening and closing in the tree move** (user, 2027-01-02), as long as going
   into a folder (`transition_ms`; half as long again was too slow). The next key ends an opening at once.
+- **The vim keys of a tree are those of `jless`** (a tester, 2027-01-02), so `c` `C` close and copying the
+  path is on `y`. Only `Enter` on a table differs: it goes into it, `Space` opens and closes.
+  The commander scheme has the same where letters go into the search (user, 2027-01-02): `Shift` with
+  `↑` `↓` `Home` `End` stays on the level, `L` turns all of it, `F3` as when finding in a text.
 - **Only `Esc` leaves a table** (user, 2027-01-01): `←` in the first column did too for a while.
 - **The frame says what the file is** (user, 2027-01-01), as the list's does: name and way in the top
   rule, counts and filter in the bottom one. The lines go to the data. `Enter` on any other cell shows it in the tree.

@@ -149,7 +149,7 @@ impl App {
 
     /// Ctrl+N / Ctrl+P: as ↓ / ↑ wherever those go through a list of matches while
     /// typing (the list and its filter, `/` in a file being read, the search, the command
-    /// line), as in vim's completion, fzf and the shell.
+    /// line, a table or tree), as in vim's completion, fzf and the shell.
     /// Not in dialogs and quick edit; a binding of them in the config still wins.
     fn next_previous(&self, k: KeyEvent) -> KeyEvent {
         let code = match k.code {
@@ -158,7 +158,7 @@ impl App {
             _ => return k,
         };
         // (not the jump list: Ctrl+N makes a new folder there, as F7)
-        let lists = matches!(self.mode, Mode::Normal | Mode::Search(_) | Mode::Command);
+        let lists = matches!(self.mode, Mode::Normal | Mode::Search(_) | Mode::Command | Mode::Tree(_) | Mode::Table(_));
         let bound = matches!(self.mode, Mode::Normal) && !self.filtering && self.keymap.lookup(&k).is_some();
         if k.modifiers != KeyModifiers::CONTROL || !lists || bound {
             return k;

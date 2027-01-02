@@ -23,6 +23,10 @@
   that tables can do; those inside the cells of others show below. `→` on
   a row opens the lists in it right there, and on `show 8 more…` the other rows. While searching, `↑` `↓` go from match to match,
   `Tab` completes the word and `Enter` goes there, with all lines around it. `.jsonl` files mostly are one at once. Files with a mistake say in which line.
+- With the vim keys, JSON trees have those of `jless`: `H` `J` `K` `L` go by levels, `0` `$` to the first and last
+  line of one, `e` `c` open and close all beside, `E` `C` all below, `n` `N` go to the next match, `y` copies the path.
+  In the commander scheme: `Shift+↑` `↓` `Home` `End`, `Backspace` to what a line is in, `L` for the whole level,
+  `F3` for the next match.
 - `F` (vim: `f`, `:full_width`) reads a file over the whole width, without the list.
 - `V` (vim: `v`, `:raw`) switches between the table and the file as it is written; the same for
   JSON, Markdown and HTML.
