@@ -19,7 +19,7 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
     };
     let way = t.node().map_or(String::new(), |n| t.json.path(n));
     let hint = if t.typing || !t.filter.text().is_empty() { t.hint() } else if app.cfg.vim_keys() { "/ finds keys and values" } else { "type to find keys and values" };
-    let working = (if t.working { "working…" } else { "" }.to_string(), YELLOW, 1);
+    let working = (if t.edit.as_ref().is_some_and(|e| e.saving) { "saving…" } else if t.working { "working…" } else { "" }.to_string(), YELLOW, 1);
     // (what is in an object or a list is in the tree)
     let plain = t.node().filter(|&n| !t.json.opens(n));
     let value = plain.map_or((String::new(), TEXT), |n| (t.json.value(n), t.json.color(n)));
@@ -45,6 +45,14 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
         f.render_widget(Paragraph::new(Line::styled("Not found. Esc shows all", fg(OVERLAY0))), text);
     } else if let Some(k) = lines.iter().position(|l| l.1 == Some(t.row)) {
         draw_bar(f, Rect { y: body.y + k as u16, height: 1, ..body }, &t.rows[t.row]);
+        // its text being edited, right there
+        if let Some(e) = &t.edit {
+            let least = (e.input.chars.iter().collect::<String>().width() + 2).clamp(12, width.max(12)) as u16;
+            let x = (body.x + t.json.value_at(&t.rows[t.row]) as u16).min(body.right().saturating_sub(least)).max(body.x);
+            let at = Rect { x, y: body.y + k as u16, width: least.min(body.right() - x), height: 1 };
+            f.render_widget(ratatui::widgets::Clear, at);
+            f.render_widget(Paragraph::new(super::footer::input_line(&e.input, at.width as usize)).style(Style::default().bg(blend(LAVENDER, BASE, 0.2))), at);
+        }
     }
     let (len, top) = (t.rows.len(), t.top);
     for (k, at) in lines.iter().enumerate().filter_map(|(k, l)| Some((k, l.1?))) {

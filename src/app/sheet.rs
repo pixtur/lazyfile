@@ -69,12 +69,36 @@ pub struct Sheet {
     pub edit: Option<CellEdit>,
 }
 
+/// A file to be edited, as it is on the disk: where it really is, its stamp, and whether it starts
+/// with a byte order mark. An error if it is too big or no longer what is shown.
+pub(super) fn on_disk(preview: &crate::preview::Preview, shown: &str, most: u64) -> Result<(PathBuf, ops::Stamp, bool), String> {
+    let path = ops::real_path(&preview.path).map_err(|e| format!("Can't edit this: {e}"))?;
+    let size = std::fs::metadata(&path).map_err(|e| format!("Can't edit this: {e}"))?.len();
+    if size > most {
+        return Err(format!("Too big to edit here ({}, at most {}: edit_max_bytes)", listing::human_size(size), listing::human_size(most)));
+    }
+    let stamp = ops::Stamp::of(&path).ok_or("Can't read the file")?;
+    let bytes = std::fs::read(&path).map_err(|e| format!("Can't read the file: {e}"))?;
+    let bom = bytes.starts_with(BOM);
+    if &bytes[if bom { BOM.len() } else { 0 }..] != shown.as_bytes() {
+        return Err("The file changed on disk: Esc, then → again shows it as it is now".into());
+    }
+    Ok((path, stamp, bom))
+}
+
 #[derive(Clone)]
 pub struct CellEdit {
     pub input: TextInput,
-    was: String,
+    pub(super) was: String,
     /// Enter was pressed, and the file isn't written yet.
     pub saving: bool,
+}
+
+impl CellEdit {
+    /// All of it selected: typing replaces it, an arrow goes into it.
+    pub(super) fn new(was: String) -> CellEdit {
+        CellEdit { input: TextInput::with_selected(&was, 0, usize::MAX), was, saving: false }
+    }
 }
 
 /// A number for the next question to a worker.
@@ -192,19 +216,7 @@ impl Sheet {
     /// The file, if it is still as shown here: where it is, its stamp, and whether it starts
     /// with a byte order mark.
     fn on_disk(&self, most: u64) -> Result<(PathBuf, ops::Stamp, bool), String> {
-        let path = ops::real_path(&self.preview.path).map_err(|e| format!("Can't edit this: {e}"))?;
-        let size = std::fs::metadata(&path).map_err(|e| format!("Can't edit this: {e}"))?.len();
-        if size > most {
-            return Err(format!("Too big to edit here ({}, at most {}: edit_max_bytes)", listing::human_size(size), listing::human_size(most)));
-        }
-        let stamp = ops::Stamp::of(&path).ok_or("Can't read the file")?;
-        let bytes = std::fs::read(&path).map_err(|e| format!("Can't read the file: {e}"))?;
-        let bom = bytes.starts_with(BOM);
-        let shown = self.preview.json.as_ref().map_or_else(|| self.table().text(), |j| j.text());
-        if &bytes[if bom { BOM.len() } else { 0 }..] != shown.as_bytes() {
-            return Err("The file changed on disk: Esc, then → again shows it as it is now".into());
-        }
-        Ok((path, stamp, bom))
+        on_disk(&self.preview, self.preview.json.as_ref().map_or_else(|| self.table().text(), |j| j.text()), most)
     }
 
     /// The file's text with `new` in the cursor's cell.
@@ -725,7 +737,16 @@ impl App {
     }
 
     pub(super) fn editing_cell(&self) -> bool {
-        matches!(&self.mode, Mode::Table(s) if s.edit.is_some())
+        matches!(&self.mode, Mode::Table(s) if s.edit.is_some()) || matches!(&self.mode, Mode::Tree(t) if t.edit.is_some())
+    }
+
+    /// The text being edited, of a cell or of a value in the tree.
+    fn cell_edit(&mut self) -> Option<&mut Option<CellEdit>> {
+        match &mut self.mode {
+            Mode::Table(s) => Some(&mut s.edit),
+            Mode::Tree(t) => Some(&mut t.edit),
+            _ => None,
+        }
     }
 
     /// Enter on a cell: into the table in it, else its text is edited right there.
@@ -745,17 +766,17 @@ impl App {
         }
         match s.to_edit().and_then(|text| s.on_disk(most).map(|_| text)) {
             // (all of it selected: typing replaces it, an arrow goes into it)
-            Ok(was) => s.edit = Some(CellEdit { input: TextInput::with_selected(&was, 0, usize::MAX), was, saving: false }),
+            Ok(was) => s.edit = Some(CellEdit::new(was)),
             Err(why) => self.info(why),
         }
     }
 
-    fn on_cell_key(&mut self, k: KeyEvent) {
-        let Mode::Table(s) = &mut self.mode else { return };
-        let Some(e) = &mut s.edit else { return };
+    pub(super) fn on_cell_key(&mut self, k: KeyEvent) {
+        let Some(edit) = self.cell_edit() else { return };
+        let Some(e) = edit else { return };
         match k.code {
             _ if e.saving => {}
-            KeyCode::Esc => s.edit = None,
+            KeyCode::Esc => *edit = None,
             KeyCode::Enter => self.save_cell(),
             _ => _ = e.input.on_key(k),
         }
@@ -764,14 +785,18 @@ impl App {
     /// The edited cell into the file, as quick edit saves: journaled, the old file kept for undo.
     fn save_cell(&mut self) {
         let most = self.cfg.edit_max_bytes;
-        let Mode::Table(s) = &mut self.mode else { return };
-        let Some(e) = &s.edit else { return };
+        let Some(edit) = self.cell_edit() else { return };
+        let Some(e) = edit else { return };
         let new = e.input.text();
         if new == e.was {
-            s.edit = None;
+            *edit = None;
             return self.info("Nothing changed");
         }
-        let made = s.on_disk(most).and_then(|d| Ok((d, s.with_cell(&new)?)));
+        let made = match &self.mode {
+            Mode::Table(s) => s.on_disk(most).and_then(|d| Ok((d, s.with_cell(&new)?))),
+            Mode::Tree(t) => t.with_value(&new, most),
+            _ => return,
+        };
         let ((path, expect, bom), text) = match made {
             Ok(m) => m,
             Err(why) => return self.fail(why),
@@ -781,9 +806,7 @@ impl App {
         self.send(Request::Write { path, content, expect });
         // (not even tried, on a read-only drive: said so)
         let sent = self.pending > pending;
-        if let Mode::Table(s) = &mut self.mode
-            && let Some(e) = &mut s.edit
-        {
+        if let Some(Some(e)) = self.cell_edit() {
             e.saving = sent;
         }
     }
@@ -791,21 +814,17 @@ impl App {
     /// Operations ended: `written` are the files that have other content now. A table or tree of
     /// one of them shows it; where too much is another for that, it is left.
     pub(super) fn inside_written(&mut self, written: &[PathBuf], saved: bool) {
-        let shown = match &mut self.mode {
-            Mode::Table(s) => {
-                if let Some(e) = &mut s.edit {
-                    e.saving = false;
-                }
-                s.preview.clone()
-            }
+        if let Some(Some(e)) = self.cell_edit() {
+            e.saving = false;
+        }
+        let shown = match &self.mode {
+            Mode::Table(s) => s.preview.clone(),
             Mode::Tree(t) => t.preview.clone(),
             _ => return,
         };
         let Some(path) = ops::real_path(&shown.path).ok().filter(|p| written.contains(p)) else { return };
-        if let Mode::Table(s) = &mut self.mode
-            && saved
-        {
-            s.edit = None;
+        if let Some(edit) = self.cell_edit().filter(|_| saved) {
+            *edit = None;
         }
         self.below = None;
         let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
@@ -1015,15 +1034,21 @@ impl App {
         self.info(if self.raw { "Raw: files as they are written" } else { "CSV files as tables, JSON as a tree, Markdown and HTML as pages" });
     }
 
+    /// Pasted text goes into the cell or value being edited. False: there is none.
+    pub(super) fn paste_in_cell(&mut self, t: &str) -> bool {
+        let Some(Some(e)) = self.cell_edit() else { return false };
+        if !e.saving {
+            e.input.insert_str(&t.trim_end_matches(['\r', '\n']).replace("\r\n", " ").replace(char::is_control, " "));
+        }
+        true
+    }
+
     /// Pasted text is looked for, or goes into the cell being edited.
     pub(super) fn paste_in_sheet(&mut self, t: &str) {
-        let Mode::Table(s) = &mut self.mode else { return };
-        if let Some(e) = &mut s.edit {
-            if !e.saving {
-                e.input.insert_str(&t.trim_end_matches(['\r', '\n']).replace("\r\n", " ").replace(char::is_control, " "));
-            }
+        if self.paste_in_cell(t) {
             return;
         }
+        let Mode::Table(s) = &mut self.mode else { return };
         s.filter.insert_str(&t.replace(char::is_control, " "));
         self.sheet_rows(false);
     }

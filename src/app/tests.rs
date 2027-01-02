@@ -11599,6 +11599,63 @@ fn back_and_forward_through_the_tables_of_a_json_file() {
 }
 
 #[test]
+fn enter_edits_a_value_in_a_json_tree() {
+    for keys in ["commander", "vim"] {
+        let text = r#"{"name": "a lamp", "size": 12, "on": null, "tags": [], "more": {"x": 1}}"#;
+        let (d, mut app) = reading_file("x.json", text, keys);
+        let file = root(&d).join("x.json");
+        let on_disk = || std::fs::read_to_string(&file).unwrap();
+        app.on_key(key(KeyCode::Right));
+        let s = csv_screen(&mut app);
+        assert!(tree_at(&app) == ".name" && s.contains("enter edit"), "{s}");
+        let edit = |app: &mut App, new: &str| {
+            app.on_key(key(KeyCode::Enter));
+            type_text(app, new);
+            let s = csv_screen(app);
+            assert!(s.contains("enter save") && s.contains(new), "{s}");
+            app.on_key(key(KeyCode::Enter));
+            settle(app);
+        };
+        // (letters are text now, not commands)
+        edit(&mut app, "q\"U");
+        assert_eq!(on_disk(), text.replace("a lamp", "q\\\"U"));
+        assert!(tree_at(&app) == ".name" && csv_screen(&mut app).contains("name q\"U"));
+        // Esc: as it was
+        app.on_key(key(KeyCode::Enter));
+        type_text(&mut app, "no");
+        app.on_key(key(KeyCode::Esc));
+        assert!(matches!(&app.mode, Mode::Tree(t) if t.edit.is_none()));
+        // a number stays one
+        app.on_key(key(KeyCode::Down));
+        edit(&mut app, "big");
+        assert!(app.message.as_ref().unwrap().0.contains("is no number"));
+        app.on_key(key(KeyCode::Esc));
+        edit(&mut app, "13.5");
+        assert!(on_disk().contains(r#""size": 13.5,"#));
+        // undone one by one, and again
+        let (undo, redo) = if keys == "vim" { ('u', 'Y') } else { ('U', 'Y') };
+        for (c, size) in [(undo, "12"), (redo, "13.5"), (undo, "12"), (undo, "12")] {
+            app.on_key(ch(c));
+            settle(&mut app);
+            assert!(on_disk().contains(&format!(r#""size": {size},"#)) && csv_screen(&mut app).contains(&format!("size {size}")));
+        }
+        assert_eq!(on_disk(), text);
+        // what holds others opens, an empty list isn't edited
+        (0..2).for_each(|_| app.on_key(key(KeyCode::Down)));
+        app.on_key(key(KeyCode::Enter));
+        assert!(tree_at(&app) == ".tags" && matches!(&app.mode, Mode::Tree(t) if t.edit.is_none()));
+        // changed meanwhile: not written over
+        app.on_key(key(KeyCode::Home));
+        app.on_key(key(KeyCode::Enter));
+        std::fs::write(&file, "{}").unwrap();
+        type_text(&mut app, "new");
+        app.on_key(key(KeyCode::Enter));
+        settle(&mut app);
+        assert!(on_disk() == "{}" && app.message.as_ref().unwrap().0.contains("changed on disk"));
+    }
+}
+
+#[test]
 fn back_leads_to_what_was_looked_for_in_a_tree() {
     let (_d, mut app) = reading_file("x.json", r#"{"one": {"lamp": 1}, "two": {"lamp": 2}, "three": 3}"#, "vim");
     app.on_key(key(KeyCode::Right));

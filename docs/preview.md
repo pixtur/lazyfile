@@ -131,7 +131,9 @@ scheme, where letters are looked for, `L`, `Space` and `Backspace` do this only 
 | `→` | `L` (`Shift+→`) | to the first line inside (`L` opens it first, `→` once more goes there) |
 | `L` | `e` `c` | open or close this one and all beside it (`L` by turns) |
 | `Ctrl+→` `←` (macOS: `Shift`) | `E` `C` | open or close this one and everything below it |
-| `Space` | `Space` | open or close. So does `Enter`, except on a table, which it goes into |
+| `Space` | `Space` | open or close. So does `Enter`, except on a table, which it goes into, and on a single value, which it edits |
+| `Enter` | `Enter` | on a single value: edit it, as [a cell](#editing-a-cell) |
+| `U` `Y` | `u` `Y` | undo and redo, as in the list |
 | `F3` `Shift+F3` | `n` `N` (`F3` `Shift+F3`) | after a search ended with `Enter`: the next and previous match, round at the ends |
 | `Home` `End` | `g` `G` | the first and last line of all |
 | `Alt+←` `→` | `Alt+h` `l` | back and forward: see below |

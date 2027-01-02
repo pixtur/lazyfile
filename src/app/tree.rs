@@ -48,6 +48,8 @@ pub struct Tree {
     pub kept: Option<Box<sheet::Sheet>>,
     /// The table of the whole file this was opened from.
     from: Option<Box<sheet::Sheet>>,
+    /// The cursor's value is being edited.
+    pub edit: Option<sheet::CellEdit>,
 }
 
 /// What opens or closes, line by line, below the line `after`.
@@ -94,7 +96,7 @@ impl Tree {
     fn new(preview: Arc<crate::preview::Preview>) -> Option<Tree> {
         let json = preview.json.clone()?;
         let open = json.first_open();
-        let mut t = Tree { preview, json, open, shown: HashMap::new(), flipped: HashSet::new(), filter: TextInput::new(""), typing: false, found: None, rows: Arc::default(), row: 0, top: 0, follow: true, unfolded: None, center: false, still: true, glide: None, fold: None, go: false, working: false, asked: 0, last: None, kept: None, from: None };
+        let mut t = Tree { preview, json, open, shown: HashMap::new(), flipped: HashSet::new(), filter: TextInput::new(""), typing: false, found: None, rows: Arc::default(), row: 0, top: 0, follow: true, unfolded: None, center: false, still: true, glide: None, fold: None, go: false, working: false, asked: 0, last: None, kept: None, from: None, edit: None };
         t.lay();
         Some(t)
     }
@@ -449,6 +451,18 @@ impl Tree {
         (self.glide, self.fold, self.unfolded) = (None, None, None);
     }
 
+    /// The cursor is on a single value in a line of its own.
+    pub fn plain(&self) -> Option<u32> {
+        let r = self.rows.get(self.row).filter(|r| r.part == Part::Value)?;
+        (!matches!(self.json.kind(r.node), crate::json::Kind::Object | crate::json::Kind::List)).then_some(r.node)
+    }
+
+    /// The file with another value under the cursor, if that can be, and where it goes.
+    pub(super) fn with_value(&self, new: &str, most: u64) -> Result<((std::path::PathBuf, crate::ops::Stamp, bool), String), String> {
+        let at = sheet::on_disk(&self.preview, self.json.text(), most)?;
+        Ok((at, self.json.with_value(self.plain().ok_or("Nothing there")?, new)?))
+    }
+
     /// The line in the file the cursor is on.
     fn line(&self) -> usize {
         self.node().map_or(0, |n| self.json.line_of(n))
@@ -746,12 +760,30 @@ impl App {
 
     /// A click on a line goes there; once there, it opens or closes it, or goes into the table.
     pub(super) fn click_tree(&mut self, row: usize) {
+        if self.editing_cell() {
+            return self.info("Enter saves the value, Esc leaves it as it was");
+        }
         let Mode::Tree(t) = &mut self.mode else { return };
         if t.row == row {
             return if t.turns() || t.rows.get(row).is_some_and(|r| r.part == Part::Value) { self.turn_tree() } else { _ = self.enter_below() };
         }
         if t.rows.get(row).is_some_and(|r| !matches!(r.part, Part::Names | Part::Pad)) {
             (t.row, t.follow) = (row, true);
+        }
+    }
+
+    /// A single value: its text is edited right there. Else opened or closed.
+    fn edit_value(&mut self) {
+        let most = self.cfg.edit_max_bytes;
+        let Mode::Tree(t) = &mut self.mode else { return };
+        let Some(n) = t.plain() else { return self.turn_tree() };
+        let was = t.json.value(n);
+        if was.contains(char::is_control) {
+            return self.info("This value has several lines or tabs: F4 edits the file");
+        }
+        match sheet::on_disk(&t.preview, t.json.text(), most) {
+            Ok(_) => t.edit = Some(sheet::CellEdit::new(was)),
+            Err(why) => self.info(why),
         }
     }
 
@@ -867,6 +899,9 @@ impl App {
     }
 
     pub(super) fn on_tree_key(&mut self, k: KeyEvent) {
+        if self.editing_cell() {
+            return self.on_cell_key(k);
+        }
         if self.on_place_key(k) {
             return;
         }
@@ -892,7 +927,8 @@ impl App {
                 'v' => (KeyCode::Char('V'), false),
                 'f' => (KeyCode::Char('F'), false),
                 'q' => (KeyCode::Char('Q'), false),
-                'V' | 'F' | 'Q' => (k.code, false),
+                'u' => (KeyCode::Char('U'), false),
+                'V' | 'F' | 'Q' | 'U' | 'Y' => (k.code, false),
                 _ => return,
             },
             c => (c, ctrl || mac && k.modifiers.contains(KeyModifiers::SHIFT)),
@@ -933,13 +969,15 @@ impl App {
             }
             KeyCode::Enter => {
                 if !self.enter_below() {
-                    self.turn_tree();
+                    self.edit_value();
                 }
             }
             KeyCode::Char('c') if ctrl => self.copy_from_tree(false),
             KeyCode::Char('C') if plain && !typing => self.copy_from_tree(true),
             KeyCode::Char('F') if plain && !typing => self.toggle_full(),
             KeyCode::Char('V') if plain && !typing => self.toggle_raw(),
+            KeyCode::Char('U') if plain && !typing => self.undo_last(),
+            KeyCode::Char('Y') if plain && !typing => self.redo_last(),
             KeyCode::F(10) => self.quit_from_inside(),
             KeyCode::Char('q') if ctrl => self.quit_from_inside(),
             KeyCode::Char('Q') if plain && !typing => self.quit_from_inside(),
@@ -979,6 +1017,9 @@ impl App {
     }
 
     pub(super) fn paste_in_tree(&mut self, s: &str) {
+        if self.paste_in_cell(s) {
+            return;
+        }
         let Mode::Tree(t) = &mut self.mode else { return };
         t.filter.insert_str(&s.replace(char::is_control, " "));
         self.filter_tree();

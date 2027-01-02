@@ -971,6 +971,12 @@ impl Json {
         Line::from(spans)
     }
 
+    /// Where the value starts in the line of a single one.
+    pub fn value_at(&self, r: &Row) -> usize {
+        let name = if self.nodes[r.node as usize].key == NONE { r.at.to_string().len().max(r.pad as usize) } else { crate::table::shown(&self.key(r.node)).width() };
+        BAR + 2 * usize::from(r.depth.min(DEEPEST)) + 2 + name + 1
+    }
+
     /// A line of a table that stands in the tree.
     fn table_line(&self, r: &Row, width: usize) -> Vec<Span<'static>> {
         if r.part == Part::Pad {

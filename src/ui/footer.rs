@@ -123,7 +123,7 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
         }
     }
     // inside a file, once the way led somewhere: back and forward
-    let editing = matches!(&app.mode, Mode::Table(s) if s.edit.is_some());
+    let editing = matches!(&app.mode, Mode::Table(s) if s.edit.is_some()) || matches!(&app.mode, Mode::Tree(t) if t.edit.is_some());
     if let (true, false) | (false, true) | (true, true) = app.places.there()
         && matches!(app.mode, Mode::Table(_) | Mode::Tree(_))
         && !editing
@@ -143,8 +143,18 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
     {
         hints.insert(1, (if app.cfg.vim_keys() && !s.typing { "n N" } else { "tab" }.into(), "next match".into()));
     }
+    // a tree: a single value
+    if let Mode::Tree(t) = &app.mode
+        && t.edit.is_none()
+        && t.found.is_none()
+        && !t.typing
+        && t.plain().is_some()
+    {
+        hints.insert(1, ("enter".into(), "edit".into()));
+    }
     // a tree: on from the match that was gone to
     if let Mode::Tree(t) = &app.mode
+        && t.edit.is_none()
         && t.last.is_some()
         && t.found.is_none()
         && !t.typing
@@ -850,6 +860,8 @@ pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
         } else {
             &[("type", "filter"), ("space", "select"), ("S", "sort"), ("A", "avg/sum"), ("ctrl-←→", "width"), ("F", "full"), ("V", "raw"), ("ctrl-c", "copy"), ("C", "column"), ("esc", "back")]
         }
+    } else if matches!(&app.mode, Mode::Tree(t) if t.edit.is_some()) {
+        &[("enter", "save"), ("esc", "cancel"), ("ctrl-u", "clear")]
     } else if let Mode::Tree(t) = &app.mode {
         let rows = t.table().is_some();
         match (app.cfg.vim_keys(), rows) {
