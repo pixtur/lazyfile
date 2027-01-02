@@ -11332,6 +11332,15 @@ fn on_the_names_columns_are_selected_copied_and_closed() {
         println!("{s}");
     }
     assert!(s.contains("list.csv  price ") && s.contains("item    ‹ ›  note") && !s.contains("12.5"), "{s}");
+    assert!(s.contains("lamp      │  blue and tall") && s.contains("chair     │ "), "a line where it is: {s}");
+    // the mark after a name is on the cursor's ground, too
+    app.on_key(key(KeyCode::Left));
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(130, 24)).unwrap();
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    let b = term.backend().buffer();
+    let x = (0..130).find(|&x| b[(x, 1)].symbol() == "‹").unwrap();
+    assert_eq!((b[(x, 1)].bg, b[(x + 1, 1)].bg == crate::theme::LAVENDER), (crate::theme::LAVENDER, false));
+    app.on_key(key(KeyCode::Right));
     app.on_key(ch(' '));
     app.on_key(ch(' '));
     app.message = None;

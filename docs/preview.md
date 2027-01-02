@@ -77,7 +77,7 @@ The rows stay where they are, also when they are sorted by this column.
 - Up to 1 MB (`edit_max_bytes` in the [config](config.md), as for quick edit), and only UTF-8. Cells with
   several lines, rows and columns are for `F4`.
 
-A closed column is only a `›` in the line of the names; with the cursor there, the frame has its name.
+A closed column is only a `›` in the line of the names and a faint line below it; with the cursor there, the frame has its name.
 
 A click on a cell goes there, one on a column's name sorts by it, one on the `‹` after it closes the
 column, one on `›` opens it again, one on the average shows the sum.

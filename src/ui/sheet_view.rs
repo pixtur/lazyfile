@@ -239,9 +239,20 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
     for (r, _) in folds.iter().filter(|(r, c)| s.shapes[*c] != crate::table::Shape::Closed && r.width == 1) {
         f.buffer_mut()[(r.x, r.y)].set_symbol("‹").set_fg(blend(OVERLAY0, BASE, 0.6));
     }
-    for &(_, x, w) in places.iter().filter(|p| s.cols.contains(&p.0)) {
+    // closed columns: a faint line down the rows
+    for &(_, x, _) in places.iter().filter(|p| s.shapes[p.0] == crate::table::Shape::Closed && p.1 < body.right()) {
+        for k in (0..rows.len()).filter(|&k| rows[k].is_some()) {
+            f.buffer_mut()[(x, body.y + k as u16)].set_symbol("│").set_fg(blend(OVERLAY0, BASE, 0.4));
+        }
+    }
+    // (a name's ground goes on below the mark after it)
+    let name = |c: usize, x: u16, w: u16| {
+        let mark = u16::from(s.shapes[c] != crate::table::Shape::Closed);
+        Rect { x, y: whole.y, width: (w + mark).min(body.right().saturating_sub(x)), height: 1 }
+    };
+    for &(c, x, w) in places.iter().filter(|p| s.cols.contains(&p.0)) {
         let width = w.min(body.right().saturating_sub(x));
-        f.buffer_mut().set_style(Rect { x, y: whole.y, width, height: 1 }, fg(YELLOW).bg(blend(YELLOW, BASE, 0.28)));
+        f.buffer_mut().set_style(name(c, x, w), fg(YELLOW).bg(blend(YELLOW, BASE, 0.28)));
         f.buffer_mut().set_style(Rect { x, y: body.y, width, height: foot - body.y }, Style::default().bg(blend(YELLOW, BASE, 0.12)));
     }
     // selected rows tinted, their cells in the cursor's column (what the sum is of) more so
@@ -254,17 +265,17 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
     }
     // the cursor: its row faintly, its cell and the column's name clearly
     if s.head {
-        for (_, x, w) in places.into_iter().filter(|p| p.0 == s.col) {
-            f.buffer_mut().set_style(Rect { x, y: whole.y, width: w.min(body.right().saturating_sub(x)), height: 1 }, fg(BASE).bg(if s.cols.contains(&s.col) { YELLOW } else { LAVENDER }));
+        for (c, x, w) in places.into_iter().filter(|p| p.0 == s.col) {
+            f.buffer_mut().set_style(name(c, x, w), fg(BASE).bg(if s.cols.contains(&s.col) { YELLOW } else { LAVENDER }));
         }
     } else if (s.top..s.top + h).contains(&s.row) && !empty {
         let y = body.y + (stuck.lines_above + s.row - s.top) as u16;
         let on_picked = s.table_row().is_some_and(|r| picked.contains(&(r as u32)));
         let bg = if on_picked { blend(YELLOW, BASE, 0.22) } else { blend(SURFACE0, BASE, 0.6) };
         f.buffer_mut().set_style(Rect { y, height: 1, ..body }, Style::default().bg(bg));
-        for (_, x, w) in places.into_iter().filter(|p| p.0 == s.col) {
+        for (c, x, w) in places.into_iter().filter(|p| p.0 == s.col) {
             f.buffer_mut().set_style(Rect { x, y, width: w, height: 1 }, fg(BASE).bg(LAVENDER));
-            f.buffer_mut().set_style(Rect { x, y: area.y, width: w, height: 1 }, Style::default().underlined());
+            f.buffer_mut().set_style(name(c, x, w), Style::default().underlined());
         }
     }
     // its text being edited: right there, over what is beside it where that is longer
