@@ -47,7 +47,7 @@ pub struct Config {
     /// the second is held back. 0 turns that off.
     pub keyboard_guard_ms: u64,
     /// Into and out of folders, the new list slides in and the old one fades out; panels ease
-    /// into place when the layout changes.
+    /// into place when the layout changes; a JSON tree scrolls, opens and closes smoothly.
     pub transitions: bool,
     /// How long going into a folder takes (ms); a layout change takes half again as long.
     pub transition_ms: u64,

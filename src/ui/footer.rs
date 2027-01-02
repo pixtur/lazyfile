@@ -786,6 +786,8 @@ pub(crate) fn mode_hints(app: &App) -> &'static [(&'static str, &'static str)] {
     } else if let Mode::Tree(t) = &app.mode {
         let rows = t.table().is_some();
         match (app.cfg.vim_keys(), rows) {
+            _ if !t.hint().is_empty() => &[("↑↓", "matches"), ("enter", "go there"), ("tab", "complete"), ("esc", "all lines")],
+            _ if t.found.is_some() => &[("↑↓", "matches"), ("enter", "go there"), ("→ ←", "open / close"), ("esc", "all lines")],
             (true, _) if t.typing => &[("type", "find"), ("enter", "done"), ("esc", "clear")],
             (true, true) => &[("/", "find"), ("enter", "into the table"), ("l h", "open / close"), ("L H", "all below"), ("f", "full"), ("v", "raw"), ("ctrl-c", "copy"), ("c", "copy path"), ("f4", "edit"), ("esc", "back")],
             (true, false) => &[("/", "find"), ("l h", "open / close"), ("L H", "all below"), ("f", "full"), ("v", "raw"), ("ctrl-c", "copy"), ("c", "copy path"), ("f4", "edit"), ("esc", "back")],

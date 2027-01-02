@@ -6,7 +6,7 @@ const CELL_ROWS: usize = 4;
 
 /// The frame around a file gone into, as the list's: its name, the way to what the cursor is on
 /// and its value, if it is a plain one, in the top rule; how much there is and the filter (or how to start one) in the bottom one,
-/// and at its right `parts`, each with how much it matters where there is no room for all.
+/// (`hint`; while typing, what would complete it), and at its right `parts`, each with how much it matters where there is no room for all.
 /// Returns whether the whole value is there.
 pub(super) fn draw_frame(f: &mut Frame, panel: Rect, file: &Path, (way, value, color): (&str, &str, Color), count: &str, (filter, typing, hint): (&crate::input::TextInput, bool, &str), mut parts: Vec<(String, Color, u8)>) -> bool {
     let width = (panel.width as usize).saturating_sub(4);
@@ -45,8 +45,18 @@ pub(super) fn draw_frame(f: &mut Frame, panel: Rect, file: &Path, (way, value, c
     let dot = || Span::styled(" · ", fg(blend(LAVENDER, BASE, 0.6)));
     let mut left = vec![Span::styled("─ ", fg(LAVENDER)), Span::styled(count.to_string(), fg(SUBTEXT))];
     if active {
-        left.extend([dot(), Span::styled("/ ", fg(PEACH).bold())]);
-        left.extend(input_line(filter, room.saturating_sub(2)).spans);
+        left.extend([dot(), Span::styled(format!("{} ", icons().search), fg(PEACH).bold())]);
+        let mut typed = input_line(filter, room.saturating_sub(2)).spans;
+        // what Tab adds, shaded behind the cursor, whose own cell is the first of it
+        let used = typed.iter().map(|s| s.width()).sum::<usize>() + 3;
+        let more: Vec<char> = if filter.selected.is_none() { trunc(hint, room.saturating_sub(used)).chars().collect() } else { Vec::new() };
+        if let Some((first, rest)) = more.split_first() {
+            typed.retain(|s| !s.content.is_empty());
+            typed.pop();
+            let near = fg(blend(TEXT, BASE, 0.5));
+            typed.extend([Span::styled(first.to_string(), at_cursor(near)), Span::styled(rest.iter().collect::<String>(), near)]);
+        }
+        left.extend(typed);
     } else if hint.width() <= room {
         left.extend([dot(), Span::styled(hint.to_string(), fg(OVERLAY0))]);
     }
@@ -127,7 +137,7 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
         (sorted, PEACH, 3),
         (format!("column {} of {}", s.col + 1, t.columns.len()), OVERLAY0, 2),
     ];
-    let hint = if app.cfg.vim_keys() { "/ filters the rows" } else { "type to filter the rows" };
+    let hint = if s.typing || !s.filter.text().is_empty() { "" } else if app.cfg.vim_keys() { "/ filters the rows" } else { "type to filter the rows" };
     // (JSON: the whole value, unless it shows as a table below)
     let cell = match (s.at(), &preview.json) {
         (Some(n), Some(j)) if below.is_none() => j.peek(n),

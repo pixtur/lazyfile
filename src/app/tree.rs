@@ -30,6 +30,15 @@ pub struct Tree {
     pub follow: bool,
     /// Something was just opened: as much of it as fits is to come on screen.
     pub unfolded: bool,
+    /// The cursor's line is to come to the middle.
+    center: bool,
+    /// Other lines than before: the next scrolling is none that can be followed.
+    still: bool,
+    /// On the way to `top`: from where, since when.
+    glide: Option<(f32, Instant)>,
+    fold: Option<Fold>,
+    /// Enter was pressed while a worker still looks.
+    go: bool,
     /// A worker is at it; only its last answer counts.
     pub working: bool,
     asked: u64,
@@ -38,6 +47,25 @@ pub struct Tree {
     pub kept: Option<Box<sheet::Sheet>>,
     /// The table of the whole file this was opened from.
     from: Option<Box<sheet::Sheet>>,
+}
+
+/// What opens or closes, line by line, below the line `after`.
+struct Fold {
+    after: usize,
+    /// Its lines, as many as may show, and how many of the tree's they are (closing: none).
+    lines: Vec<Row>,
+    there: usize,
+    opening: bool,
+    start: Instant,
+}
+
+/// No more lines than this are on a screen.
+const SCREEN: usize = 300;
+
+/// Fast at first, slow into place.
+fn ease(start: Instant, time: Duration) -> f32 {
+    let x = (start.elapsed().as_secs_f32() / time.as_secs_f32().max(0.001)).min(1.0);
+    1.0 - (1.0 - x).powi(3)
 }
 
 /// What a worker made for a tree.
@@ -62,7 +90,7 @@ impl Tree {
     fn new(preview: Arc<crate::preview::Preview>) -> Option<Tree> {
         let json = preview.json.clone()?;
         let open = json.first_open();
-        let mut t = Tree { preview, json, open, entries: HashSet::new(), shown: HashMap::new(), flipped: HashSet::new(), filter: TextInput::new(""), typing: false, found: None, rows: Vec::new(), row: 0, top: 0, follow: true, unfolded: false, working: false, asked: 0, g_pending: false, kept: None, from: None };
+        let mut t = Tree { preview, json, open, entries: HashSet::new(), shown: HashMap::new(), flipped: HashSet::new(), filter: TextInput::new(""), typing: false, found: None, rows: Vec::new(), row: 0, top: 0, follow: true, unfolded: false, center: false, still: true, glide: None, fold: None, go: false, working: false, asked: 0, g_pending: false, kept: None, from: None };
         t.lay();
         Some(t)
     }
@@ -178,8 +206,11 @@ impl Tree {
 
     /// Before drawing `height` lines: what was just opened comes on screen, as much of it as fits
     /// with a few lines above it, and the cursor stays there.
-    pub fn scroll(&mut self, height: usize) {
+    fn scroll(&mut self, height: usize) {
         const ABOVE: usize = 3;
+        if std::mem::take(&mut self.center) {
+            self.top = self.row.saturating_sub(height / 2);
+        }
         if std::mem::take(&mut self.unfolded) {
             let down = (self.end() + 1).saturating_sub(height).min(self.row.saturating_sub(ABOVE));
             self.top = self.top.max(down);
@@ -188,6 +219,109 @@ impl Tree {
             self.top = self.top.clamp((self.row + 1).saturating_sub(height), self.row);
         }
         self.top = self.top.min(self.rows.len().saturating_sub(height));
+    }
+
+    /// The lines to draw in `height`, each with its place in `rows` (None: it is closing), and
+    /// the first one's. Scrolling and what opens take `time` to get there.
+    pub fn frame(&mut self, height: usize, time: Duration) -> Vec<(Row, Option<usize>)> {
+        let was = self.top;
+        let at = self.glide.map_or(was as f32, |(from, start)| from + (was as f32 - from) * ease(start, time));
+        self.scroll(height);
+        let still = std::mem::take(&mut self.still) || !self.follow || time.is_zero();
+        if still {
+            self.glide = None;
+        } else if self.top != was && (self.glide.is_some() || self.top.abs_diff(was) > 1) {
+            // (from far away: the last screen of it)
+            let (to, screen) = (self.top as f32, height as f32);
+            self.glide = Some((at.clamp(to - screen, to + screen), Instant::now()));
+        }
+        self.glide.take_if(|g| g.1.elapsed() >= time);
+        self.fold.take_if(|f| f.start.elapsed() >= time);
+        let top = self.glide.map_or(self.top as f32, |(from, start)| from + (self.top as f32 - from) * ease(start, time)).round() as usize;
+        let Some(f) = &self.fold else {
+            let top = top.min(self.rows.len().saturating_sub(height));
+            return self.rows.iter().copied().enumerate().skip(top).take(height).map(|(i, r)| (r, Some(i))).collect();
+        };
+        let k = if f.opening { ease(f.start, time) } else { 1.0 - ease(f.start, time) };
+        let open = (f.lines.len() as f32 * k).round() as usize;
+        let rest = f.after + 1 + f.there;
+        let len = self.rows.len() - f.there + open;
+        let line = |v: usize| match v.checked_sub(f.after + 1) {
+            None => (self.rows[v], Some(v)),
+            Some(i) if i < open => (f.lines[i], f.opening.then_some(v)),
+            Some(i) => (self.rows[rest + i - open], Some(rest + i - open)),
+        };
+        (top.min(len.saturating_sub(height))..len).take(height).map(line).collect()
+    }
+
+    /// Still on the way.
+    pub fn moving(&self) -> bool {
+        self.glide.is_some() || self.fold.is_some()
+    }
+
+    /// The rows were `old`, and more or fewer below the cursor since: they come, or go.
+    fn folds(&mut self, old: &[Row]) {
+        let (at, now) = (self.row, self.rows.len());
+        let (of, count) = if now > old.len() { (&self.rows[..], now - old.len()) } else { (old, old.len() - now) };
+        let lines: Vec<Row> = of.iter().skip(at + 1).take(count.min(SCREEN)).copied().collect();
+        let opening = now > old.len();
+        // (only so many of them move: the others are below the screen anyway)
+        self.fold = (!lines.is_empty() && at + 1 + count <= of.len()).then(|| Fold { after: at, lines, there: if opening { count } else { 0 }, opening, start: Instant::now() });
+    }
+
+    fn is_match(&self, row: usize) -> bool {
+        self.rows.get(row).is_some_and(|r| r.part == Part::Value && self.found.as_ref().is_some_and(|f| f.hits.contains(&r.node)))
+    }
+
+    /// To the next match, or the one before; the lines that lead to it come on screen, too.
+    fn step_match(&mut self, down: bool) {
+        let to = if down { (self.row + 1..self.rows.len()).find(|&r| self.is_match(r)) } else { (0..self.row).rev().find(|&r| self.is_match(r)) };
+        self.row = to.unwrap_or(self.row);
+        if !down {
+            let lead = (0..self.row).rev().find(|&r| self.is_match(r)).map_or(0, |r| r + 1);
+            self.top = self.top.min(lead);
+        }
+    }
+
+    /// All lines again, the cursor on `node`, in the middle: in a table on its row, with what it
+    /// is in opened there.
+    fn back_to(&mut self, node: u32) {
+        let line = self.row.saturating_sub(self.top);
+        self.found = None;
+        self.flipped.clear();
+        let mut path = self.json.parents(node);
+        path.push(node);
+        let mut in_table = false;
+        for w in path.windows(2) {
+            let (p, c) = (w[0], w[1]);
+            // (the whole file never stands as a table in itself)
+            let table = p != 0 && self.json.is_rows(p);
+            if table {
+                let at = self.json.children(p).position(|n| n == c).unwrap_or(0);
+                let shown = self.shown.entry(p).or_insert(crate::json::TABLE_ROWS);
+                // (with some of those after it)
+                if at >= *shown {
+                    *shown = at + 1 + crate::json::TABLE_ROWS;
+                }
+                self.entries.remove(&p);
+            }
+            // (a row opens only for what its cells don't show)
+            let inside = |n: u32| (n..n + self.json.inside(n) as u32).contains(&node);
+            if !in_table || p != node && self.json.nested(p).into_iter().any(inside) {
+                self.open.insert(p);
+            }
+            in_table = table;
+        }
+        self.lay();
+        self.top = self.row.saturating_sub(line);
+        (self.center, self.follow) = (true, true);
+        (self.fold, self.glide) = (None, None);
+    }
+
+    /// What Tab adds to the word being typed.
+    pub fn hint(&self) -> &str {
+        let at_end = self.filter.cursor == self.filter.chars.len() && self.filter.chars.last().is_some_and(|c| !c.is_whitespace() && *c != '&');
+        self.found.as_ref().filter(|_| at_end && !self.working).map_or("", |f| &f.more)
     }
 
     /// To the line this one is under.
@@ -218,6 +352,8 @@ impl Tree {
             return;
         }
         self.working = false;
+        self.still = true;
+        (self.fold, self.glide) = (None, None);
         self.flipped.clear();
         let on = self.node().filter(|n| found.hits.contains(n));
         let first = on.or_else(|| rows.iter().map(|r| r.node).find(|n| found.hits.contains(n)));
@@ -410,6 +546,9 @@ impl App {
             Done::Found(asked, found, rows) => {
                 if let Mode::Tree(t) = &mut self.mode {
                     t.take(asked, found, rows);
+                    if !t.working && std::mem::take(&mut t.go) {
+                        self.go_to_match();
+                    }
                 } else if let Some(t) = &mut self.tree_kept {
                     t.take(asked, found, rows);
                 }
@@ -439,15 +578,11 @@ impl App {
         if words.is_empty() {
             t.working = false;
             // (what the cursor is on stays in sight)
-            match t.rows.get(t.row).map(|r| if r.part == Part::Value { r.node } else { r.table }) {
-                Some(n) if t.found.is_some() => {
-                    let (text, typing) = (t.filter.text(), t.typing);
-                    t.reveal(n);
-                    t.filter.set(&text);
-                    t.typing = typing;
-                }
+            match t.node() {
+                Some(n) if t.found.is_some() => t.back_to(n),
                 _ => {
                     t.found = None;
+                    t.still = true;
                     t.lay();
                 }
             }
@@ -471,6 +606,18 @@ impl App {
         });
     }
 
+    /// The search is done: all lines again, on the match the cursor is on.
+    fn go_to_match(&mut self) {
+        let Mode::Tree(t) = &mut self.mode else { return };
+        if t.working {
+            t.go = true;
+        } else if t.rows.get(t.row).is_some() {
+            t.typing = false;
+            t.filter.set("");
+            self.filter_tree();
+        }
+    }
+
     /// A click on a line goes there; once there, it opens or closes it, or goes into the table.
     pub(super) fn click_tree(&mut self, row: usize) {
         let Mode::Tree(t) = &mut self.mode else { return };
@@ -491,7 +638,9 @@ impl App {
         } else {
             t.set_open(r.node, !r.open);
         }
+        let old = t.rows.clone();
         t.lay();
+        t.folds(&old);
         (t.follow, t.unfolded) = (true, !r.open);
     }
 
@@ -500,7 +649,7 @@ impl App {
         let page = (self.hits.preview.height as isize - 1).max(1);
         let mac = self.mac_keys;
         let Mode::Tree(t) = &mut self.mode else { return };
-        (t.follow, t.unfolded) = (true, false);
+        (t.follow, t.unfolded, t.go, t.fold) = (true, false, false, None);
         let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
         let plain = !k.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT);
         let g = std::mem::take(&mut t.g_pending);
@@ -528,6 +677,8 @@ impl App {
         let typing = vim && t.typing;
         let on = t.rows.get(t.row).copied();
         match code {
+            KeyCode::Up if t.found.is_some() => t.step_match(false),
+            KeyCode::Down if t.found.is_some() => t.step_match(true),
             KeyCode::Up => t.step(-1),
             KeyCode::Down => t.step(1),
             KeyCode::PageUp => t.step(-page),
@@ -537,7 +688,13 @@ impl App {
             KeyCode::Right | KeyCode::Left if all => {
                 let Some(r) = on else { return };
                 t.unfolded = code == KeyCode::Right;
-                if !t.all_below(r.node, code == KeyCode::Right) {
+                let old = t.rows.clone();
+                let all = t.all_below(r.node, code == KeyCode::Right);
+                // (what was open in part already just gets longer)
+                if !(r.open && code == KeyCode::Right) {
+                    t.folds(&old);
+                }
+                if !all {
                     self.info("Not all opened: too many lines");
                 }
             }
@@ -556,7 +713,13 @@ impl App {
                 }
                 t.go_up();
             }
+            KeyCode::Enter if t.found.is_some() || t.working => self.go_to_match(),
             KeyCode::Enter if t.typing => t.typing = false,
+            KeyCode::Tab if !t.hint().is_empty() => {
+                let more = t.hint().to_string();
+                t.filter.insert_str(&more);
+                self.filter_tree();
+            }
             KeyCode::Enter => {
                 if !self.enter_below() {
                     self.turn_tree();

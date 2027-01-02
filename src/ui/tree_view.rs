@@ -18,7 +18,7 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
         None => format!("{} values", group_digits(t.json.len() as u64 - 1)),
     };
     let way = t.node().map_or(String::new(), |n| t.json.path(n));
-    let hint = if app.cfg.vim_keys() { "/ finds keys and values" } else { "type to find keys and values" };
+    let hint = if t.typing || !t.filter.text().is_empty() { t.hint() } else if app.cfg.vim_keys() { "/ finds keys and values" } else { "type to find keys and values" };
     let working = (if t.working { "working…" } else { "" }.to_string(), YELLOW, 1);
     // (what is in an object or a list is in the tree)
     let plain = t.node().filter(|&n| !t.json.opens(n));
@@ -34,19 +34,18 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
     if h == 0 {
         return;
     }
-    t.scroll(h);
+    let lines = t.frame(h, app.cfg.layout_transition());
     let marks = sheet_view::marks(&sheet::words(&t.filter));
-    let shown: Vec<Line> = t.rows.iter().skip(t.top).take(h).map(|r| t.json.line(r, width)).map(|l| marks.as_ref().map_or(l.clone(), |re| preview_view::mark_matches(l, re))).collect();
+    let shown: Vec<Line> = lines.iter().map(|(r, _)| t.json.line(r, width)).map(|l| marks.as_ref().map_or(l.clone(), |re| preview_view::mark_matches(l, re))).collect();
     f.render_widget(Paragraph::new(shown), body);
     if t.rows.is_empty() {
         f.render_widget(Paragraph::new(Line::styled("Not found. Esc shows all", fg(OVERLAY0))), body);
-    } else if (t.top..t.top + h).contains(&t.row) {
-        let y = body.y + (t.row - t.top) as u16;
-        draw_bar(f, Rect { y, height: 1, ..body }, &t.rows[t.row]);
+    } else if let Some(k) = lines.iter().position(|l| l.1 == Some(t.row)) {
+        draw_bar(f, Rect { y: body.y + k as u16, height: 1, ..body }, &t.rows[t.row]);
     }
     let (len, top) = (t.rows.len(), t.top);
-    for k in 0..h.min(len - top.min(len)) {
-        app.hits.areas.push((Rect { y: body.y + k as u16, height: 1, ..body }, crate::app::OnClick::Node(top + k)));
+    for (k, at) in lines.iter().enumerate().filter_map(|(k, l)| Some((k, l.1?))) {
+        app.hits.areas.push((Rect { y: body.y + k as u16, height: 1, ..body }, crate::app::OnClick::Node(at)));
     }
     app.hits.preview = body;
     scrollbar(f, &mut app.hits.scrollbars, Rect { y: body.y, height: body.height, ..panel }, crate::app::Scrolls::Tree, [len, h, top], LAVENDER);

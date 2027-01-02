@@ -11855,11 +11855,10 @@ fn a_tree_is_filtered_by_keys_and_values() {
     let s = csv_screen(&mut app);
     assert_eq!(tree_at(&app), ".items[1].name");
     assert!(s.contains("1 found") && !s.contains("lamp") && !s.contains("settings"), "{s}");
-    // cleared: still there, and the rest again
+    // done: there, and the rest again; lists of objects stay tables, the cursor on the row
     app.on_key(key(KeyCode::Enter));
-    app.on_key(key(KeyCode::Esc));
     let s = csv_screen(&mut app);
-    assert!(tree_at(&app) == ".items[1].name" && s.contains("settings") && s.contains("▸ 0"), "{s}");
+    assert!(tree_at(&app) == ".items[1]" && s.contains("settings") && s.contains("size.w") && s.contains("lamp"), "{s}");
     app.on_key(ch('/'));
     type_text(&mut app, "nowhere");
     assert!(csv_screen(&mut app).contains("Not found"));
@@ -11881,6 +11880,89 @@ fn a_tree_is_filtered_by_keys_and_values() {
     app.on_key(ch('H'));
     let s = csv_screen(&mut app);
     assert!(s.contains("items \u{e0b6}3×\u{e0b4} [id"), "{s}");
+}
+
+#[test]
+fn a_search_in_the_tree_jumps_completes_and_goes_there() {
+    let keys = |n: usize| (0..n).map(|i| format!(r#"{{"time": {i}, "value": {i}.5}}"#)).collect::<Vec<_>>().join(", ");
+    let rows = (0..40).map(|i| format!(r#"{{"id": {i}, "kind": "{}", "curve": [{}]}}"#, if i % 10 == 7 { "core.Animation" } else { "plain" }, keys(3))).collect::<Vec<_>>().join(", ");
+    let (_d, mut app) = reading_file("x.json", &format!(r#"{{"rows": [{rows}], "after": {{"lastAnimator": "x", "other": 1}}}}"#), "commander");
+    app.on_key(key(KeyCode::Right));
+    type_text(&mut app, "anim");
+    let s = csv_screen(&mut app);
+    if std::env::var_os("SHOW").is_some() {
+        println!("{s}");
+    }
+    // five matches, the rest of the word most of them have behind the cursor
+    assert!(s.contains("5 found") && s.contains("animation") && s.contains("tab complete") && s.contains("enter go there"), "{s}");
+    assert_eq!(tree_at(&app), ".rows[7].kind");
+    // ↓ and ↑ from match to match, no further than the last one
+    let mut seen = Vec::new();
+    for c in [KeyCode::Down, KeyCode::Down, KeyCode::Down, KeyCode::Down, KeyCode::Down, KeyCode::Up] {
+        app.on_key(key(c));
+        seen.push(tree_at(&app));
+    }
+    assert_eq!(seen, [".rows[17].kind", ".rows[27].kind", ".rows[37].kind", ".after.lastAnimator", ".after.lastAnimator", ".rows[37].kind"]);
+    app.on_key(key(KeyCode::Tab));
+    assert!(csv_screen(&mut app).contains("4 found"));
+    assert_eq!(tree_at(&app), ".rows[37].kind", "stays where it is");
+    app.on_key(key(KeyCode::Up));
+    // Enter: all lines, the row in its table, in the middle, not gone into
+    app.on_key(key(KeyCode::Enter));
+    let s = csv_screen(&mut app);
+    if std::env::var_os("SHOW").is_some() {
+        println!("{s}");
+    }
+    let Mode::Tree(t) = &app.mode else { panic!("{s}") };
+    assert!(t.found.is_none() && t.filter.text().is_empty());
+    assert_eq!(tree_at(&app), ".rows[27]");
+    assert!(!t.rows[t.row].open, "the match is in a cell: nothing to open");
+    assert!((8..14).contains(&(t.row - t.top)), "{s}");
+    // a match in a table in a row: that is opened, and the cursor on its row
+    app.on_key(key(KeyCode::Home));
+    type_text(&mut app, "rows time");
+    app.on_key(key(KeyCode::Down));
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(tree_at(&app), ".rows[0].curve[1]");
+    // nothing found: Enter stays
+    type_text(&mut app, "nowhere");
+    app.on_key(key(KeyCode::Enter));
+    assert!(csv_screen(&mut app).contains("Not found"));
+}
+
+#[test]
+fn scrolling_and_opening_in_the_tree_take_a_moment() {
+    let few = |name: &str, n: usize| (0..n).map(|i| format!(r#""{name}{i}": {i}"#)).collect::<Vec<_>>().join(", ");
+    let (_d, mut app) = reading_file("x.json", &format!(r#"{{"group": {{{}}}, {}}}"#, few("in", 8), few("z", 60)), "commander");
+    app.on_key(key(KeyCode::Right));
+    if matches!(&app.mode, Mode::Tree(t) if t.rows[t.row].open) {
+        app.on_key(key(KeyCode::Left));
+    }
+    csv_screen(&mut app);
+    // (so slow that it has only just begun)
+    app.cfg.transitions = true;
+    app.cfg.transition_ms = 1_000_000;
+    let moving = |app: &App| matches!(&app.mode, Mode::Tree(t) if t.moving());
+    let inside = |s: &str| (0..8).filter(|i| s.contains(&format!("in{i} {i}"))).count();
+    app.on_key(key(KeyCode::Right));
+    let s = csv_screen(&mut app);
+    assert!(inside(&s) == 0 && s.contains("▾ group") && s.contains("z0 0") && moving(&app), "{s}");
+    app.cfg.transition_ms = 0;
+    assert!(inside(&csv_screen(&mut app)) == 8 && !moving(&app));
+    // closing: still there at first
+    app.cfg.transition_ms = 1_000_000;
+    app.on_key(key(KeyCode::Left));
+    let s = csv_screen(&mut app);
+    assert!(inside(&s) == 8 && s.contains("▸ group") && s.contains("z0 0") && moving(&app), "{s}");
+    // the next key: at once
+    app.on_key(key(KeyCode::Down));
+    assert!(inside(&csv_screen(&mut app)) == 0 && !moving(&app));
+    // to the end: no further away than a screen, and on the way
+    app.on_key(key(KeyCode::End));
+    let s = csv_screen(&mut app);
+    assert!(moving(&app) && !s.contains("z59 59"), "{s}");
+    app.cfg.transition_ms = 0;
+    assert!(csv_screen(&mut app).contains("z59 59") && !moving(&app));
 }
 
 #[test]

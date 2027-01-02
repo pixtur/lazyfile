@@ -171,6 +171,8 @@ pub const OPEN_COLOR: Color = theme::LAVENDER;
 pub struct Found {
     pub hits: HashSet<u32>,
     pub path: HashSet<u32>,
+    /// What makes the last of the words a longer one that is in them, most often this one.
+    pub more: String,
 }
 
 impl Json {
@@ -738,7 +740,40 @@ impl Json {
                 stack.push((node.next, with, n));
             }
         }
+        found.more = words.last().map_or(String::new(), |w| self.longer(&found.hits, w));
         found
+    }
+
+    /// `word` (lower case) begins a longer word in these keys and values: the rest of the one
+    /// that is there most often (of the first thousands). Words begin after other characters,
+    /// and with a capital (`lastName`).
+    fn longer(&self, hits: &HashSet<u32>, word: &str) -> String {
+        const LOOKED_AT: usize = 5000;
+        let mut nodes: Vec<u32> = hits.iter().copied().collect();
+        nodes.sort_unstable();
+        nodes.truncate(LOOKED_AT);
+        let part = |c: char| c.is_alphanumeric() || c == '_';
+        // (how often, and in which order they came)
+        let mut ends: HashMap<String, (usize, usize)> = HashMap::new();
+        for n in nodes {
+            let value = if self.opens(n) { "" } else { self.raw(n) };
+            for text in [&*self.key(n), value] {
+                let chars: Vec<char> = text.chars().take(300).collect();
+                for i in 0..chars.len() {
+                    let begins = i == 0 || !part(chars[i - 1]) || chars[i].is_uppercase() && !chars[i - 1].is_uppercase();
+                    let mut rest = chars[i..].iter();
+                    if !begins || !word.chars().all(|w| rest.next().is_some_and(|c| c.to_lowercase().eq(std::iter::once(w)))) {
+                        continue;
+                    }
+                    let end: String = rest.take_while(|c| part(**c)).collect();
+                    if !end.is_empty() {
+                        let order = ends.len();
+                        ends.entry(end).or_insert((0, order)).0 += 1;
+                    }
+                }
+            }
+        }
+        ends.into_iter().max_by_key(|(_, (count, order))| (*count, std::cmp::Reverse(*order))).map_or(String::new(), |e| e.0)
     }
 
     /// A line of the tree, cut at `width`: how much is in it, its key and its value, or what is
