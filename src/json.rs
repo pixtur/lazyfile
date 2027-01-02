@@ -78,8 +78,6 @@ pub enum How {
     Closed,
     /// With its entries; a table as its first rows.
     Open,
-    /// With its entries, a table too.
-    Entries,
 }
 
 /// One line of the tree.
@@ -681,7 +679,7 @@ impl Json {
             // a table: its first rows, unless only what was found in it is to show
             if how == How::Open && self.is_rows(n) && !in_path(n) {
                 stack.push(table(n, depth + 1, grounds, &mut out));
-            } else if how != How::Closed {
+            } else if how == How::Open {
                 stack.push(level(n, depth + 1, grounds));
             }
         }
@@ -1437,7 +1435,7 @@ mod tests {
                 "   3  4",
             ]
         );
-        let last = j.rows(|_| How::Entries, None).last().unwrap().node;
+        let last = j.nodes.len() as u32 - 1;
         assert_eq!((j.path(last), j.value(last)), (".[\"odd key\"][1][1]".into(), "4".into()));
         let entry = j.children(j.at_line(4)).nth(1).unwrap();
         let name = j.cell(entry, "name").unwrap();

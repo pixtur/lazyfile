@@ -12,8 +12,8 @@ and its shape, find a row or a key, copy a value.
 - **A viewer**, but for single cells: no formulas, no jq language, no adding of rows or columns.
 - **`Enter` edits a cell** (user, 2027-01-02: feature creep, but contained). The text is spliced into the file
   as it is, read again to check that nothing else changed, and written as by quick edit (journal, undo, the same
-  size limit, as each save keeps the old file). JSON keeps the type of a value. Showing a cell in the tree
-  moved to `T`.
+  size limit, as each save keeps the old file). JSON keeps the type of a value. Showing it in the tree
+  moved to `T`, where tables stay tables (user, 2027-01-02: landing in lists rolled out was confusing).
 - **Up to 50 MB** (user, 2027-01-01: bigger ones are super rare). A file is read whole into
   memory, in the preview worker. So row counts, column types, sorting and filtering always
   cover the whole file, and nothing has to be read piece by piece. A setting,
@@ -100,6 +100,7 @@ a file shows as text.
   there, in the middle of the screen, without going into the table. Tables stay tables then.
 - **Scrolling, opening and closing in the tree move** (user, 2027-01-02), as long as going
   into a folder (`transition_ms`; half as long again was too slow). The next key ends an opening at once.
+  Columns of a table glide to their new width in the same time.
 - **The vim keys of a tree are those of `jless`** (a tester, 2027-01-02), so `c` `C` close and copying the
   path is on `y`. Only `Enter` on a table differs: it goes into it, `Space` opens and closes.
   The commander scheme has the same where letters go into the search (user, 2027-01-02): `Shift` with

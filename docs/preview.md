@@ -50,7 +50,7 @@ text, however much the column cuts off; a long one stands below the table.
 |---|---|
 | `↑` `↓` `←` `→` (vim: `h` `j` `k` `l`) | to another cell; `PgUp` `PgDn` a page, `Home` `End` the first and last row, `Ctrl+Home` `End` the first and last column |
 | typing (vim: `/` first) | only the rows with this; several words with `&` between them (`blue&lamp`), in any column and order. `Esc` shows all again |
-| `Enter` | edit the cell, or the name of a column: `Enter` saves, `Esc` leaves it as it was ([below](#editing-a-cell)). In JSON, a list or an object opens instead, as a table or in the tree |
+| `Enter` | edit the cell, or the name of a column: `Enter` saves, `Esc` leaves it as it was ([below](#editing-a-cell)). In JSON, a cell with a table in it opens that instead |
 | `U` `Y` (vim: `u` `Y`) | undo and redo, as in the list |
 | `Space` `Insert` | select the row (or not) and go on. Selected rows that scroll out of view stay at the top or bottom edge, those the filter hides on top. They are compared: what is the same in all of them is faint. `C` and the line after the rows are of these rows alone then, and the frame has the sum `Σ`, the average `Ø` and the range `[1 – 3]` of the cursor's column. `Esc` (after the filter) drops the selection |
 | `S` (vim: `s`) | sort by this column: up, down, as in the file. Numbers and dates by value, empty cells last |
@@ -62,7 +62,7 @@ text, however much the column cuts off; a long one stands below the table.
 | `F` (vim: `f`) | the whole width for the table, without the list |
 | `V` (vim: `v`) | the file as it is written |
 | `F4` | quick edit |
-| `T` (vim: `t`) | JSON: show this cell in the tree |
+| `T` (vim: `t`) | JSON: show this row in the tree, with the tables it is in |
 | `Q` (vim: `q`) | quit lazyfile |
 | `Esc` | back to reading, or to the table or tree it was opened from; sorting and widths are still there when you go in again |
 

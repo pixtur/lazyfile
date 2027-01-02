@@ -52,6 +52,10 @@ pub struct Sheet {
     pub outer: Option<Box<Sheet>>,
     /// JSON: the value each row is.
     entries: Vec<u32>,
+    /// The columns as last drawn, each with its width, and on the way to others: from which, since
+    /// when.
+    drawn: Vec<(usize, usize)>,
+    slide: Option<(Vec<(usize, usize)>, Instant)>,
     /// The cursor's cell is being edited.
     pub edit: Option<CellEdit>,
 }
@@ -98,7 +102,7 @@ impl Sheet {
         let order = Arc::new((0..t.len() as u32).collect::<Vec<_>>());
         let shapes = vec![Shape::Fitting; t.columns.len()];
         let entries = preview.json.as_ref().map_or(Vec::new(), |j| j.children(0).collect());
-        Some(Sheet { view: order.clone(), order, shapes, preview, filter: TextInput::new(""), typing: false, sort: None, stats: None, picked: Vec::new(), picked_stats: Vec::new(), picked_at: Vec::new(), row: 0, col: 0, head: false, cols: Vec::new(), top: 0, left: 0, follow: true, working: false, asked: 0, g_pending: false, node: 0, back: None, outer: None, entries, edit: None })
+        Some(Sheet { view: order.clone(), order, shapes, preview, filter: TextInput::new(""), typing: false, sort: None, stats: None, picked: Vec::new(), picked_stats: Vec::new(), picked_at: Vec::new(), row: 0, col: 0, head: false, cols: Vec::new(), top: 0, left: 0, follow: true, working: false, asked: 0, g_pending: false, node: 0, back: None, outer: None, entries, drawn: Vec::new(), slide: None, edit: None })
     }
 
     /// The entries of a value in a JSON file.
@@ -269,6 +273,7 @@ impl Sheet {
     /// From the names of the columns, the selected ones, else the cursor's; from a cell, its own.
     fn shape(&mut self, wider: bool) {
         let cols = if self.head && !self.cols.is_empty() { self.cols.clone() } else { vec![self.col] };
+        self.slide = Some((self.drawn.clone(), Instant::now()));
         for c in cols {
             self.shapes[c] = match (self.shapes[c], wider) {
                 (Shape::Closed, true) => Shape::Fitting,
@@ -277,6 +282,44 @@ impl Sheet {
                 (_, false) => Shape::Closed,
             };
         }
+    }
+
+    /// The columns to draw in `width` where `to` is how they end up, and their shapes meanwhile:
+    /// those made wider or closed take `time` to get there, the others make room.
+    pub fn columns_now(&mut self, to: Vec<(usize, usize)>, width: usize, time: Duration) -> (Vec<(usize, usize)>, Vec<Shape>) {
+        let mut shapes = self.shapes.clone();
+        self.slide.take_if(|s| s.1.elapsed() >= time || s.0.is_empty());
+        let Some((from, start)) = &self.slide else {
+            self.drawn = to.clone();
+            return (to, shapes);
+        };
+        let done = tree::ease(*start, time);
+        let of = |l: &[(usize, usize)], c: usize| l.iter().find(|x| x.0 == c).map(|x| x.1);
+        let first = to.first().map_or(0, |x| x.0);
+        let last = to.iter().chain(from).map(|x| x.0).max().unwrap_or(0);
+        let (mut now, mut x) = (Vec::new(), 0);
+        for (c, shape) in shapes.iter_mut().enumerate().take(last + 1).skip(first) {
+            // (one that comes or goes at the edge: as wide as it is there)
+            let Some((a, b)) = of(from, c).or(of(&to, c)).zip(of(&to, c).or(of(from, c))) else { continue };
+            if x >= width {
+                break;
+            }
+            let w = (a as f32 + (b as f32 - a as f32) * done).round().max(1.0) as usize;
+            let w = w.min(width - x);
+            // (still closing: what is in it shows)
+            if w > 1 && *shape == Shape::Closed {
+                *shape = Shape::Fitting;
+            }
+            now.push((c, w));
+            x += w + crate::table::GAP;
+        }
+        self.drawn = now.clone();
+        (now, shapes)
+    }
+
+    /// Columns are on the way to another width.
+    pub fn moving(&self) -> bool {
+        self.slide.is_some()
     }
 
     /// The selected rows in the order of the table, and what their numbers come to.
@@ -467,6 +510,7 @@ impl App {
         }
         let Mode::Table(s) = &mut self.mode else { return };
         s.col = col;
+        s.slide = Some((s.drawn.clone(), Instant::now()));
         s.shapes[col] = if s.shapes[col] == Shape::Closed { Shape::Fitting } else { Shape::Closed };
     }
 
@@ -529,8 +573,7 @@ impl App {
         matches!(&self.mode, Mode::Table(s) if s.edit.is_some())
     }
 
-    /// Enter on a cell: into the table in it, to the list or object in the tree, else its text is
-    /// edited right there.
+    /// Enter on a cell: into the table in it, else its text is edited right there.
     fn enter_cell(&mut self) {
         if self.enter_below() {
             return;
@@ -540,7 +583,7 @@ impl App {
         if let (Some(n), Some(j)) = (s.at(), &s.preview.json)
             && matches!(j.kind(n), crate::json::Kind::Object | crate::json::Kind::List)
         {
-            return self.show_in_tree();
+            return self.info(format!("Several values in this cell: {} shows the row in the tree, F4 edits the file", if self.cfg.vim_keys() { "t" } else { "T" }));
         }
         if s.working {
             return self.info("Still sorting or filtering");

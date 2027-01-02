@@ -105,13 +105,14 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
         && s.edit.is_none()
     {
         let holds = s.at().zip(s.preview.json.as_ref()).is_some_and(|(n, j)| matches!(j.kind(n), crate::json::Kind::Object | crate::json::Kind::List));
-        let does = if app.below.is_some() && !s.head { "into the table" } else if holds { "in the tree" } else { "edit" };
-        // (the names of JSON's columns are keys: not to be edited here)
-        if !(s.head && s.preview.json.is_some()) {
-            hints.insert(1, ("enter".into(), does.into()));
+        let table = app.below.is_some() && !s.head;
+        // (T: after Enter, where that does something)
+        if s.preview.json.is_some() && !s.head {
+            hints.insert(1, (if app.cfg.vim_keys() { "t" } else { "T" }.into(), "in the tree".into()));
         }
-        if s.preview.json.is_some() && !s.head && !holds {
-            hints.insert(2, (if app.cfg.vim_keys() { "t" } else { "T" }.into(), "in the tree".into()));
+        // (the names of JSON's columns are keys: not to be edited here)
+        if table || !holds && !(s.head && s.preview.json.is_some()) {
+            hints.insert(1, ("enter".into(), if table { "into the table" } else { "edit" }.into()));
         }
     }
     // a tree: on from the match that was gone to

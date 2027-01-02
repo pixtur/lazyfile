@@ -179,6 +179,7 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
     let stuck = s.stuck(s.top, body.height as usize);
     let h = body.height as usize - stuck.lines_above - stuck.lines_below;
     let layout = t.layout_from(s.left, width, &s.look(app.measure));
+    let (layout, shapes) = s.columns_now(layout, width, app.cfg.tree_transition());
     let re = marks(&s.words());
     // all lines, each with its row of the table (None: the one that counts the rest)
     let scrolled = s.view.iter().skip(s.top).take(h).copied();
@@ -207,7 +208,7 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
                     _ => Line::raw(""),
                 };
             };
-            let mut l = t.line(*r as usize, &layout, &s.shapes);
+            let mut l = t.line(*r as usize, &layout, &shapes);
             if picked.contains(r) {
                 for (span, (c, _)) in l.spans.iter_mut().step_by(2).zip(&layout) {
                     if alike[*c] {
@@ -226,28 +227,28 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
     }
     // (what says why there are none is a line, too)
     let used = rows.len() - rest + usize::from(empty);
-    let (_, foot) = preview_view::draw_table_ends(f, t.head(&layout, width, &s.look(app.measure)), whole, used);
+    let (_, foot) = preview_view::draw_table_ends(f, t.head(&layout, width, &crate::table::Look { shapes: &shapes, ..s.look(app.measure) }), whole, used);
     // after each name the mark that closes its column; selected columns tinted
     let places = preview_view::table_places(&layout, body.x);
     let folds: Vec<(Rect, usize)> = (places.iter())
-        .map(|&(c, x, w)| match s.shapes[c] {
+        .map(|&(c, x, w)| match shapes[c] {
             crate::table::Shape::Closed => (Rect { x, y: whole.y, width: w, height: 1 }, c),
             _ => (Rect { x: x + w, y: whole.y, width: 1, height: 1 }, c),
         })
         .filter(|(r, _)| r.right() <= body.right())
         .collect();
-    for (r, _) in folds.iter().filter(|(r, c)| s.shapes[*c] != crate::table::Shape::Closed && r.width == 1) {
+    for (r, _) in folds.iter().filter(|(r, c)| shapes[*c] != crate::table::Shape::Closed && r.width == 1) {
         f.buffer_mut()[(r.x, r.y)].set_symbol("‹").set_fg(blend(OVERLAY0, BASE, 0.6));
     }
     // closed columns: a faint line down the rows
-    for &(_, x, _) in places.iter().filter(|p| s.shapes[p.0] == crate::table::Shape::Closed && p.1 < body.right()) {
+    for &(_, x, _) in places.iter().filter(|p| shapes[p.0] == crate::table::Shape::Closed && p.1 < body.right()) {
         for k in (0..rows.len()).filter(|&k| rows[k].is_some()) {
             f.buffer_mut()[(x, body.y + k as u16)].set_symbol("│").set_fg(blend(OVERLAY0, BASE, 0.4));
         }
     }
     // (a name's ground goes on below the mark after it)
     let name = |c: usize, x: u16, w: u16| {
-        let mark = u16::from(s.shapes[c] != crate::table::Shape::Closed);
+        let mark = u16::from(shapes[c] != crate::table::Shape::Closed);
         Rect { x, y: whole.y, width: (w + mark).min(body.right().saturating_sub(x)), height: 1 }
     };
     for &(c, x, w) in places.iter().filter(|p| s.cols.contains(&p.0)) {

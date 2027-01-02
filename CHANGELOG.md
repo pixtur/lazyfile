@@ -14,7 +14,7 @@
 - `↑` from the first row goes onto the names of the columns: `Space` selects columns there, `C` copies them as CSV,
   `Ctrl+←` closes them to a `›` (or a click on the `‹` after a name).
 - `Enter` edits a cell of a CSV or JSON table, or the name of a CSV column. Only that cell changes in the file, and `U` undoes it.
-  `T` shows a JSON cell in the tree.
+  `T` shows a row of a JSON table in the tree.
 - Several saves of the same file can be undone one after the other; the second undo used to refuse.
 - Inside a table `Space` selects rows. Out of view they stay at the top or bottom edge, and what is
   the same in all of them is faint. Averages, sums and `C` are of the selected rows then; the sum,

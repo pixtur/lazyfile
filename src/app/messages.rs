@@ -1067,7 +1067,7 @@ impl App {
     }
 
     pub fn animating(&self) -> bool {
-        self.undo_view.as_ref().and_then(|v| v.done).is_some_and(|(_, t)| t.elapsed() < Duration::from_millis(1100)) || self.turn.as_ref().is_some_and(|t| t.start.elapsed() < self.turn_len()) || !self.flash.is_empty() || self.pending > 0 || self.lit.iter().any(|(_, t)| t.elapsed() < LIT_FOR) || matches!(&self.mode, Mode::Compare(c) if c.outcome.is_none()) || matches!(&self.mode, Mode::Search(s) if s.matching()) || self.anim.busy() || self.strip.moving || self.film.moving || matches!(&self.mode, Mode::Tree(t) if t.moving())
+        self.undo_view.as_ref().and_then(|v| v.done).is_some_and(|(_, t)| t.elapsed() < Duration::from_millis(1100)) || self.turn.as_ref().is_some_and(|t| t.start.elapsed() < self.turn_len()) || !self.flash.is_empty() || self.pending > 0 || self.lit.iter().any(|(_, t)| t.elapsed() < LIT_FOR) || matches!(&self.mode, Mode::Compare(c) if c.outcome.is_none()) || matches!(&self.mode, Mode::Search(s) if s.matching()) || self.anim.busy() || self.strip.moving || self.film.moving || matches!(&self.mode, Mode::Tree(t) if t.moving()) || matches!(&self.mode, Mode::Table(s) if s.moving())
     }
 
     /// The folder shown is on a phone or a network drive.

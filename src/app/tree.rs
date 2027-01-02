@@ -13,8 +13,6 @@ pub struct Tree {
     pub preview: Arc<crate::preview::Preview>,
     pub json: Arc<Json>,
     open: HashSet<u32>,
-    /// Tables that show as the entries they are, as something in them was gone to.
-    entries: HashSet<u32>,
     /// How many rows of a table show, where more than at first.
     shown: HashMap<u32, usize>,
     /// While filtering: what was opened or closed by hand against what the filter does.
@@ -65,7 +63,7 @@ struct Fold {
 const SCREEN: usize = 300;
 
 /// Fast at first, slow into place.
-fn ease(start: Instant, time: Duration) -> f32 {
+pub(super) fn ease(start: Instant, time: Duration) -> f32 {
     let x = (start.elapsed().as_secs_f32() / time.as_secs_f32().max(0.001)).min(1.0);
     1.0 - (1.0 - x).powi(3)
 }
@@ -92,7 +90,7 @@ impl Tree {
     fn new(preview: Arc<crate::preview::Preview>) -> Option<Tree> {
         let json = preview.json.clone()?;
         let open = json.first_open();
-        let mut t = Tree { preview, json, open, entries: HashSet::new(), shown: HashMap::new(), flipped: HashSet::new(), filter: TextInput::new(""), typing: false, found: None, rows: Vec::new(), row: 0, top: 0, follow: true, unfolded: None, center: false, still: true, glide: None, fold: None, go: false, working: false, asked: 0, last: None, kept: None, from: None };
+        let mut t = Tree { preview, json, open, shown: HashMap::new(), flipped: HashSet::new(), filter: TextInput::new(""), typing: false, found: None, rows: Vec::new(), row: 0, top: 0, follow: true, unfolded: None, center: false, still: true, glide: None, fold: None, go: false, working: false, asked: 0, last: None, kept: None, from: None };
         t.lay();
         Some(t)
     }
@@ -109,10 +107,9 @@ impl Tree {
     /// The rows anew, the cursor on the same value, or what that is in.
     fn lay(&mut self) {
         let on = self.node();
-        let (open, entries, flipped, found) = (&self.open, &self.entries, &self.flipped, self.found.as_deref());
+        let (open, flipped, found) = (&self.open, &self.flipped, self.found.as_deref());
         let how = |n: u32| match found.map_or_else(|| open.contains(&n), |f| f.path.contains(&n) != flipped.contains(&n)) {
             false => How::Closed,
-            true if entries.contains(&n) => How::Entries,
             true => How::Open,
         };
         self.rows = self.json.rows_up_to(how, |n| self.shown.get(&n).copied().unwrap_or(crate::json::TABLE_ROWS), found);
@@ -141,21 +138,14 @@ impl Tree {
         there
     }
 
-    /// Opens what `node` is in and goes there, without a filter.
+    /// Opens what `node` is in and goes there, without a filter: in a table, to its row.
     pub fn reveal(&mut self, node: u32) {
         self.filter.set("");
-        (self.found, self.typing) = (None, false);
-        self.flipped.clear();
-        let parents = self.json.parents(node);
-        self.entries.extend(parents.iter().copied().filter(|&p| self.json.is_rows(p)));
-        self.open.extend(parents);
-        self.lay();
-        self.go_to(node);
+        self.typing = false;
+        self.back_to(node);
     }
 
     fn set_open(&mut self, node: u32, open: bool) {
-        // (a table opened again: its first rows)
-        self.entries.remove(&node);
         if !open {
             let inside = node..node + self.json.inside(node) as u32;
             self.shown.retain(|n, _| !inside.contains(n));
@@ -308,7 +298,6 @@ impl Tree {
                 if at >= *shown {
                     *shown = at + 1 + crate::json::TABLE_ROWS;
                 }
-                self.entries.remove(&p);
             }
             // (a row opens only for what its cells don't show)
             let inside = |n: u32| (n..n + self.json.inside(n) as u32).contains(&node);
@@ -529,7 +518,6 @@ impl App {
         };
         let Some(mut t) = tree else { return };
         t.reveal(node);
-        t.top = t.row.saturating_sub(5);
         self.mode = Mode::Tree(t);
     }
 

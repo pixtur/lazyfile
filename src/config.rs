@@ -198,7 +198,7 @@ impl Config {
         if self.transitions { std::time::Duration::from_millis(self.transition_ms * 3 / 2) } else { std::time::Duration::ZERO }
     }
 
-    /// How long a JSON tree takes to scroll, open and close: as going into a folder.
+    /// How long a JSON tree takes to scroll, open and close, and the columns of a table: as going into a folder.
     pub fn tree_transition(&self) -> std::time::Duration {
         if self.transitions { std::time::Duration::from_millis(self.transition_ms) } else { std::time::Duration::ZERO }
     }

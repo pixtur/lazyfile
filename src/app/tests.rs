@@ -11773,10 +11773,11 @@ fn a_json_file_is_a_tree_with_tables_in_it() {
     assert!(s.contains("size.w") && s.contains("Ø 9.3333") && s.contains("project.json  .items[0].id ") && s.contains("─ 3 rows"), "{s}");
     type_text(&mut app, "lamp");
     (0..4).for_each(|_| app.on_key(key(KeyCode::Right)));
-    // Enter: this cell in the tree; the table as it was when gone into again
+    // Enter stays, as there are several values in the cell; T: its row in the tree; the table as
+    // it was when gone into again
     app.on_key(key(KeyCode::Enter));
-    assert_eq!(tree_at(&app), ".items[0].tags");
-    app.on_key(key(KeyCode::Left));
+    assert!(matches!(app.mode, Mode::Table(_)) && app.message.as_ref().unwrap().0.contains("T shows the row in the tree"));
+    app.on_key(ch('T'));
     assert_eq!(tree_at(&app), ".items[0]");
     (0..3).for_each(|_| app.on_key(key(KeyCode::Left)));
     assert_eq!(tree_at(&app), ".items");
@@ -12306,6 +12307,39 @@ fn scrolling_and_opening_in_the_tree_take_a_moment() {
 }
 
 #[test]
+fn a_column_takes_a_moment_to_close_and_to_open() {
+    let (_d, mut app) = reading_csv("item,about,price\nlamp,a rather long text,12\nchair,another long text,7\n", "commander");
+    app.on_key(key(KeyCode::Right));
+    app.on_key(key(KeyCode::Right));
+    csv_screen(&mut app);
+    let ctrl = |app: &mut App, c| app.on_key(KeyEvent::new(c, KeyModifiers::CONTROL));
+    let moving = |app: &App| matches!(&app.mode, Mode::Table(s) if s.moving());
+    // (so slow that it has only just begun; then half way; then done)
+    app.cfg.transitions = true;
+    app.cfg.transition_ms = 1_000_000;
+    ctrl(&mut app, KeyCode::Left);
+    let s = csv_screen(&mut app);
+    assert!(s.contains("lamp   a rather long text") && moving(&app) && app.animating(), "{s}");
+    app.cfg.transition_ms = 300;
+    std::thread::sleep(Duration::from_millis(60));
+    let s = csv_screen(&mut app);
+    assert!(moving(&app) || s.contains("│  "), "{s}");
+    if moving(&app) {
+        assert!(!s.contains("a rather long text  "), "narrower by now: {s}");
+    }
+    app.cfg.transition_ms = 0;
+    let s = csv_screen(&mut app);
+    assert!(s.contains("lamp   │ ") && s.matches("rather").count() == 1 && !moving(&app), "{s}");
+    // open again: from there
+    app.cfg.transition_ms = 1_000_000;
+    ctrl(&mut app, KeyCode::Right);
+    let s = csv_screen(&mut app);
+    assert!(s.matches("rather").count() == 1 && moving(&app), "{s}");
+    app.cfg.transition_ms = 0;
+    assert_eq!(csv_screen(&mut app).matches("a rather long text").count(), 2, "in the frame and in its cell");
+}
+
+#[test]
 fn a_json_list_of_objects_opens_as_a_table_and_a_broken_file_as_text() {
     let (_d, mut app) = reading_file("log.jsonl", "{\"at\": \"2026-01-02\", \"ms\": 12}\n{\"at\": \"2026-01-03\", \"ms\": 30, \"why\": {\"code\": 7}}\n", "commander");
     let s = csv_screen(&mut app);
@@ -12365,5 +12399,6 @@ fn a_table_in_a_cell_shows_below_and_is_gone_into() {
     app.on_key(key(KeyCode::Enter));
     app.on_key(key(KeyCode::Down));
     app.on_key(ch('T'));
-    assert_eq!(tree_at(&app), ".curves[0].keys[1].time");
+    let s = csv_screen(&mut app);
+    assert!(tree_at(&app) == ".curves[0].keys[1]" && s.contains("name  keys") && s.contains("time  value"), "tables stay tables: {s}");
 }
