@@ -11237,7 +11237,7 @@ fn inside_a_table_typing_filters_and_s_sorts() {
     assert_eq!(sheet_rows(&app), ["lamp"]);
     app.on_paste("x\ny");
     let s = csv_screen(&mut app);
-    assert!(s.contains("No row has this. Esc shows all 3"), "{s}");
+    assert!(s.contains("No row and no column has this. Esc shows all 3"), "{s}");
     // Esc: first the filter, then out; in again as it was left
     app.on_key(key(KeyCode::Esc));
     assert_eq!(sheet_rows(&app), ["big lamp", "lamp", "chair"]);
@@ -11360,6 +11360,15 @@ fn on_the_names_columns_are_selected_copied_and_closed() {
     app.on_key(key(KeyCode::Esc));
     app.on_key(key(KeyCode::Esc));
     assert!(matches!(&app.mode, Mode::Table(s) if s.cols.is_empty() && s.view.len() == 3));
+    // Enter on a name: closed or opened, and on to the next
+    let closed = |app: &App| if let Mode::Table(s) = &app.mode { ((0..3).filter(|&c| s.shapes[c] == crate::table::Shape::Closed).collect::<Vec<_>>(), s.col) } else { panic!() };
+    app.on_key(KeyEvent::new(KeyCode::Home, KeyModifiers::CONTROL));
+    assert!(head(&app) && closed(&app) == (vec![1, 2], 0));
+    (0..3).for_each(|_| app.on_key(key(KeyCode::Enter)));
+    assert_eq!(closed(&app), (vec![0], 2), "the last one: stays");
+    app.on_key(KeyEvent::new(KeyCode::Home, KeyModifiers::CONTROL));
+    (0..3).for_each(|_| app.on_key(key(KeyCode::Enter)));
+    assert_eq!(closed(&app).0, [1, 2]);
     // the marks can be clicked
     for shown in [true, false] {
         csv_screen(&mut app);
@@ -11409,9 +11418,100 @@ fn a_click_on_how_many_columns_dont_fit_goes_on_to_them() {
     }
 }
 
+#[test]
+fn what_is_looked_for_in_a_wide_table_comes_on_screen() {
+    let names: Vec<String> = (0..40).map(|i| format!("name{i}x")).collect();
+    let row = |r: usize| (0..40).map(|c| format!("cell {r} {c}x")).collect::<Vec<_>>().join(",");
+    let csv = format!("{}\n{}\n{}\n{}\n", names.join(","), row(0), row(1), row(2));
+    let at = |app: &App| {
+        let Mode::Table(s) = &app.mode else { panic!() };
+        (s.head, s.row, s.col, s.view.len())
+    };
+    let (_d, mut app) = reading_csv(&csv, "commander");
+    app.on_key(key(KeyCode::Right));
+    // in a cell far to the right
+    csv_screen(&mut app);
+    type_text(&mut app, "cell&30x");
+    assert!(csv_screen(&mut app).contains("cell 1 30x"));
+    assert_eq!(at(&app), (false, 0, 30, 3), "the cell with both words");
+    app.on_key(key(KeyCode::Esc));
+    // in the name of a column alone: to it, all rows stay
+    app.on_key(KeyEvent::new(KeyCode::Home, KeyModifiers::CONTROL));
+    app.on_key(key(KeyCode::Home));
+    type_text(&mut app, "name35");
+    let s = csv_screen(&mut app);
+    assert_eq!(at(&app), (false, 0, 35, 3), "{s}");
+    assert!(s.contains("name35x") && s.contains("in the name of 1 column") && s.contains("next match"), "{s}");
+    // one more letter off it: from where it was before
+    app.on_key(key(KeyCode::Backspace));
+    assert_eq!(at(&app).2, 3, "name3x");
+    // F3: on to the next, and around; Shift back
+    for to in [30, 31] {
+        app.on_key(key(KeyCode::F(3)));
+        assert_eq!(at(&app), (false, 0, to, 3));
+    }
+    (0..2).for_each(|_| app.on_key(KeyEvent::new(KeyCode::F(3), KeyModifiers::SHIFT)));
+    app.on_key(KeyEvent::new(KeyCode::F(3), KeyModifiers::SHIFT));
+    assert_eq!(at(&app).2, 39);
+    // a name and something in a cell: where they meet
+    app.on_key(key(KeyCode::Esc));
+    type_text(&mut app, "name12x&2");
+    assert_eq!((at(&app).0, at(&app).2), (false, 12));
+    // neither
+    type_text(&mut app, "zzz");
+    assert!(csv_screen(&mut app).contains("No row and no column has this. Esc shows all 3"));
+}
+
+#[test]
+fn closed_columns_with_what_is_looked_for_are_open_meanwhile() {
+    let (_d, mut app) = reading_csv(LAMPS, "commander");
+    let closed = |app: &App| if let Mode::Table(s) = &app.mode { (0..3).filter(|&c| s.shapes[c] == crate::table::Shape::Closed).collect::<Vec<_>>() } else { panic!() };
+    app.on_key(key(KeyCode::Right));
+    app.on_key(key(KeyCode::Up));
+    app.on_key(key(KeyCode::Right));
+    (0..2).for_each(|_| app.on_key(key(KeyCode::Enter)));
+    assert_eq!(closed(&app), [1, 2]);
+    // by a value, by a name, by none
+    type_text(&mut app, "tall");
+    assert!(closed(&app) == [1] && csv_screen(&mut app).contains("blue and tall"));
+    app.on_key(key(KeyCode::Esc));
+    assert_eq!(closed(&app), [1, 2], "closed again");
+    type_text(&mut app, "pri");
+    assert_eq!(closed(&app), [2]);
+    type_text(&mut app, "x");
+    assert_eq!(closed(&app), [1, 2]);
+    // made wider meanwhile: stays
+    app.on_key(key(KeyCode::Backspace));
+    app.on_key(KeyEvent::new(KeyCode::Right, KeyModifiers::CONTROL));
+    app.on_key(key(KeyCode::Esc));
+    assert_eq!(closed(&app), [2]);
+}
+
+#[test]
+fn matches_are_gone_to_through_names_and_cells() {
+    let (_d, mut app) = reading_csv("blue,price,note\nred,1,blue\ngreen,2,none\nblue,3,bluer\n", "vim");
+    let at = |app: &App| if let Mode::Table(s) = &app.mode { (s.head, s.table_row(), s.col) } else { panic!() };
+    app.on_key(key(KeyCode::Right));
+    app.on_key(ch('/'));
+    type_text(&mut app, "blue");
+    assert_eq!(at(&app), (false, Some(0), 0), "in view: the cursor stays");
+    app.on_key(key(KeyCode::Enter));
+    for to in [(false, Some(0), 2), (false, Some(2), 0), (false, Some(2), 2), (true, Some(0), 0), (false, Some(0), 2)] {
+        app.on_key(ch('n'));
+        assert_eq!(at(&app), to);
+    }
+    app.on_key(ch('N'));
+    assert_eq!(at(&app), (true, Some(0), 0));
+    // sorting leaves the cursor in its column
+    app.on_key(key(KeyCode::Right));
+    app.on_key(ch('s'));
+    assert_eq!(at(&app).2, 1);
+}
+
 /// The cell under the cursor replaced and saved.
 fn edit_cell(app: &mut App, new: &str) {
-    app.on_key(key(KeyCode::Enter));
+    let head = matches!(&app.mode, Mode::Table(s) if s.head);
+    app.on_key(if head { ch('R') } else { key(KeyCode::Enter) });
     assert!(matches!(&app.mode, Mode::Table(s) if s.edit.is_some()), "{:?}", app.message);
     type_text(app, new);
     app.on_key(key(KeyCode::Enter));

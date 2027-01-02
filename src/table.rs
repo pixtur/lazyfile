@@ -741,6 +741,47 @@ impl Table {
         (0..=col).rev().take_while(|&l| l == col || ends(l)).last().filter(|_| ends(col)).unwrap_or(col)
     }
 
+    /// The columns with any of `words` (lower case) in their cell of row `n`; None: in their name.
+    pub fn columns_with(&self, n: Option<usize>, words: &[String]) -> Vec<usize> {
+        let has = |s: &str| {
+            let s = s.to_lowercase();
+            words.iter().any(|w| s.contains(w.as_str()))
+        };
+        match n {
+            Some(n) => self.cells(n + usize::from(self.header)).iter().take(self.columns.len()).enumerate().filter(|(_, s)| has(s)).map(|x| x.0).collect(),
+            None => self.columns.iter().enumerate().filter(|(_, c)| has(&c.name)).map(|x| x.0).collect(),
+        }
+    }
+
+    /// Those of `cols` with any of `words` in their name or in one of these rows.
+    pub fn columns_in(&self, rows: &[u32], words: &[String], cols: Vec<usize>) -> Vec<usize> {
+        let (mut left, mut out) = (cols, Vec::new());
+        // (nothing is in the cells that only names have: no row need be read)
+        let words: Vec<String> = {
+            let (cells, _): (Vec<String>, Vec<String>) = words.iter().cloned().partition(|w| !self.find(w).is_empty());
+            let named = self.columns_with(None, words);
+            left.retain(|c| {
+                let hit = named.contains(c);
+                out.extend(hit.then_some(*c));
+                !hit
+            });
+            cells
+        };
+        for &r in rows {
+            if left.is_empty() || words.is_empty() {
+                break;
+            }
+            let hits = self.columns_with(Some(r as usize), &words);
+            left.retain(|c| {
+                let hit = hits.contains(c);
+                out.extend(hit.then_some(*c));
+                !hit
+            });
+        }
+        out.sort_unstable();
+        out
+    }
+
     /// Row `n` as shown.
     pub fn line(&self, n: usize, layout: &[(usize, usize)], shapes: &[Shape]) -> Line<'static> {
         let cells = self.cells(n + usize::from(self.header));

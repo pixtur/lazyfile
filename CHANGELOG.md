@@ -12,9 +12,11 @@
   copies the cell and `C` the column. `A` (or a click) shows the sum instead of the average, or
   the range, of the rows shown. `F4` is quick edit there.
 - `↑` from the first row goes onto the names of the columns: `Space` selects columns there, `C` copies them as CSV,
-  `Ctrl+←` closes them to a `›` (or a click on the `‹` after a name).
+  `Enter` closes one to a `›` or opens it and goes on to the next (or a click on the `‹` after a name), `Ctrl+←` the selected ones.
+- Typing in a table finds names of columns, too, and brings a column out of view on screen, closed ones open meanwhile;
+  `F3` (vim: `n`) goes on to the next.
 - A click on `+12 ›`, which says how many columns don't fit, goes on to them.
-- `Enter` edits a cell of a CSV or JSON table, or the name of a CSV column. Only that cell changes in the file, and `U` undoes it.
+- `Enter` edits a cell of a CSV or JSON table, `R` the name of a CSV column. Only that cell changes in the file, and `U` undoes it.
   `T` shows a row of a JSON table in the tree.
 - Several saves of the same file can be undone one after the other; the second undo used to refuse.
 - Inside a table `Space` selects rows. Out of view they stay at the top or bottom edge, and what is

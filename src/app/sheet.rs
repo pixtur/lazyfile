@@ -56,6 +56,14 @@ pub struct Sheet {
     /// when.
     drawn: Vec<(usize, usize)>,
     slide: Option<(Vec<(usize, usize)>, Instant)>,
+    /// The words looked for that are in cells, and the columns whose names have the others: those
+    /// hide no rows.
+    in_cells: Vec<String>,
+    pub named: Vec<usize>,
+    /// Closed columns that are open while something in them is looked for.
+    lifted: Vec<usize>,
+    /// The column the cursor was in before the filter took it to others.
+    sought_from: Option<usize>,
     /// The cursor's cell is being edited.
     pub edit: Option<CellEdit>,
 }
@@ -94,6 +102,12 @@ pub struct Rows {
     order: Arc<Vec<u32>>,
     view: Arc<Vec<u32>>,
     stats: Option<Arc<Vec<Stat>>>,
+    in_cells: Vec<String>,
+    named: Vec<usize>,
+    /// The closed columns with something that is looked for.
+    lift: Vec<usize>,
+    /// The filter changed: the cursor goes to what it found.
+    seek: bool,
 }
 
 impl Sheet {
@@ -102,7 +116,7 @@ impl Sheet {
         let order = Arc::new((0..t.len() as u32).collect::<Vec<_>>());
         let shapes = vec![Shape::Fitting; t.columns.len()];
         let entries = preview.json.as_ref().map_or(Vec::new(), |j| j.children(0).collect());
-        Some(Sheet { view: order.clone(), order, shapes, preview, filter: TextInput::new(""), typing: false, sort: None, stats: None, picked: Vec::new(), picked_stats: Vec::new(), picked_at: Vec::new(), row: 0, col: 0, head: false, cols: Vec::new(), top: 0, left: 0, follow: true, working: false, asked: 0, g_pending: false, node: 0, back: None, outer: None, entries, drawn: Vec::new(), slide: None, edit: None })
+        Some(Sheet { view: order.clone(), order, shapes, preview, filter: TextInput::new(""), typing: false, sort: None, stats: None, picked: Vec::new(), picked_stats: Vec::new(), picked_at: Vec::new(), row: 0, col: 0, head: false, cols: Vec::new(), top: 0, left: 0, follow: true, working: false, asked: 0, g_pending: false, node: 0, back: None, outer: None, entries, drawn: Vec::new(), slide: None, in_cells: Vec::new(), named: Vec::new(), lifted: Vec::new(), sought_from: None, edit: None })
     }
 
     /// The entries of a value in a JSON file.
@@ -280,6 +294,8 @@ impl Sheet {
     fn shape(&mut self, wider: bool) {
         let cols = if self.head && !self.cols.is_empty() { self.cols.clone() } else { vec![self.col] };
         self.slide = Some((self.drawn.clone(), Instant::now()));
+        // (from now on as it is made here)
+        self.lifted.retain(|c| !cols.contains(c));
         for c in cols {
             self.shapes[c] = match (self.shapes[c], wider) {
                 (Shape::Closed, true) => Shape::Fitting,
@@ -427,6 +443,91 @@ impl Sheet {
         if self.head || !on.is_some_and(|r| self.go_to_row(r)) {
             (self.row, self.top) = (0, 0);
         }
+        (self.in_cells, self.named) = (rows.in_cells, rows.named);
+        if rows.seek || !self.filtered() {
+            self.lift(rows.lift);
+        }
+        if rows.seek {
+            self.seek();
+        }
+    }
+
+    fn filtered(&self) -> bool {
+        !self.words().is_empty()
+    }
+
+    /// These closed columns open for as long as something in them is looked for; those opened for
+    /// what was looked for before close again.
+    fn lift(&mut self, cols: Vec<usize>) {
+        if cols == self.lifted {
+            return;
+        }
+        self.slide = Some((self.drawn.clone(), Instant::now()));
+        for &c in &self.lifted {
+            self.shapes[c] = Shape::Closed;
+        }
+        for &c in &cols {
+            self.shapes[c] = Shape::Fitting;
+        }
+        self.lifted = cols;
+    }
+
+    /// The cursor goes to the column of what the filter found: one with such a name, else of a cell
+    /// in its row if none of those is in view (the cursor's column may be there to be summed up);
+    /// the next one from where it was, an open one if there is.
+    fn seek(&mut self) {
+        let hits = match self.table_row().or_else(|| self.view.first().map(|&r| r as usize)) {
+            _ if !self.named.is_empty() => self.named.clone(),
+            Some(r) if !self.in_cells.is_empty() => {
+                // (those with the most of the words)
+                let each: Vec<Vec<usize>> = self.in_cells.iter().map(|w| self.table().columns_with(Some(r), std::slice::from_ref(w))).collect();
+                let count = |c: usize| each.iter().filter(|l| l.contains(&c)).count();
+                let most = each.iter().flatten().map(|&c| count(c)).max().unwrap_or(0);
+                (0..self.shapes.len()).filter(|&c| most > 0 && count(c) == most).collect()
+            }
+            _ => Vec::new(),
+        };
+        let from = *self.sought_from.get_or_insert(self.col);
+        let open = |c: &usize| self.shapes[*c] != Shape::Closed;
+        let on = |c: &usize| *c >= from;
+        // (in view, and not gone away from by what was typed before)
+        if self.named.is_empty() && self.col == from && (self.drawn.is_empty() || hits.iter().any(|c| open(c) && self.drawn.iter().any(|d| d.0 == *c))) {
+            return;
+        }
+        let to = hits.iter().find(|c| on(c) && open(c)).or(hits.iter().find(|c| open(c))).or(hits.iter().find(|c| on(c))).or(hits.first());
+        (self.col, self.follow) = (to.copied().unwrap_or(from), true);
+    }
+
+    /// On to the next cell or name with what is looked for (or back), around at the end.
+    fn step_match(&mut self, down: bool) {
+        let next = |hits: &[usize], from: Option<usize>| match (down, from) {
+            (true, from) => hits.iter().find(|&&c| from.is_none_or(|f| c > f)).copied(),
+            (false, from) => hits.iter().rev().find(|&&c| from.is_none_or(|f| c < f)).copied(),
+        };
+        // (only names have it: from column to column)
+        if self.in_cells.is_empty() {
+            self.col = next(&self.named, Some(self.col)).or(next(&self.named, None)).unwrap_or(self.col);
+            return;
+        }
+        // the lines: the names, then the rows
+        let words = self.words();
+        let lines = self.view.len() + 1;
+        let mut line = if self.head { 0 } else { self.row + 1 };
+        let mut from = Some(self.col);
+        // (each row shown has one; only a text over several cells isn't in any)
+        for _ in 0..=lines.min(10_000) {
+            let hits = match line {
+                0 => self.table().columns_with(None, &words),
+                n => self.table().columns_with(Some(self.view[n - 1] as usize), &self.in_cells),
+            };
+            if let Some(c) = next(&hits, from) {
+                (self.col, self.head) = (c, line == 0);
+                self.row = if line > 0 { line - 1 } else { 0 };
+                return;
+            }
+            line = (line + if down { 1 } else { lines - 1 }) % lines;
+            from = None;
+        }
     }
 
     fn step(&mut self, by: isize) {
@@ -519,6 +620,7 @@ impl App {
         }
         let Mode::Table(s) = &mut self.mode else { return };
         s.col = col;
+        s.lifted.retain(|&c| c != col);
         s.slide = Some((s.drawn.clone(), Instant::now()));
         s.shapes[col] = if s.shapes[col] == Shape::Closed { Shape::Fitting } else { Shape::Closed };
     }
@@ -540,13 +642,19 @@ impl App {
         // (a worker still sorting: its order isn't here yet)
         let sort = sort || s.working;
         s.asked = next_ask();
+        let by_key = sort && !s.working;
+        let closed: Vec<usize> = (0..s.shapes.len()).filter(|c| s.shapes[*c] == Shape::Closed || s.lifted.contains(c)).collect();
         let (asked, by, words, preview, order) = (s.asked, s.sort, s.words(), s.preview.clone(), s.order.clone());
         let make = move || {
             let crate::preview::Body::Table(t) = &preview.body else { return None };
             let order = if sort { Arc::new(t.order(by)) } else { order };
-            let view = if words.is_empty() { order.clone() } else { Arc::new(t.matching(&words, &order)) };
-            let stats = (!words.is_empty()).then(|| Arc::new(t.stats_of(Some(&view))));
-            Some(Rows { asked, order, view, stats })
+            // (a word that is only in names of columns: to those, all rows stay)
+            let (named, in_cells): (Vec<String>, Vec<String>) = words.iter().cloned().partition(|w| !t.columns_with(None, std::slice::from_ref(w)).is_empty() && t.find(w).is_empty());
+            let named = if named.is_empty() { Vec::new() } else { t.columns_with(None, &named) };
+            let view = if in_cells.is_empty() { order.clone() } else { Arc::new(t.matching(&in_cells, &order)) };
+            let stats = (!in_cells.is_empty()).then(|| Arc::new(t.stats_of(Some(&view))));
+            let lift = if words.is_empty() { Vec::new() } else { t.columns_in(&view, &words, closed) };
+            Some(Rows { asked, order, view, stats, in_cells, named, lift, seek: !by_key && !words.is_empty() })
         };
         if s.table().len() <= AT_ONCE {
             if let Some(rows) = make() {
@@ -729,13 +837,19 @@ impl App {
                 'v' => (KeyCode::Char('V'), true),
                 'f' => (KeyCode::Char('F'), true),
                 'q' => (KeyCode::Char('Q'), false),
+                'n' | 'N' => (KeyCode::F(3), false),
                 'u' => (KeyCode::Char('U'), false),
+                'R' if s.head => (k.code, true),
                 't' => (KeyCode::Char('T'), false),
                 'S' | 'C' | 'A' | 'V' | 'F' | 'Q' | 'U' | 'Y' | 'T' => (k.code, true),
                 _ => return,
             },
             c => (c, ctrl || mac && k.modifiers.contains(KeyModifiers::SHIFT)),
         };
+        if !matches!(code, KeyCode::Char(_) | KeyCode::Backspace) {
+            s.sought_from = None;
+        }
+        let back = k.modifiers.contains(KeyModifiers::SHIFT) || k.code == KeyCode::Char('N');
         let last = s.table().columns.len().saturating_sub(1);
         let typing = vim && s.typing;
         match code {
@@ -769,6 +883,8 @@ impl App {
             KeyCode::Char('U') if plain && !typing => self.undo_last(),
             KeyCode::Char('Y') if plain && !typing => self.redo_last(),
             KeyCode::Char('T') if plain && !typing && s.preview.json.is_some() => if !s.head { self.show_in_tree() },
+            KeyCode::F(3) if s.words().is_empty() => self.info(if vim { "Nothing is looked for: / does" } else { "Nothing is looked for: type it" }),
+            KeyCode::F(3) => s.step_match(!back),
             KeyCode::F(10) => self.quit_from_inside(),
             KeyCode::Char('q') if ctrl => self.quit_from_inside(),
             KeyCode::Char('Q') if plain && !typing => self.quit_from_inside(),
@@ -777,7 +893,16 @@ impl App {
                 self.start_edit();
             }
             KeyCode::Enter if s.typing => s.typing = false,
+            // on a name: this column closed or opened, on to the next
+            KeyCode::Enter if s.head => {
+                let col = s.col;
+                self.fold_column(col);
+                if let Mode::Table(s) = &mut self.mode {
+                    s.col = (col + 1).min(last);
+                }
+            }
             KeyCode::Enter => self.enter_cell(),
+            KeyCode::Char('R') if plain && !typing && s.head => self.enter_cell(),
             KeyCode::Esc if s.typing || !s.filter.text().is_empty() => {
                 s.typing = false;
                 s.filter.set("");

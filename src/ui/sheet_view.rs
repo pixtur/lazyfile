@@ -149,10 +149,11 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
         (if t.left_out > 0 { format!("{} columns left out", t.left_out) } else { String::new() }, PEACH, 1),
         (chosen, YELLOW, 5),
         (sum, YELLOW, 4),
+        (if s.named.is_empty() { String::new() } else { format!("in the name of {}", columns_text(s.named.len())) }, PEACH, 4),
         (sorted, PEACH, 3),
         (format!("column {} of {}", s.col + 1, t.columns.len()), OVERLAY0, 2),
     ];
-    let hint = if s.typing || !s.filter.text().is_empty() { "" } else if app.cfg.vim_keys() { "/ filters the rows" } else { "type to filter the rows" };
+    let hint = if s.typing || !s.filter.text().is_empty() { "" } else if app.cfg.vim_keys() { "/ finds rows and columns" } else { "type to find rows and columns" };
     // (JSON: the whole value, unless it shows as a table below)
     let cell = match (s.at(), &preview.json) {
         _ if s.head => t.columns[s.col].name.clone(),
@@ -218,12 +219,14 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
     f.render_widget(Paragraph::new(shown), body);
     let empty = s.view.is_empty();
     if empty && h > 0 {
-        let why = if t.len() > 0 { format!("No row has this. Esc shows all {}", group_digits(t.len() as u64)) } else { "No rows".into() };
+        let why = if t.len() > 0 { format!("No row and no column has this. Esc shows all {}", group_digits(t.len() as u64)) } else { "No rows".into() };
         f.render_widget(Paragraph::new(Line::styled(why, fg(OVERLAY0))), Rect { y: body.y + stuck.lines_above as u16, height: 1, ..body });
     }
     // (what says why there are none is a line, too)
     let used = rows.len() - rest + usize::from(empty);
-    let (_, foot) = preview_view::draw_table_ends(f, t.head(&layout, width, &crate::table::Look { shapes: &shapes, ..s.look(app.measure) }), whole, used);
+    let [names, sums] = t.head(&layout, width, &crate::table::Look { shapes: &shapes, ..s.look(app.measure) });
+    let names = re.as_ref().map_or(names.clone(), |re| preview_view::mark_matches(names, re));
+    let (_, foot) = preview_view::draw_table_ends(f, [names, sums], whole, used);
     // after each name the mark that closes its column; selected columns tinted
     let places = preview_view::table_places(&layout, &shapes, body.x);
     let folds: Vec<(Rect, usize)> = (places.iter())
