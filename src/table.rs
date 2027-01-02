@@ -291,7 +291,13 @@ impl Table {
         }
         self.stats = self.stats_of(None);
         for &c in &numbers {
-            let cells = sample.iter().map(|&i| self.number_cell(c, &self.cell(i, c)).width()).max().unwrap_or(0);
+            let mut cells = 0;
+            for &i in &sample {
+                let cell = self.cell(i, c);
+                let short = self.number_cell(c, &cell);
+                cells = cells.max(short.width());
+                self.columns[c].rounded |= cell.contains(['e', 'E']) && short != cell;
+            }
             let below = self.measured(c, &self.stats[c], Measure::Average, false).width().max(self.measured(c, &self.stats[c], Measure::Sum, true).width());
             let below = if self.bare { 0 } else { below };
             let col = &mut self.columns[c];
@@ -341,7 +347,13 @@ impl Table {
             return String::new();
         }
         let col = &self.columns[c];
+        let point = |s: String| if col.comma { s.replace('.', ",") } else { s };
         let text = |v: f64, more: bool| {
+            // (next to nothing beside its numbers: what adding them up leaves of their last digits)
+            let v = if v.abs() < 1e-9 * s.min.abs().max(s.max.abs()) { 0.0 } else { v };
+            if v != 0.0 && v.abs() < 1e-6 && (more || v.abs() * 10f64.powi(col.places as i32) < 0.5) {
+                return point(format!("{v:.3e}"));
+            }
             let (v, unit) = match v.abs() {
                 a if brief && a >= 1e12 => (v / 1e12, "T"),
                 a if brief && a >= 1e9 => (v / 1e9, "G"),
@@ -358,7 +370,7 @@ impl Table {
             if s.contains('.') {
                 s.truncate(s.trim_end_matches('0').trim_end_matches('.').len());
             }
-            if col.comma { s.replace('.', ",") + unit } else { s + unit }
+            point(s) + unit
         };
         match m {
             Measure::Average => format!("Ø {}", text(s.sum / s.count as f64, true)),
@@ -382,9 +394,16 @@ impl Table {
     }
 
     /// A cell of a number column: rounded to what means something there, the points below each
-    /// other. The rest (`n/a`, 2e-9) as it is.
+    /// other; 5.626125846305561E-17 as 5.626e-17. The rest (`n/a`, 2e-9) as it is.
     fn number_cell(&self, c: usize, s: &str) -> String {
         let col = &self.columns[c];
+        if s.contains(['e', 'E'])
+            && let Some(v) = number(s, col.comma).filter(|v| v.is_finite())
+        {
+            let percent = if s.ends_with('%') { " %" } else { "" };
+            let short = format!("{v:.3e}").replace('.', if col.comma { "," } else { "." }) + percent;
+            return if short.len() < s.len() { short } else { s.to_string() };
+        }
         let Some(d) = Decimal::of(s, col.comma).filter(|_| col.places > 0 || col.rounded) else { return s.to_string() };
         let point = if col.comma { ',' } else { '.' };
         let (whole, part) = d.rounded(col.places);
@@ -1109,6 +1128,13 @@ mod tests {
         assert_eq!(column(&["0.51234", "0.00000012", "0.0"]), ["0.5123", "1.2e-7", "0.0   "]);
         // as they are written: commas, groups, percent, others
         assert_eq!(column(&["1.234,5678", "12,3 %", "n/a", "1e-9"]), ["1.234,57", "12,3 % ", "n/a", "1e-9"]);
+        // tiny ones with an exponent, too
+        assert_eq!(column(&["0.0", "-2.1011181652234954E-16", "-5.626125846305561E-17", "2e-9"]), ["0.0", "-2.101e-16", "-5.626e-17", "2e-9"]);
+        let t = table("n;x\n0.0;a\n-2.1011181652234954E-16;a\n-5.626125846305561E-17;a\n");
+        assert!(t.columns[0].rounded && t.columns[0].width <= 12, "{}", t.columns[0].width);
+        assert_eq!(t.about(0, &LOOK, 40), "Ø -8.879e-17");
+        // (what adding up leaves of others is nothing)
+        assert_eq!(table("n;x\n0.1;a\n0.2;a\n-0.3;a\n").about(0, &LOOK, 40), "Ø 0");
         // (a few big ones don't take the decimals of the rest)
         let mut many = vec!["0.123456"; 30];
         many.push("5000000.123456");

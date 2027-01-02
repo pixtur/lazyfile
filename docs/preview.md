@@ -30,7 +30,7 @@ are as wide as they need to be; when that is too much, the widest are cut with `
 are too many, `+12 ›` says how many are left out (`→` widens the preview).
 
 - Numbers with many decimals are rounded to about five digits, as many as mean something for most
-  numbers of the column: 0.1235, 12.346. Two decimals always stay. Inside the table the line below
+  numbers of the column: 0.1235, 12.346; tiny ones as 5.626e-17. Two decimals always stay. Inside the table the line below
   has the whole number; copying and sorting use it, and a column made wide shows it.
 - The separator (`,` `;` tab `|`) is found from the first rows, and so is whether the first row has
   the names; without names the columns are numbered.
