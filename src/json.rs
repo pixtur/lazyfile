@@ -32,7 +32,7 @@ const DEEPEST: u16 = 40;
 pub const TABLE_ROWS: usize = 10;
 /// ... and so many more at a time.
 pub const MORE_ROWS: usize = 200;
-/// The bar at the start of a line: how much is in a value, and the space after it.
+/// The bar at the start of a line: how much is in a value. What follows stands right beside it.
 const BAR: usize = 2;
 /// A list of plain values up to this long stands in a table's cell as it is.
 const PLAIN_CELL: usize = 60;
@@ -798,7 +798,7 @@ impl Json {
             }
         }
         cells.resize(width, (" ".into(), Style::default()));
-        let first = BAR + 1;
+        let first = BAR;
         let level_at = |x: usize| (r.grounds & (u64::MAX >> (63 - ((x - first) / 2).min(63)))).count_ones();
         let on = |level: u32| if level > 0 { Style::default().bg(r.ground(level)) } else { Style::default() };
         for (x, c) in cells.iter_mut().enumerate().skip(first) {
@@ -862,7 +862,6 @@ impl Json {
         let bar = crate::ui::size_bar((share * 1000.0) as u64, 1000, BAR);
         let bar = if bar.trim().is_empty() { format!("{:<BAR$}", '▏') } else { bar };
         let mut spans = vec![Span::styled(bar, shade(theme::SAPPHIRE, 0.3))];
-        spans.push(Span::raw(" "));
         // (one each: the ground may change at any)
         spans.extend((0..r.depth.min(DEEPEST)).map(|_| Span::raw("  ")));
         if r.part != Part::Value {
@@ -1367,7 +1366,7 @@ mod tests {
     }
 
     fn screen(j: &Json, open: &HashSet<u32>, found: Option<&Found>) -> Vec<String> {
-        j.rows(|n| if open.contains(&n) || found.is_some_and(|f| f.path.contains(&n)) { How::Open } else { How::Closed }, found).iter().map(|r| j.line(r, 60).spans.iter().map(|s| s.content.as_ref()).collect::<String>().chars().map(|c| if ('\u{1fb41}'..='\u{1fb5e}').contains(&c) { ' ' } else { c }).skip(3).collect::<String>().trim_end().to_string()).collect()
+        j.rows(|n| if open.contains(&n) || found.is_some_and(|f| f.path.contains(&n)) { How::Open } else { How::Closed }, found).iter().map(|r| j.line(r, 60).spans.iter().map(|s| s.content.as_ref()).collect::<String>().chars().map(|c| if ('\u{1fb41}'..='\u{1fb5e}').contains(&c) { ' ' } else { c }).skip(BAR).collect::<String>().trim_end().to_string()).collect()
     }
 
     const CONFIG: &str = r#"{

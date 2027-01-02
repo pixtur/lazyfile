@@ -347,6 +347,7 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
             let total = table.as_ref().map_or(t.len(), |(t, _)| t.len());
             // (a tree: made for the width there is)
             let tree = p.json.as_ref().filter(|j| table.is_none() && j.first.len() == t.len());
+            let body = if tree.is_some() { tree_view::beside_frame(body, panel) } else { body };
             let line = |n: usize| match (&table, tree) {
                 (Some((t, layout)), _) => t.line(n, layout, &[]),
                 (_, Some(j)) => j.line(&j.first[n], body.width as usize),

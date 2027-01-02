@@ -11931,6 +11931,24 @@ fn a_search_in_the_tree_jumps_completes_and_goes_there() {
 }
 
 #[test]
+fn a_tree_starts_right_at_the_frame() {
+    let (_d, mut app) = reading_file("x.json", r#"{"a": 1, "list": {"b": [1, 2], "c": 3}}"#, "commander");
+    // (the same before going into it, where the column of the panel's frame is empty)
+    app.on_key(key(KeyCode::Esc));
+    let before = csv_screen(&mut app);
+    app.on_key(key(KeyCode::Right));
+    app.on_key(key(KeyCode::Right));
+    assert!(matches!(app.mode, Mode::Tree(_)));
+    for (s, frame_drawn) in [(before, false), (csv_screen(&mut app), true)] {
+        let line = s.lines().find(|l| l.contains("list")).unwrap();
+        let at = |c: &str| line[..line.find(c).unwrap()].chars().count();
+        let frame = line.chars().enumerate().filter(|(i, c)| *c == '│' && *i < at("list")).last().unwrap().0;
+        // the frame, two columns of bar, the arrow
+        assert_eq!(at("list") - 2, frame + if frame_drawn { 3 } else { 4 }, "{s}");
+    }
+}
+
+#[test]
 fn more_rows_of_a_table_in_the_tree_scroll_nothing() {
     let rows = (0..80).map(|i| format!(r#"{{"id": {i}, "name": "n{i}"}}"#)).collect::<Vec<_>>().join(", ");
     let (_d, mut app) = reading_file("x.json", &format!(r#"{{"a": 1, "rows": [{rows}], "z": 2}}"#), "commander");

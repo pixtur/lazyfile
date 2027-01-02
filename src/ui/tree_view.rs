@@ -26,10 +26,13 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
     let whole = sheet_view::draw_frame(f, panel, &t.preview.path, (&way, &value.0, value.1), &about, (&t.filter, t.typing, hint), vec![working]);
 
     // a value that its line and the frame cut off: whole at the bottom
-    let cut = t.rows.get(t.row).filter(|r| !whole && t.json.line(r, width + 2).width() > t.json.line(r, width).width());
+    let cut = t.rows.get(t.row).filter(|r| !whole && t.json.line(r, width + 3).width() > t.json.line(r, width + 1).width());
     let low = cut.map_or(0, |_| sheet_view::draw_below(f, area, Span::raw(""), &value.0));
     let body = Rect { height: area.height.saturating_sub(low), ..area };
     let body = draw_table_below(f, body, panel, below, app.measure, &mut app.hits.areas);
+    let text = body;
+    let body = beside_frame(body, panel);
+    let width = body.width as usize;
     let h = body.height as usize;
     if h == 0 {
         return;
@@ -39,7 +42,7 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
     let shown: Vec<Line> = lines.iter().map(|(r, _)| t.json.line(r, width)).map(|l| marks.as_ref().map_or(l.clone(), |re| preview_view::mark_matches(l, re))).collect();
     f.render_widget(Paragraph::new(shown), body);
     if t.rows.is_empty() {
-        f.render_widget(Paragraph::new(Line::styled("Not found. Esc shows all", fg(OVERLAY0))), body);
+        f.render_widget(Paragraph::new(Line::styled("Not found. Esc shows all", fg(OVERLAY0))), text);
     } else if let Some(k) = lines.iter().position(|l| l.1 == Some(t.row)) {
         draw_bar(f, Rect { y: body.y + k as u16, height: 1, ..body }, &t.rows[t.row]);
     }
@@ -49,6 +52,12 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
     }
     app.hits.preview = body;
     scrollbar(f, &mut app.hits.scrollbars, Rect { y: body.y, height: body.height, ..panel }, crate::app::Scrolls::Tree, [len, h, top], LAVENDER);
+}
+
+/// Where a tree's lines stand: their bars of how much is in them right at the panel's frame.
+pub(super) fn beside_frame(body: Rect, panel: Rect) -> Rect {
+    let x = body.x.min(panel.x + 1);
+    Rect { x, width: body.right() - x, ..body }
 }
 
 /// The cursor's bar: brightens what is below it, so the tables a row is in stay to be seen. What
