@@ -11931,6 +11931,23 @@ fn a_search_in_the_tree_jumps_completes_and_goes_there() {
 }
 
 #[test]
+fn more_rows_of_a_table_in_the_tree_scroll_nothing() {
+    let rows = (0..80).map(|i| format!(r#"{{"id": {i}, "name": "n{i}"}}"#)).collect::<Vec<_>>().join(", ");
+    let (_d, mut app) = reading_file("x.json", &format!(r#"{{"a": 1, "rows": [{rows}], "z": 2}}"#), "commander");
+    app.on_key(key(KeyCode::Right));
+    while !matches!(&app.mode, Mode::Tree(t) if matches!(t.rows[t.row].part, crate::json::Part::More(_))) {
+        app.on_key(key(KeyCode::Down));
+    }
+    csv_screen(&mut app);
+    let at = |app: &App| if let Mode::Tree(t) = &app.mode { (t.row, t.top) } else { panic!("not in the tree") };
+    let before = at(&app);
+    app.on_key(key(KeyCode::Right));
+    let s = csv_screen(&mut app);
+    assert!(s.contains("n0 ") && s.contains("n10") && s.contains("n15"), "{s}");
+    assert_eq!((at(&app), tree_at(&app)), (before, ".rows[10]".to_string()));
+}
+
+#[test]
 fn scrolling_and_opening_in_the_tree_take_a_moment() {
     let few = |name: &str, n: usize| (0..n).map(|i| format!(r#""{name}{i}": {i}"#)).collect::<Vec<_>>().join(", ");
     let (_d, mut app) = reading_file("x.json", &format!(r#"{{"group": {{{}}}, {}}}"#, few("in", 8), few("z", 60)), "commander");

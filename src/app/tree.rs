@@ -196,7 +196,7 @@ impl Tree {
         }
     }
 
-    /// The last line of what is open at the cursor; of a table's rows from it on, the last one.
+    /// The last line of what is open at the cursor.
     fn end(&self) -> usize {
         let Some(r) = self.rows.get(self.row) else { return 0 };
         let least = r.depth + u16::from(r.open);
@@ -642,7 +642,8 @@ impl App {
         let old = t.rows.clone();
         t.lay();
         t.folds(&old);
-        (t.follow, t.unfolded) = (true, !r.open);
+        // (more rows just go on where the line was: nothing moves for them)
+        (t.follow, t.unfolded) = (true, !r.open && !matches!(r.part, Part::More(_)));
     }
 
     pub(super) fn on_tree_key(&mut self, k: KeyEvent) {
