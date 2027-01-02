@@ -837,7 +837,7 @@ impl App {
                 'v' => (KeyCode::Char('V'), true),
                 'f' => (KeyCode::Char('F'), true),
                 'q' => (KeyCode::Char('Q'), false),
-                'n' | 'N' => (KeyCode::F(3), false),
+                'n' | 'N' => (KeyCode::Tab, false),
                 'u' => (KeyCode::Char('U'), false),
                 'R' if s.head => (k.code, true),
                 't' => (KeyCode::Char('T'), false),
@@ -849,7 +849,7 @@ impl App {
         if !matches!(code, KeyCode::Char(_) | KeyCode::Backspace) {
             s.sought_from = None;
         }
-        let back = k.modifiers.contains(KeyModifiers::SHIFT) || k.code == KeyCode::Char('N');
+        let back = k.modifiers.contains(KeyModifiers::SHIFT) || matches!(k.code, KeyCode::Char('N') | KeyCode::BackTab);
         let last = s.table().columns.len().saturating_sub(1);
         let typing = vim && s.typing;
         match code {
@@ -883,8 +883,8 @@ impl App {
             KeyCode::Char('U') if plain && !typing => self.undo_last(),
             KeyCode::Char('Y') if plain && !typing => self.redo_last(),
             KeyCode::Char('T') if plain && !typing && s.preview.json.is_some() => if !s.head { self.show_in_tree() },
-            KeyCode::F(3) if s.words().is_empty() => self.info(if vim { "Nothing is looked for: / does" } else { "Nothing is looked for: type it" }),
-            KeyCode::F(3) => s.step_match(!back),
+            KeyCode::Tab | KeyCode::BackTab if s.words().is_empty() => self.info(if vim { "Nothing is looked for: / does" } else { "Nothing is looked for: type it" }),
+            KeyCode::Tab | KeyCode::BackTab => s.step_match(!back),
             KeyCode::F(10) => self.quit_from_inside(),
             KeyCode::Char('q') if ctrl => self.quit_from_inside(),
             KeyCode::Char('Q') if plain && !typing => self.quit_from_inside(),

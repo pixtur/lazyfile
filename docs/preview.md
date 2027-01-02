@@ -51,7 +51,7 @@ text, however much the column cuts off; a long one stands below the table.
 |---|---|
 | `↑` `↓` `←` `→` (vim: `h` `j` `k` `l`) | to another cell; `PgUp` `PgDn` a page, `Home` `End` the first and last row, `Ctrl+Home` `End` the first and last column |
 | typing (vim: `/` first) | only the rows with this; several words with `&` between them (`blue&lamp`), in any column and order. When what was found is in a column out of view, the cursor goes there. A word that only names of columns have leads to that column and hides no rows; `lamp&price` goes to the price of the lamp. Closed columns with something found are open meanwhile. `Esc` shows all again |
-| `F3` `Shift+F3` (vim: `n` `N`) | the next cell or name of a column with this, or the one before |
+| `Tab` `Shift+Tab` (vim: also `n` `N` after `Enter`) | the next cell or name of a column with this, or the one before, round at the ends |
 | `Enter` | edit the cell: `Enter` saves, `Esc` leaves it as it was ([below](#editing-a-cell)). In JSON, a cell with a table in it opens that instead |
 | `U` `Y` (vim: `u` `Y`) | undo and redo, as in the list |
 | `Space` `Insert` | select the row (or not) and go on. Selected rows that scroll out of view stay at the top or bottom edge, those the filter hides on top. They are compared: what is the same in all of them is faint. `C` and the line after the rows are of these rows alone then, and the frame has the sum `Σ`, the average `Ø` and the range `[1 – 3]` of the cursor's column. `Esc` (after the filter) drops the selection |

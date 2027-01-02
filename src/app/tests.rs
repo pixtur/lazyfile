@@ -11445,13 +11445,12 @@ fn what_is_looked_for_in_a_wide_table_comes_on_screen() {
     // one more letter off it: from where it was before
     app.on_key(key(KeyCode::Backspace));
     assert_eq!(at(&app).2, 3, "name3x");
-    // F3: on to the next, and around; Shift back
+    // Tab: on to the next, and around; Shift back
     for to in [30, 31] {
-        app.on_key(key(KeyCode::F(3)));
+        app.on_key(key(KeyCode::Tab));
         assert_eq!(at(&app), (false, 0, to, 3));
     }
-    (0..2).for_each(|_| app.on_key(KeyEvent::new(KeyCode::F(3), KeyModifiers::SHIFT)));
-    app.on_key(KeyEvent::new(KeyCode::F(3), KeyModifiers::SHIFT));
+    (0..3).for_each(|_| app.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT)));
     assert_eq!(at(&app).2, 39);
     // a name and something in a cell: where they meet
     app.on_key(key(KeyCode::Esc));

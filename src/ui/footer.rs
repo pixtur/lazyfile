@@ -126,7 +126,7 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
         && s.edit.is_none()
         && !s.words().is_empty()
     {
-        hints.insert(1, (if app.cfg.vim_keys() && !s.typing { "n N" } else { "f3" }.into(), "next match".into()));
+        hints.insert(1, (if app.cfg.vim_keys() && !s.typing { "n N" } else { "tab" }.into(), "next match".into()));
     }
     // a tree: on from the match that was gone to
     if let Mode::Tree(t) = &app.mode
