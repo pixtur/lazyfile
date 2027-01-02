@@ -16,6 +16,12 @@ use crate::theme;
 const SAMPLE: usize = 1000;
 /// Between two columns.
 pub const GAP: usize = 2;
+
+/// The columns between `c` and the next one: none between two that are closed.
+pub fn gap(c: usize, shapes: &[Shape]) -> usize {
+    let closed = |c: usize| shapes.get(c) == Some(&Shape::Closed);
+    if closed(c) && closed(c + 1) { 0 } else { GAP }
+}
 /// A column isn't made narrower than this to fit all of them (unless its cells are).
 const NARROW: usize = 10;
 /// ... and when they don't fit even so, as wide as this.
@@ -582,7 +588,7 @@ impl Table {
             Some(Shape::Full) => self.columns[c].full,
             _ => self.columns[c].width.min(cap),
         };
-        let needs = |cap: usize| (0..all).map(|c| wide(c, cap)).sum::<usize>() + GAP * all.saturating_sub(1);
+        let needs = |cap: usize| (0..all).map(|c| wide(c, cap) + gap(c, shapes)).sum::<usize>().saturating_sub(GAP);
         let (mut lo, mut hi) = (NARROW, self.columns.iter().map(|c| c.width).max().unwrap_or(0).max(NARROW));
         let fits = needs(NARROW) <= width;
         if fits {
@@ -604,7 +610,7 @@ impl Table {
                 break;
             }
             out.push((c, w.min(width.saturating_sub(more)).max(1)));
-            x += w + GAP;
+            x += w + gap(c, shapes);
         }
         // room left over: for how many cells are empty (of all rows: so the columns stay where
         // they are while the rows are filtered)
@@ -708,16 +714,31 @@ impl Table {
             let closed = look.shapes.get(c) == Some(&Shape::Closed);
             names.push(Span::styled(if closed { fit("›", w, false) } else { fit(&col.name, w, right) }, faint));
             kinds.push(Span::styled(fit(&kind, w, right), faint));
-            names.push(Span::raw(" ".repeat(GAP)));
-            kinds.push(Span::raw(" ".repeat(GAP)));
-            x += w + GAP;
+            let gap = gap(c, look.shapes);
+            names.push(Span::raw(" ".repeat(gap)));
+            kinds.push(Span::raw(" ".repeat(gap)));
+            x += w + gap;
         }
-        let rest = self.columns.len() - layout.last().map_or(0, |l| l.0 + 1);
-        if rest > 0 {
-            let label = more_label(rest);
-            names.push(Span::styled(format!("{}{label}", " ".repeat(width.saturating_sub(x + label.width()))), faint));
+        if let Some((at, _, col)) = self.more(layout, width, look.shapes) {
+            names.push(Span::styled(format!("{}{}", " ".repeat(at - x), more_label(self.columns.len() - col)), faint));
         }
         [Line::from(names), Line::from(kinds)]
+    }
+
+    /// Where the names' line says how many columns don't fit: from where, how wide, and the first
+    /// of them.
+    pub fn more(&self, layout: &[(usize, usize)], width: usize, shapes: &[Shape]) -> Option<(usize, usize, usize)> {
+        let col = layout.last().map_or(0, |l| l.0 + 1);
+        let rest = self.columns.len().checked_sub(col).filter(|&n| n > 0)?;
+        let used: usize = layout.iter().map(|l| l.1 + gap(l.0, shapes)).sum();
+        let w = more_label(rest).width();
+        Some((used.max(width.saturating_sub(w)), w, col))
+    }
+
+    /// The first column to show so that `col` is the first one, or the last columns fill `width`.
+    pub fn page_from(&self, col: usize, width: usize, look: &Look) -> usize {
+        let ends = |l: usize| self.layout_from(l, width, look).last().is_some_and(|x| x.0 + 1 == self.columns.len());
+        (0..=col).rev().take_while(|&l| l == col || ends(l)).last().filter(|_| ends(col)).unwrap_or(col)
     }
 
     /// Row `n` as shown.
@@ -731,7 +752,7 @@ impl Table {
             // (closed: its name's line has the mark)
             let text = if shapes.get(c) == Some(&Shape::Closed) { " ".repeat(w) } else if col.kind == Type::Number && shapes.get(c) != Some(&Shape::Full) { fit(&self.number_cell(c, s), w, true) } else { fit(&shown(s), w, col.kind == Type::Number) };
             spans.push(Span::styled(text, Style::default().fg(color)));
-            spans.push(Span::raw(" ".repeat(GAP)));
+            spans.push(Span::raw(" ".repeat(gap(c, shapes))));
         }
         spans.pop();
         Line::from(spans)
@@ -740,14 +761,66 @@ impl Table {
     /// The color of a cell in column `c`: by what is in it.
     pub fn color(&self, c: usize, s: &str) -> ratatui::style::Color {
         match self.columns[c].kind {
+            Type::Number | Type::Date if self.sep == Table::UNIT && list_parts(s).is_some() => LIST,
             Type::Number => theme::PEACH,
             Type::Date => theme::SAPPHIRE,
             _ if matches!(s, "true" | "false" | "null") => theme::MAUVE,
             // (JSON: what is in a list or a table of its own)
             _ if self.sep == Table::UNIT && s.starts_with("▸ ") => theme::TEAL,
+            _ if self.sep == Table::UNIT && list_parts(s).is_some() => LIST,
             _ => theme::GREEN,
         }
     }
+}
+
+/// The color of a JSON list in a cell, without the values in it.
+const LIST: ratatui::style::Color = theme::OVERLAY0;
+
+/// A cell of [`Table::line`] in its colors: of a list only the values have one.
+pub fn in_colors(s: Span<'static>) -> Vec<Span<'static>> {
+    match list_parts(&s.content).filter(|_| s.style.fg == Some(LIST)) {
+        Some(parts) => parts.into_iter().map(|(text, c)| Span::styled(text.to_string(), s.style.fg(c))).collect(),
+        None => vec![s],
+    }
+}
+
+/// A list (or an object) as JSON writes it, perhaps cut with `…`, in parts with their colors.
+/// None: it is something else.
+fn list_parts(s: &str) -> Option<Vec<(&str, ratatui::style::Color)>> {
+    if !s.trim_start().starts_with(['[', '{']) {
+        return None;
+    }
+    let mut out = Vec::new();
+    let mut rest = s;
+    while let Some(c) = rest.chars().next() {
+        if c == '"' {
+            let mut escaped = false;
+            let end = rest.char_indices().skip(1).find(|&(_, c)| {
+                let ends = c == '"' && !escaped;
+                escaped = c == '\\' && !escaped;
+                ends
+            });
+            let inner = end.map_or(rest.len(), |e| e.0);
+            let after = &rest[(inner + 1).min(rest.len())..];
+            let key = after.trim_start().starts_with(':');
+            out.extend([(&rest[..1], LIST), (&rest[1..inner], if key { theme::BLUE } else { theme::GREEN })]);
+            out.extend(end.map(|_| (&rest[inner..=inner], LIST)));
+            rest = after;
+            continue;
+        }
+        let sign = |c: char| matches!(c, '[' | ']' | '{' | '}' | ',' | ':' | '…') || c.is_whitespace();
+        let end = rest.find(|x| x == '"' || sign(x) != sign(c)).unwrap_or(rest.len());
+        let (part, after) = rest.split_at(end);
+        let cut = after.starts_with('…');
+        out.push((part, match part {
+            _ if sign(c) => LIST,
+            _ if ["true", "false", "null"].iter().any(|w| *w == part || cut && w.starts_with(part)) => theme::MAUVE,
+            _ if part.parse::<f64>().is_ok() && !c.is_alphabetic() || cut && (c == '-' || c.is_ascii_digit()) => theme::PEACH,
+            _ => return None,
+        }));
+        rest = after;
+    }
+    Some(out)
 }
 
 /// A cell of a CSV file: in quotes where it has to be.
@@ -1172,6 +1245,36 @@ mod tests {
         let t = table("name,n\nLamp,1\nchair,2\nlamp lamp,3\n");
         assert_eq!(*t.find("lamp"), [0, 2]);
         assert_eq!(*t.find("name"), [0usize; 0], "the header isn't a row");
+    }
+
+    #[test]
+    fn only_the_values_of_a_list_have_a_color() {
+        let parts = |s: &str| list_parts(s).map(|p| p.into_iter().filter(|x| x.1 != LIST).map(|x| (x.0.to_string(), x.1)).collect::<Vec<_>>());
+        let of = |l: &[(&str, ratatui::style::Color)]| Some(l.iter().map(|x| (x.0.to_string(), x.1)).collect::<Vec<_>>());
+        assert_eq!(parts(r#"["copy:aac", 1.5, null]  "#), of(&[("copy:aac", theme::GREEN), ("1.5", theme::PEACH), ("null", theme::MAUVE)]));
+        assert_eq!(parts(r#"[{"a": "say \"hi\""}]"#), of(&[("a", theme::BLUE), (r#"say \"hi\""#, theme::GREEN)]));
+        assert_eq!(parts("[]"), of(&[]));
+        // cut anywhere
+        assert_eq!(parts(r#"["copy:a…"#), of(&[("copy:a…", theme::GREEN)]));
+        assert_eq!(parts("[12, tr…"), of(&[("12", theme::PEACH), ("tr", theme::MAUVE)]));
+        // texts that only begin like one
+        assert!(list_parts("[draft] a name").is_none() && list_parts("name").is_none());
+        // nothing is lost
+        let s = r#"  [ "a", {"b": [1, "ü"]} ] "#;
+        assert_eq!(list_parts(s).unwrap().iter().map(|p| p.0).collect::<String>(), s);
+    }
+
+    #[test]
+    fn the_columns_that_dont_fit_are_gone_to() {
+        let t = table(&format!("{}\n{}\n", (0..12).map(|i| format!("name{i}")).collect::<Vec<_>>().join(","), ["some words"; 12].join(",")));
+        let l = t.layout_from(0, 50, &LOOK);
+        let (x, w, col) = t.more(&l, 50, &[]).unwrap();
+        assert_eq!((x + w, col), (50, l.len()));
+        assert_eq!(t.page_from(col, 50, &LOOK), col);
+        // the last ones: as many as fit
+        let left = t.page_from(11, 50, &LOOK);
+        let last = t.layout_from(left, 50, &LOOK);
+        assert!(left < 11 && last.last().unwrap().0 == 11 && t.more(&last, 50, &[]).is_none());
     }
 
     #[test]

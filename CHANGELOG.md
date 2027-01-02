@@ -13,6 +13,7 @@
   the range, of the rows shown. `F4` is quick edit there.
 - `↑` from the first row goes onto the names of the columns: `Space` selects columns there, `C` copies them as CSV,
   `Ctrl+←` closes them to a `›` (or a click on the `‹` after a name).
+- A click on `+12 ›`, which says how many columns don't fit, goes on to them.
 - `Enter` edits a cell of a CSV or JSON table, or the name of a CSV column. Only that cell changes in the file, and `U` undoes it.
   `T` shows a row of a JSON table in the tree.
 - Several saves of the same file can be undone one after the other; the second undo used to refuse.

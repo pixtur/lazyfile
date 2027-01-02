@@ -111,6 +111,12 @@ impl Sheet {
         Some(Sheet { node, entries, ..Sheet::new(preview)? })
     }
 
+    /// On to this column, with `left` as the first one shown.
+    pub(super) fn go_to_column(&mut self, col: usize, left: usize) {
+        self.col = col.min(self.table().columns.len().saturating_sub(1));
+        self.left = left.min(self.col);
+    }
+
     /// JSON: the value behind a cell. None: nothing there, or the row's own key.
     fn value(&self, row: usize, col: usize) -> Option<u32> {
         let json = self.preview.json.as_ref()?;
@@ -297,22 +303,25 @@ impl Sheet {
         let of = |l: &[(usize, usize)], c: usize| l.iter().find(|x| x.0 == c).map(|x| x.1);
         let first = to.first().map_or(0, |x| x.0);
         let last = to.iter().chain(from).map(|x| x.0).max().unwrap_or(0);
-        let (mut now, mut x) = (Vec::new(), 0);
+        let mut now = Vec::new();
         for (c, shape) in shapes.iter_mut().enumerate().take(last + 1).skip(first) {
             // (one that comes or goes at the edge: as wide as it is there)
             let Some((a, b)) = of(from, c).or(of(&to, c)).zip(of(&to, c).or(of(from, c))) else { continue };
-            if x >= width {
-                break;
-            }
             let w = (a as f32 + (b as f32 - a as f32) * done).round().max(1.0) as usize;
-            let w = w.min(width - x);
             // (still closing: what is in it shows)
             if w > 1 && *shape == Shape::Closed {
                 *shape = Shape::Fitting;
             }
             now.push((c, w));
-            x += w + crate::table::GAP;
         }
+        // as many as have room
+        let mut x = 0;
+        now.retain_mut(|(c, w)| {
+            let room = width.saturating_sub(x);
+            *w = (*w).min(room);
+            x += *w + crate::table::gap(*c, &shapes);
+            room > 0
+        });
         self.drawn = now.clone();
         (now, shapes)
     }
@@ -569,7 +578,7 @@ impl App {
         }
     }
 
-    fn editing_cell(&self) -> bool {
+    pub(super) fn editing_cell(&self) -> bool {
         matches!(&self.mode, Mode::Table(s) if s.edit.is_some())
     }
 

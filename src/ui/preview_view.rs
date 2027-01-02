@@ -349,7 +349,7 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
             let tree = p.json.as_ref().filter(|j| table.is_none() && j.first.len() == t.len());
             let body = if tree.is_some() { tree_view::beside_frame(body, panel) } else { body };
             let line = |n: usize| match (&table, tree) {
-                (Some((t, layout)), _) => t.line(n, layout, &[]),
+                (Some((t, layout)), _) => t.line(n, layout, &[]).spans.into_iter().flat_map(crate::table::in_colors).collect(),
                 (_, Some(j)) => j.line(&j.first[n], body.width as usize),
                 _ => t[n].clone(),
             };
@@ -429,7 +429,14 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
             f.render_widget(Paragraph::new(shown), body);
             if let Some((_, layout)) = table.as_ref().filter(|_| can_go) {
                 let at = first_row.0;
-                table_clicks(&mut app.hits.areas, layout, body, table_foot, |k| (at + k < total).then_some(at + k));
+                table_clicks(&mut app.hits.areas, layout, &[], body, table_foot, |k| (at + k < total).then_some(at + k));
+                if let (Some((t, _)), true) = (&table, body.y > area.y + head) {
+                    app.hits.areas.extend(more_click(t, None, layout, Rect { y: body.y - 1, ..body }, &look));
+                }
+            }
+            if let Some(j) = tree.filter(|_| can_go) {
+                let rows = (at..total.min(at + h)).map(|n| &j.first[n]);
+                app.hits.areas.extend(rows.enumerate().filter_map(|(k, r)| tree_view::more_click(j, r, Rect { y: body.y + k as u16, height: 1, ..body })));
             }
             // a folder's items: a click goes into a folder, onto a file
             let (mut n, mut above) = first_row;
@@ -506,13 +513,13 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
 }
 
 /// Where the columns of a table are: (column, x, width).
-pub(super) fn table_places(layout: &[(usize, usize)], x: u16) -> Vec<(usize, u16, u16)> {
+pub(super) fn table_places(layout: &[(usize, usize)], shapes: &[crate::table::Shape], x: u16) -> Vec<(usize, u16, u16)> {
     let mut at = x;
     layout
         .iter()
         .map(|&(c, w)| {
             let place = (c, at, w as u16);
-            at += w as u16 + crate::table::GAP as u16;
+            at += w as u16 + crate::table::gap(c, shapes) as u16;
             place
         })
         .collect()
@@ -531,8 +538,8 @@ pub(super) fn draw_table_ends(f: &mut Frame, [names, sums]: [Line<'static>; 2], 
 
 /// A table whose rows are in `area`, the names above it and the sums in line `foot`: a click on a
 /// name sorts by it, one on a cell goes there. `row`: the row of the table on a line.
-pub(super) fn table_clicks(areas: &mut Vec<(Rect, crate::app::OnClick)>, layout: &[(usize, usize)], area: Rect, foot: u16, row: impl Fn(usize) -> Option<usize>) {
-    for (c, x, w) in table_places(layout, area.x) {
+pub(super) fn table_clicks(areas: &mut Vec<(Rect, crate::app::OnClick)>, layout: &[(usize, usize)], shapes: &[crate::table::Shape], area: Rect, foot: u16, row: impl Fn(usize) -> Option<usize>) {
+    for (c, x, w) in table_places(layout, shapes, area.x) {
         let w = w.min(area.right().saturating_sub(x));
         areas.push((Rect { x, y: area.y.saturating_sub(1), width: w, height: 1 }, crate::app::OnClick::Cell(None, c)));
         areas.push((Rect { x, y: foot, width: w, height: 1 }, crate::app::OnClick::Measure));
@@ -541,6 +548,14 @@ pub(super) fn table_clicks(areas: &mut Vec<(Rect, crate::app::OnClick)>, layout:
             areas.push((Rect { x, y: area.y + k, width: w, height: 1 }, crate::app::OnClick::Cell(Some(r), c)));
         }
     }
+}
+
+/// A table in `area`, its names on top: a click on how many columns don't fit goes on to them.
+pub(super) fn more_click(t: &crate::table::Table, node: Option<u32>, layout: &[(usize, usize)], area: Rect, look: &crate::table::Look) -> Option<(Rect, crate::app::OnClick)> {
+    let width = area.width as usize;
+    let (x, w, col) = t.more(layout, width, look.shapes)?;
+    let r = Rect { x: area.x + x as u16, y: area.y, width: w as u16, height: 1 }.intersection(area);
+    Some((r, crate::app::OnClick::More { node, col, left: t.page_from(col, width, look) }))
 }
 
 /// The parts of `line` that `re` matches in peach, underlined (across span borders).

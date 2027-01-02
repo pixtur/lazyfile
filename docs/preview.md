@@ -27,7 +27,8 @@ A `.csv` or `.tsv` file shows as a table. The names of the columns stay above th
 after them (at the bottom when they fill the panel) says what the numbers of each come to (`Ø` the average, see `A` below) or its type (date or text) and,
 where there is room, how many cells are empty. Numbers stand right, in the colors of the JSON tree, as texts and dates. Columns
 are as wide as they need to be; when that is too much, the widest are cut with `…`, and when there
-are too many, `+12 ›` says how many are left out (`→` widens the preview).
+are too many, `+12 ›` says how many are left out (`→` widens the preview, a click goes on to them).
+A list in a JSON table has its values in their colors, its brackets and quotes are faint.
 
 - Numbers with many decimals are rounded to about five digits, as many as mean something for most
   numbers of the column: 0.1235, 12.346; tiny ones as 5.626e-17. Two decimals always stay. Inside the table the line below
@@ -77,7 +78,7 @@ The rows stay where they are, also when they are sorted by this column.
 - Up to 1 MB (`edit_max_bytes` in the [config](config.md), as for quick edit), and only UTF-8. Cells with
   several lines, rows and columns are for `F4`.
 
-A closed column is only a `›` in the line of the names and a faint line below it; with the cursor there, the frame has its name.
+A closed column is only a `›` in the line of the names and a faint line below it, several stand side by side; with the cursor there, the frame has its name.
 
 A click on a cell goes there, one on a column's name sorts by it, one on the `‹` after it closes the
 column, one on `›` opens it again, one on the average shows the sum.

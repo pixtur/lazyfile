@@ -84,6 +84,8 @@ pub struct Below {
     asked: u64,
     /// Gone into as soon as it is there.
     enter: bool,
+    /// ... with the cursor in this column, from that one on.
+    to: Option<(usize, usize)>,
 }
 
 impl Tree {
@@ -548,7 +550,7 @@ impl App {
             return;
         }
         let asked = sheet::next_ask();
-        let mut below = Below { json: json.clone(), node, table: None, asked, enter: false };
+        let mut below = Below { json: json.clone(), node, table: None, asked, enter: false, to: None };
         if json.inside(node) <= AT_ONCE {
             below.table = Some(Arc::new(preview.with_table(json.table(node))));
         } else {
@@ -562,6 +564,10 @@ impl App {
 
     /// Into the table shown below; as it was left, if it is the last one. False: there is none.
     pub(super) fn enter_below(&mut self) -> bool {
+        self.enter_below_at(None)
+    }
+
+    fn enter_below_at(&mut self, to: Option<(usize, usize)>) -> bool {
         let (at, row) = match &self.mode {
             Mode::Tree(t) => {
                 let row = t.rows.get(t.row).and_then(|r| match r.part {
@@ -576,11 +582,12 @@ impl App {
         };
         self.ask_below(at);
         let Some(b) = &mut self.below else { return false };
+        b.to = to.or(b.to);
         let Some(preview) = b.table.clone() else {
             b.enter = true;
             return true;
         };
-        let node = b.node;
+        let (node, to) = (b.node, b.to.take());
         match std::mem::replace(&mut self.mode, Mode::Normal) {
             Mode::Tree(mut t) => {
                 let kept = t.kept.take_if(|s| s.node == node);
@@ -606,7 +613,35 @@ impl App {
         if let (Mode::Table(s), Some(row)) = (&mut self.mode, row) {
             s.onto(row);
         }
+        if let (Mode::Table(s), Some((col, left))) = (&mut self.mode, to) {
+            s.go_to_column(col, left);
+        }
         true
+    }
+
+    /// A click on how many columns don't fit: into the table, on to them.
+    pub(super) fn click_more(&mut self, node: Option<u32>, col: usize, left: usize) {
+        if self.editing_cell() {
+            return self.info("Enter saves the cell, Esc leaves it as it was");
+        }
+        let Some(node) = node else {
+            if !matches!(self.mode, Mode::Table(_)) {
+                self.open_sheet();
+            }
+            if let Mode::Table(s) = &mut self.mode {
+                s.go_to_column(col, left);
+            }
+            return;
+        };
+        if matches!(self.mode, Mode::Normal | Mode::Search(_)) {
+            self.open_tree();
+        }
+        if let Mode::Tree(t) = &mut self.mode {
+            // (the tree as it was left may not show it)
+            let Some(row) = t.rows.iter().position(|r| r.table == node && matches!(r.part, Part::Entry(_))) else { return };
+            (t.row, t.follow) = (row, true);
+        }
+        self.enter_below_at(Some((col, left)));
     }
 
     /// A click in the table below goes into it, to that cell; one on a name sorts by it.

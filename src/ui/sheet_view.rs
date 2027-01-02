@@ -30,7 +30,7 @@ pub(super) fn draw_frame(f: &mut Frame, panel: Rect, file: &Path, (way, value, s
     let room = (width + 1).saturating_sub(top.iter().map(|s| s.width()).sum::<usize>() + 2);
     let whole = end == value.len() && text.width() <= room;
     if !value.is_empty() && (whole || room > 8) {
-        top.push(Span::styled(format!(" {} ", trunc(&text, room)), style));
+        top.extend(crate::table::in_colors(Span::styled(format!(" {} ", trunc(&text, room)), style)));
     }
 
     parts.retain(|p| !p.0.is_empty());
@@ -209,13 +209,9 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
                 };
             };
             let mut l = t.line(*r as usize, &layout, &shapes);
-            if picked.contains(r) {
-                for (span, (c, _)) in l.spans.iter_mut().step_by(2).zip(&layout) {
-                    if alike[*c] {
-                        span.style = fg(OVERLAY0);
-                    }
-                }
-            }
+            // (cells and the gaps between them by turns)
+            let same = |k: usize| picked.contains(r) && k.is_multiple_of(2) && layout.get(k / 2).is_some_and(|l| alike[l.0]);
+            l.spans = (l.spans.into_iter().enumerate()).flat_map(|(k, s)| if same(k) { vec![s.style(fg(OVERLAY0))] } else { crate::table::in_colors(s) }).collect();
             re.as_ref().map_or(l.clone(), |re| preview_view::mark_matches(l, re))
         })
         .collect();
@@ -229,7 +225,7 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
     let used = rows.len() - rest + usize::from(empty);
     let (_, foot) = preview_view::draw_table_ends(f, t.head(&layout, width, &crate::table::Look { shapes: &shapes, ..s.look(app.measure) }), whole, used);
     // after each name the mark that closes its column; selected columns tinted
-    let places = preview_view::table_places(&layout, body.x);
+    let places = preview_view::table_places(&layout, &shapes, body.x);
     let folds: Vec<(Rect, usize)> = (places.iter())
         .map(|&(c, x, w)| match shapes[c] {
             crate::table::Shape::Closed => (Rect { x, y: whole.y, width: w, height: 1 }, c),
@@ -281,7 +277,7 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
     }
     // its text being edited: right there, over what is beside it where that is longer
     if let Some(e) = &s.edit
-        && let Some(&(_, x, w)) = preview_view::table_places(&layout, body.x).iter().find(|p| p.0 == s.col)
+        && let Some(&(_, x, w)) = preview_view::table_places(&layout, &shapes, body.x).iter().find(|p| p.0 == s.col)
     {
         let y = if s.head { whole.y } else { body.y + (stuck.lines_above + s.row.saturating_sub(s.top)) as u16 };
         let least = (e.input.chars.iter().collect::<String>().width() as u16 + 2).max(w).min(body.width);
@@ -294,8 +290,9 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
     // (a line without a row: a click there goes to the nearest one)
     let near = |k: usize| rows.get(k).copied().flatten().or_else(|| if k == 0 { rows.get(1).copied().flatten() } else { None });
     let lines = if rest > 0 && stuck.lines_below == 0 { rows.len() - rest } else { rows.len() };
-    preview_view::table_clicks(&mut app.hits.areas, &layout, Rect { height: lines as u16, ..body }, foot, |k| near(k).map(|r| r as usize));
+    preview_view::table_clicks(&mut app.hits.areas, &layout, &shapes, Rect { height: lines as u16, ..body }, foot, |k| near(k).map(|r| r as usize));
     app.hits.areas.extend(folds.into_iter().map(|(r, c)| (r, crate::app::OnClick::Fold(c))));
+    app.hits.areas.extend(preview_view::more_click(t, None, &layout, whole, &crate::table::Look { shapes: &shapes, ..s.look(app.measure) }));
     app.hits.preview = Rect { height: h as u16, ..body };
     scrollbar(f, &mut app.hits.scrollbars, Rect { y: body.y, height: body.height, ..panel }, crate::app::Scrolls::Sheet, [len, h, top], LAVENDER);
 }

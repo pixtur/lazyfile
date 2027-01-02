@@ -72,6 +72,9 @@ pub struct Json {
     samples: Mutex<HashMap<u32, Arc<Table>>>,
 }
 
+/// How tables show in the tree.
+const PLAIN_LOOK: crate::table::Look = crate::table::Look { shapes: &[], stats: None, measure: crate::table::Measure::Average };
+
 /// How a value shows in the tree.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum How {
@@ -975,7 +978,7 @@ impl Json {
         }
         let least = if let Part::Entry(i) = r.part { i as usize + 1 } else { 1 };
         let Some(t) = self.sample(r.table, least) else { return Vec::new() };
-        let look = crate::table::Look { shapes: &[], stats: None, measure: Default::default() };
+        let look = PLAIN_LOOK;
         let room = width.saturating_sub(2);
         let layout = t.layout_from(0, room, &look);
         let (line, strength) = match r.part {
@@ -991,6 +994,17 @@ impl Json {
         let mut spans = vec![Span::raw(" ")];
         for (k, mut s) in line.spans.into_iter().enumerate() {
             s.style = line.style.patch(s.style);
+            // (a list: each of its values in its color, the rest faint)
+            if matches!(r.part, Part::Entry(_)) && k % 2 == 0 {
+                let parts = crate::table::in_colors(s.clone());
+                if parts.len() > 1 || s.style.fg == Some(theme::OVERLAY0) {
+                    spans.extend(parts.into_iter().map(|mut p| {
+                        p.style.fg = p.style.fg.map(|c| if c == theme::OVERLAY0 { c } else { r.bright(c, strength) });
+                        p
+                    }));
+                    continue;
+                }
+            }
             s.style.fg = s.style.fg.map(|c| if matches!(r.part, Part::Entry(_)) { r.bright(c, strength) } else if r.part == Part::Names && k % 2 == 0 && k / 2 < layout.len() { theme::blend(theme::LAVENDER, r.ground(r.level()), strength) } else { theme::blend(c, r.ground(r.level()), strength) });
             // (a column and the gap after it by turns)
             if k % 2 == 0 && layout.get(k / 2).is_some_and(|l| l.0 < 64 && r.opened >> l.0 & 1 == 1) {
@@ -1007,6 +1021,17 @@ impl Json {
             spans.push(s);
         }
         spans
+    }
+
+    /// The names of a table's columns, in a line `width` wide: where it says how many don't fit,
+    /// how wide that is, and the first of them (see [`Table::more`]), with the one to show first.
+    pub fn more_columns(&self, r: &Row, width: usize) -> Option<(usize, usize, usize, usize)> {
+        let t = self.sample(r.table, 1).filter(|_| r.part == Part::Names)?;
+        // (the bar, the indent and a space before)
+        let before = BAR + 2 * usize::from(r.depth.min(DEEPEST)) + 1;
+        let room = width.saturating_sub(before + 1);
+        let (x, w, col) = t.more(&t.layout_from(0, room, &PLAIN_LOOK), room, &[])?;
+        Some((before + x, w, col, t.page_from(col, room, &PLAIN_LOOK)))
     }
 
     /// What is in a value, in `room` columns: how many entries (`74× `; of an object only when

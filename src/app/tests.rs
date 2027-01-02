@@ -11355,7 +11355,7 @@ fn on_the_names_columns_are_selected_copied_and_closed() {
     app.on_key(ctrl(KeyCode::Right));
     assert!(csv_screen(&mut app).contains("12.5"));
     app.on_key(ctrl(KeyCode::Left));
-    assert!(csv_screen(&mut app).contains("item    ‹ ›  ›"));
+    assert!(csv_screen(&mut app).contains("item    ‹ ››"));
     // Esc: the filter, the selection, out
     app.on_key(key(KeyCode::Esc));
     app.on_key(key(KeyCode::Esc));
@@ -11369,6 +11369,44 @@ fn on_the_names_columns_are_selected_copied_and_closed() {
     }
     app.on_key(key(KeyCode::Esc));
     assert!(matches!(app.mode, Mode::Normal));
+}
+
+#[test]
+fn a_click_on_how_many_columns_dont_fit_goes_on_to_them() {
+    let click = |app: &mut App| {
+        let s = csv_screen(app);
+        let found = app.hits.areas.iter().find(|(_, c)| matches!(c, OnClick::More { .. })).cloned();
+        let Some((r, OnClick::More { col, .. })) = found else { return None };
+        let line: String = s.lines().nth(r.y as usize).unwrap().chars().skip(r.x as usize).take(r.width as usize).collect();
+        assert!(line.starts_with('+') && line.ends_with('›'), "{line:?} {s}");
+        app.on_mouse(MouseEvent { kind: MouseEventKind::Down(MouseButton::Left), column: r.x, row: r.y, modifiers: KeyModifiers::NONE });
+        Some(col)
+    };
+    let at = |app: &App, c: usize| matches!(&app.mode, Mode::Table(s) if s.col == c);
+    let names: Vec<String> = (0..30).map(|i| format!("name{i}")).collect();
+    // from the preview into the table, and on to its end
+    let (_d, mut app) = reading_csv(&format!("{}\n{}\n", names.join(","), ["some words"; 30].join(",")), "commander");
+    let mut last = 0;
+    while let Some(col) = click(&mut app) {
+        let s = csv_screen(&mut app);
+        assert!(col > last && at(&app, col) && s.contains(&format!("name{col} ")), "{col} {s}");
+        last = col;
+    }
+    let s = csv_screen(&mut app);
+    assert!(last > 10 && s.contains("name29"), "{s}");
+    // a table in a JSON file: from its preview, and from the tree
+    let row = names.iter().map(|n| format!(r#""{n}": ["some", "words"]"#)).collect::<Vec<_>>().join(", ");
+    let json = format!(r#"{{"list": [{{{row}}}, {{{row}}}, {{{row}}}]}}"#);
+    for inside in [false, true] {
+        let (_d, mut app) = reading_file("x.json", &json, "commander");
+        if inside {
+            app.on_key(key(KeyCode::Right));
+        }
+        let col = click(&mut app).expect("it doesn't fit");
+        assert!(col > 0 && at(&app, col), "{}", csv_screen(&mut app));
+        app.on_key(key(KeyCode::Esc));
+        assert!(matches!(app.mode, Mode::Tree(_)));
+    }
 }
 
 /// The cell under the cursor replaced and saved.

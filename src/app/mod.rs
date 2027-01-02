@@ -982,6 +982,9 @@ pub enum OnClick {
     Cell(Option<usize>, usize),
     /// A table: this column closed, or open again (the mark after its name).
     Fold(usize),
+    /// A table: on to the columns that don't fit, this one under the cursor, from that one on.
+    /// JSON: of the table of this value.
+    More { node: Option<u32>, col: usize, left: usize },
     /// A line of the JSON file gone into.
     Node(usize),
     /// A cell of the table below it (None: a column's name).

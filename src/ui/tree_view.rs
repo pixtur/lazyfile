@@ -50,8 +50,15 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
     for (k, at) in lines.iter().enumerate().filter_map(|(k, l)| Some((k, l.1?))) {
         app.hits.areas.push((Rect { y: body.y + k as u16, height: 1, ..body }, crate::app::OnClick::Node(at)));
     }
+    app.hits.areas.extend(lines.iter().enumerate().filter_map(|(k, l)| more_click(&t.json, &l.0, Rect { y: body.y + k as u16, height: 1, ..body })));
     app.hits.preview = body;
     scrollbar(f, &mut app.hits.scrollbars, Rect { y: body.y, height: body.height, ..panel }, crate::app::Scrolls::Tree, [len, h, top], LAVENDER);
+}
+
+/// On the line with the names of a table's columns, how many don't fit: a click goes on to them.
+pub(super) fn more_click(json: &crate::json::Json, r: &crate::json::Row, line: Rect) -> Option<(Rect, crate::app::OnClick)> {
+    let (x, w, col, left) = json.more_columns(r, line.width as usize)?;
+    Some((Rect { x: line.x + x as u16, width: w as u16, ..line }.intersection(line), crate::app::OnClick::More { node: Some(r.table), col, left }))
 }
 
 /// Where a tree's lines stand: their bars of how much is in them right at the panel's frame.
@@ -147,9 +154,10 @@ pub(super) fn draw_table_below(f: &mut Frame, body: Rect, panel: Rect, below: Op
     let layout = t.layout_from(0, area.width as usize, &look);
     let (rows, foot) = preview_view::draw_table_ends(f, t.head(&layout, area.width as usize, &look), area, t.len());
     let shown = (rows.height as usize).min(t.len());
-    f.render_widget(Paragraph::new((0..shown).map(|n| t.line(n, &layout, &[])).collect::<Vec<_>>()), rows);
+    f.render_widget(Paragraph::new((0..shown).map(|n| t.line(n, &layout, &[]).spans.into_iter().flat_map(crate::table::in_colors).collect::<Line>()).collect::<Vec<_>>()), rows);
     let mut clicks = Vec::new();
-    preview_view::table_clicks(&mut clicks, &layout, rows, foot, |k| (k < shown).then_some(k));
+    preview_view::table_clicks(&mut clicks, &layout, &[], rows, foot, |k| (k < shown).then_some(k));
     areas.extend(clicks.into_iter().map(|(r, c)| (r, if let OnClick::Cell(row, col) = c { OnClick::Below(row, col) } else { c })));
+    areas.extend(preview_view::more_click(t, Some(b.node), &layout, area, &look));
     above
 }
