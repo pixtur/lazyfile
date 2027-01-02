@@ -101,7 +101,7 @@ a darker ground, and `Enter` goes into all of it. Objects in the rows become col
 (`size.w`); a longer list in a cell shows as what is in it, after a `▸`, and when that is a table too, it shows
 in the lower part while the cursor is on it. A file that is such a list as a whole, as most `.jsonl`
 are, shows [as a table](#tables) at once. When most of its rows have
-tables in them (not in `.jsonl`), it stands in the tree, and these open in place; `Enter` goes into all of it.
+tables in them (not in `.jsonl`), it stands in the tree, and these open in place; `Enter` on a closed row goes into all of it.
 
 A file with a mistake in it shows as text, and the preview says in which line. The sizes are those
 of tables (50 MB, on slow drives 4 MB). `V` (vim: `v`) shows the file as it is written.
@@ -114,7 +114,7 @@ long for that shows whole below the tree.
 |---|---|
 | `→` (vim: `l`) | open, a table with its first rows (near the bottom, the view scrolls to show what opened and the line after it); an open one: on to its first line. On a row of a table with a `▸` (in a capsule where the cursor is): what is in it, right there on a brighter ground and in brighter colors, and so on inside that: the more there are in each other, the smaller the steps between their grounds. On `▸ show 8 more…`: these rows, 200 at a time |
 | `←` (vim: `h`) | close; then to what the line is in |
-| `Enter` | while searching: done, all lines again, on this match, in the middle. Else into the table, onto the row the cursor is on; `Esc` comes back. On anything else: open and close |
+| `Enter` | while searching: done, all lines again, on this match, in the middle. Else into the table, onto the row the cursor is on, or into the one that is open in this row; `Esc` comes back. On anything else: open and close |
 | `Ctrl+→` `←` (macOS: `Shift+→` `←`; vim: `E` `C`) | open or close everything below |
 | typing (vim: `/` first) | only the values with these words in them or in the keys on the way there: `items lamp`. `price:123` finds the value under such a key alone, also in a list there; parts are enough (`pri:12`). `↑` `↓` go from match to match, `Tab` completes the word as shown behind the cursor. `Esc` shows all again, the cursor staying where it is |
 | `Ctrl+C` | copy the value |

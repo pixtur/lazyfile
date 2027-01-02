@@ -11613,10 +11613,15 @@ fn a_json_file_that_is_a_list_with_tables_in_it_shows_them_in_place() {
         app.on_key(key(c));
         assert_eq!(tree_at(&app), ".[0]", "never on the names of the columns");
     }
+    // Enter: into the one open in this row, and back out onto it
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(sheet_rows(&app), ["0", "1", "2"]);
+    app.on_key(key(KeyCode::Esc));
+    assert_eq!(tree_at(&app), ".[0]");
     app.on_key(key(KeyCode::Left));
     let s = csv_screen(&mut app);
     assert!(!s.contains("blue2") && s.contains("▸ 3× [level") && s.contains("wood3"), "{s}");
-    // Enter: all of it as a table; into the one in a cell; out again
+    // closed, Enter: all of it as a table; into the one in a cell; out again
     app.on_key(key(KeyCode::Enter));
     assert!(matches!(&app.mode, Mode::Table(s) if s.view.len() == 2));
     app.on_key(key(KeyCode::Enter));
@@ -12791,6 +12796,7 @@ fn a_table_in_a_cell_shows_below_and_is_gone_into() {
     // a list with one entry is a table as well
     let (_d, mut one) = reading_file("one.json", r#"[{"name": "a", "keys": [{"time": 7}]}, {"name": "b", "keys": []}]"#, "commander");
     one.on_key(key(KeyCode::Right));
+    one.on_key(key(KeyCode::Left));
     one.on_key(key(KeyCode::Enter));
     one.on_key(key(KeyCode::Right));
     let s = csv_screen(&mut one);

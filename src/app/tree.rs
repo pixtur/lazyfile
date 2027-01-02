@@ -334,6 +334,18 @@ impl Tree {
         self.found.as_ref().filter(|_| at_end && !self.working).map_or("", |f| &f.more)
     }
 
+    /// The table Enter goes into: the one open in this row, else the one the row is in.
+    fn enters(&self) -> Option<u32> {
+        let row = self.rows.get(self.row)?;
+        if let (Part::Entry(_), true) = (row.part, row.open)
+            && let [x] = self.json.nested(row.node)[..]
+            && self.json.is_rows(x)
+        {
+            return Some(x);
+        }
+        self.table()
+    }
+
     /// To the line this one is under.
     fn go_up(&mut self) {
         let Some(depth) = self.rows.get(self.row).map(|r| r.depth) else { return };
@@ -569,8 +581,8 @@ impl App {
             }
             // (one about to be gone into)
             Mode::Tree(t) => {
-                let node = t.table();
-                self.below.take_if(|b| !b.enter || Some(b.node) != node);
+                let nodes = [t.table(), t.enters()];
+                self.below.take_if(|b| !b.enter || !nodes.contains(&Some(b.node)));
             }
             _ if !self.reading => self.below = None,
             _ => {}
@@ -606,12 +618,15 @@ impl App {
     fn enter_below_at(&mut self, to: Option<(usize, usize)>) -> bool {
         let (at, row) = match &self.mode {
             Mode::Tree(t) => {
-                let row = t.rows.get(t.row).and_then(|r| match r.part {
+                // (asked for before, and made now; a click on more columns is for those of this table)
+                let made = self.below.as_ref().filter(|b| b.enter && b.table.is_some()).map(|b| b.node);
+                let node = if to.is_some() { t.table() } else { made.or_else(|| t.enters()) };
+                let row = t.rows.get(t.row).filter(|r| Some(r.table) == node).and_then(|r| match r.part {
                     Part::Entry(i) => Some(i as usize),
                     Part::More(i) => Some(i as usize),
                     _ => None,
                 });
-                (t.table().map(|n| (t.preview.clone(), n)), row)
+                (node.map(|n| (t.preview.clone(), n)), row)
             }
             Mode::Table(s) => (s.at().map(|n| (s.preview.clone(), n)), None),
             _ => return false,
