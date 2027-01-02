@@ -634,7 +634,7 @@ fn whole(req: &Request, what: &str, p: &mut Preview) -> Option<Vec<u8>> {
 /// Lines of a tree in the preview; all of them are inside it.
 const TREE_LINES: usize = 2000;
 
-/// A JSON file as a tree, or as a table when it is a list of similar objects. Returns false
+/// A JSON file as a tree, or as a table when it is a list of similar objects without tables of their own. Returns false
 /// when it is to be shown as text.
 fn json(req: &Request, p: &mut Preview) -> bool {
     let Some(text) = whole(req, "JSON", p).and_then(|b| String::from_utf8(b).ok()) else { return false };
@@ -650,7 +650,7 @@ fn json(req: &Request, p: &mut Preview) -> bool {
     if !j.opens(0) {
         return false;
     }
-    if j.is_rows(0) {
+    if j.is_rows(0) && !j.nests {
         let t = j.table(0);
         p.facts.extend(t.facts());
         p.body = Body::Table(t);

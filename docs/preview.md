@@ -100,7 +100,8 @@ that has more than 16 columns. Open, a table stands in the tree with its first 1
 a darker ground, and `Enter` goes into all of it. Objects in the rows become columns of their own
 (`size.w`); a longer list in a cell shows as what is in it, after a `▸`, and when that is a table too, it shows
 in the lower part while the cursor is on it. A file that is such a list as a whole, as most `.jsonl`
-are, shows [as a table](#tables) at once.
+are, shows [as a table](#tables) at once. When most of its rows have
+tables in them (not in `.jsonl`), it stands in the tree, and these open in place; `Enter` goes into all of it.
 
 A file with a mistake in it shows as text, and the preview says in which line. The sizes are those
 of tables (50 MB, on slow drives 4 MB). `V` (vim: `v`) shows the file as it is written.

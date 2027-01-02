@@ -123,12 +123,21 @@ impl Tree {
             self.go_near(on);
         }
         self.row = self.row.min(self.rows.len().saturating_sub(1));
+        self.off_names();
+    }
+
+    /// The file begins with the names of a table's columns: the cursor is on its first row.
+    fn off_names(&mut self) {
+        if self.row == 0 && self.rows.first().is_some_and(|r| r.part == Part::Names) {
+            self.row = 1;
+        }
     }
 
     /// Onto `node`, or what it is in that has a line.
     fn go_near(&mut self, node: u32) {
         if !self.go_to(node) && !self.json.parents(node).into_iter().rev().any(|p| self.go_to(p)) {
             self.row = 0;
+            self.off_names();
         }
     }
 
@@ -192,7 +201,7 @@ impl Tree {
         // (past the names of a table's columns and the empty line at its end, but not out)
         let skips = |r: usize| self.rows.get(r).is_some_and(|r| matches!(r.part, Part::Names | Part::Pad));
         if skips(self.row) {
-            self.row = if by > 0 && self.row + 1 < self.rows.len() { self.row + 1 } else { self.row - 1 };
+            self.row = if by > 0 && self.row + 1 < self.rows.len() || self.row == 0 { self.row + 1 } else { self.row - 1 };
         }
     }
 
@@ -295,8 +304,8 @@ impl Tree {
         let mut in_table = false;
         for w in path.windows(2) {
             let (p, c) = (w[0], w[1]);
-            // (the whole file never stands as a table in itself)
-            let table = p != 0 && self.json.is_rows(p);
+            // (the whole file only with tables in it)
+            let table = (p != 0 || self.json.nests) && self.json.is_rows(p);
             if table {
                 let at = self.json.children(p).position(|n| n == c).unwrap_or(0);
                 let shown = self.shown.entry(p).or_insert(crate::json::TABLE_ROWS);
@@ -491,6 +500,7 @@ impl App {
             None if !same => (t.row, t.top) = (offset.min(t.rows.len().saturating_sub(1)), offset),
             None => {}
         }
+        t.off_names();
         self.park_for_reading();
         self.mode = Mode::Tree(t);
     }

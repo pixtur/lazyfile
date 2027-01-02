@@ -11599,6 +11599,49 @@ fn back_and_forward_through_the_tables_of_a_json_file() {
 }
 
 #[test]
+fn a_json_file_that_is_a_list_with_tables_in_it_shows_them_in_place() {
+    let lamps = (0..3).map(|i| format!(r#"{{"level": {i}, "color": "blue{i}"}}"#)).collect::<Vec<_>>().join(", ");
+    let rooms = (0..4).map(|i| format!(r#"{{"size": {i}0, "floor": "wood{i}"}}"#)).collect::<Vec<_>>().join(", ");
+    let json = format!(r#"[{{"data": [{lamps}], "name": "lamps"}}, {{"data": [{rooms}], "name": "rooms"}}]"#);
+    let (_d, mut app) = reading_file("x.json", &json, "commander");
+    // both are open at once, in the preview, too
+    let s = csv_screen(&mut app);
+    assert!(s.contains("data") && s.contains("lamps") && s.contains("blue2") && s.contains("wood3"), "{s}");
+    app.on_key(key(KeyCode::Right));
+    assert_eq!(tree_at(&app), ".[0]");
+    for c in [KeyCode::Up, KeyCode::Home, KeyCode::PageUp] {
+        app.on_key(key(c));
+        assert_eq!(tree_at(&app), ".[0]", "never on the names of the columns");
+    }
+    app.on_key(key(KeyCode::Left));
+    let s = csv_screen(&mut app);
+    assert!(!s.contains("blue2") && s.contains("▸ 3× [level") && s.contains("wood3"), "{s}");
+    // Enter: all of it as a table; into the one in a cell; out again
+    app.on_key(key(KeyCode::Enter));
+    assert!(matches!(&app.mode, Mode::Table(s) if s.view.len() == 2));
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(sheet_rows(&app), ["0", "1", "2"]);
+    app.on_key(ch('T'));
+    assert_eq!(tree_at(&app), ".[0].data[0]");
+    app.on_key(KeyEvent::new(KeyCode::Left, KeyModifiers::ALT));
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(key(KeyCode::Esc));
+    assert_eq!(tree_at(&app), ".[0]");
+    // what is looked for is gone to, in its table
+    type_text(&mut app, "wood2");
+    settle(&mut app);
+    app.on_key(key(KeyCode::Enter));
+    let s = csv_screen(&mut app);
+    assert!(tree_at(&app) == ".[1].data[2]" && s.contains("size  floor"), "{} {s}", tree_at(&app));
+    // lists without tables, and logs, are tables as before
+    for (name, text) in [("a.json", r#"[{"a": 1, "b": [1, 2]}, {"a": 2, "b": []}]"#.to_string()), ("b.jsonl", format!("{{\"data\": [{lamps}]}}\n{{\"data\": [{rooms}]}}\n"))] {
+        let (_d, mut app) = reading_file(name, &text, "commander");
+        app.on_key(key(KeyCode::Right));
+        assert!(matches!(app.mode, Mode::Table(_)), "{name}");
+    }
+}
+
+#[test]
 fn enter_edits_a_value_in_a_json_tree() {
     for keys in ["commander", "vim"] {
         let text = r#"{"name": "a lamp", "size": 12, "on": null, "tags": [], "more": {"x": 1}}"#;
@@ -12712,6 +12755,7 @@ fn a_table_in_a_cell_shows_below_and_is_gone_into() {
     // a list with one entry is a table as well
     let (_d, mut one) = reading_file("one.json", r#"[{"name": "a", "keys": [{"time": 7}]}, {"name": "b", "keys": []}]"#, "commander");
     one.on_key(key(KeyCode::Right));
+    one.on_key(key(KeyCode::Enter));
     one.on_key(key(KeyCode::Right));
     let s = csv_screen(&mut one);
     assert!(s.contains("1× [time]") && s.contains(".[0].keys  1 row ─"), "{s}");

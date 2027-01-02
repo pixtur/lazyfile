@@ -20,6 +20,8 @@ const MOST: usize = 10_000_000;
 const NONE: u32 = u32::MAX;
 /// So many rows are open to begin with, where there is as much.
 const OPEN_ROWS: usize = 60;
+/// ... and so many lines when the whole file is a table with others in it.
+const NESTED_ROWS: usize = 40;
 /// Entries looked at to tell whether a list is a table.
 const SAMPLE: usize = 200;
 /// Columns a table made from a list has at most.
@@ -66,6 +68,9 @@ pub struct Json {
     nodes: Vec<Node>,
     /// Several values one after the other (`.jsonl`): the first node is a list around them.
     pub many: bool,
+    /// The whole file is a list whose rows have tables in them: it stands in the tree, as such a
+    /// table anywhere else, for these to open in it.
+    pub nests: bool,
     /// The lines it opens with.
     pub first: Vec<Row>,
     /// The first rows of the tables that stood in the tree so far.
@@ -193,7 +198,8 @@ impl Json {
             Err(why) if !many && why.ends_with(AFTER) => (read(true).map_err(|_| why)?, true),
             Err(why) => return Err(why),
         };
-        let j = Json { text, nodes, many, first: Vec::new(), samples: Default::default() };
+        let mut j = Json { text, nodes, many, nests: false, first: Vec::new(), samples: Default::default() };
+        j.nests = j.rows_have_tables();
         Ok(j)
     }
 
@@ -484,6 +490,15 @@ impl Json {
         sum
     }
 
+    /// Most rows of the file as a table have one in a cell (a log stays the table it is).
+    fn rows_have_tables(&self) -> bool {
+        if self.many || !self.opens(0) || !self.is_rows(0) {
+            return false;
+        }
+        let rows: Vec<u32> = self.children(0).take(SAMPLE).filter(|&c| self.opens(c)).collect();
+        2 * rows.iter().filter(|&&c| self.nested(c).into_iter().any(|n| self.is_rows(n))).count() >= rows.len()
+    }
+
     /// The first rows of a table, at least so many, to stand in the tree.
     fn sample(&self, n: u32, rows: usize) -> Option<Arc<Table>> {
         let mut made = self.samples.lock().ok()?;
@@ -555,6 +570,18 @@ impl Json {
     /// plain values stay closed: their line says what is in them.
     pub fn first_open(&self) -> HashSet<u32> {
         let mut open = HashSet::from([0]);
+        if self.nests {
+            // (all of its rows, if what is in them fits on a screen)
+            let lines = |n: u32| match self.nested(n)[..] {
+                [x] if self.is_rows(x) => self.count(x).min(TABLE_ROWS) + 3,
+                ref l => l.len() + 1,
+            };
+            let rows = self.count(0);
+            if rows <= TABLE_ROWS && rows + self.children(0).map(lines).sum::<usize>() <= NESTED_ROWS {
+                open.extend(self.children(0));
+            }
+            return open;
+        }
         let mut rows = self.count(0);
         let mut level: Vec<u32> = self.children(0).take(OPEN_ROWS).collect();
         while !level.is_empty() && rows < OPEN_ROWS {
@@ -630,7 +657,7 @@ impl Json {
         if found.is_some_and(|f| f.hits.is_empty()) {
             return out;
         }
-        let mut stack = vec![level(0, 0, 0)];
+        let mut stack = vec![if self.nests && !in_path(0) { table(0, 0, 0, &mut out) } else { level(0, 0, 0) }];
         while let Some(top) = stack.last_mut() {
             let (n, at, depth, grounds) = (top.next, top.at, top.depth, top.grounds);
             top.at += 1;
