@@ -9,6 +9,7 @@ const AT_ONCE: usize = 200_000;
 const ALL_ROWS: usize = 200_000;
 const NOT_ALL: &str = "Not all opened: too many lines";
 
+#[derive(Clone)]
 pub struct Tree {
     pub preview: Arc<crate::preview::Preview>,
     pub json: Arc<Json>,
@@ -21,7 +22,7 @@ pub struct Tree {
     /// The vim keys: typing goes into the filter.
     pub typing: bool,
     pub found: Option<Arc<Found>>,
-    pub rows: Vec<Row>,
+    pub rows: Arc<Vec<Row>>,
     /// The cursor, one of the rows, and the first one on screen.
     pub row: usize,
     pub top: usize,
@@ -50,6 +51,7 @@ pub struct Tree {
 }
 
 /// What opens or closes, line by line, below the line `after`.
+#[derive(Clone)]
 struct Fold {
     after: usize,
     /// Its lines, as many as may show, and how many of the tree's they are (closing: none).
@@ -92,7 +94,7 @@ impl Tree {
     fn new(preview: Arc<crate::preview::Preview>) -> Option<Tree> {
         let json = preview.json.clone()?;
         let open = json.first_open();
-        let mut t = Tree { preview, json, open, shown: HashMap::new(), flipped: HashSet::new(), filter: TextInput::new(""), typing: false, found: None, rows: Vec::new(), row: 0, top: 0, follow: true, unfolded: None, center: false, still: true, glide: None, fold: None, go: false, working: false, asked: 0, last: None, kept: None, from: None };
+        let mut t = Tree { preview, json, open, shown: HashMap::new(), flipped: HashSet::new(), filter: TextInput::new(""), typing: false, found: None, rows: Arc::default(), row: 0, top: 0, follow: true, unfolded: None, center: false, still: true, glide: None, fold: None, go: false, working: false, asked: 0, last: None, kept: None, from: None };
         t.lay();
         Some(t)
     }
@@ -114,7 +116,7 @@ impl Tree {
             false => How::Closed,
             true => How::Open,
         };
-        self.rows = self.json.rows_up_to(how, |n| self.shown.get(&n).copied().unwrap_or(crate::json::TABLE_ROWS), found);
+        self.rows = Arc::new(self.json.rows_up_to(how, |n| self.shown.get(&n).copied().unwrap_or(crate::json::TABLE_ROWS), found));
         if let Some(on) = on {
             self.go_near(on);
         }
@@ -422,7 +424,7 @@ impl Tree {
         self.flipped.clear();
         let on = self.node().filter(|n| found.hits.contains(n));
         let first = on.or_else(|| rows.iter().map(|r| r.node).find(|n| found.hits.contains(n)));
-        (self.found, self.rows, self.row) = (Some(found), rows, 0);
+        (self.found, self.rows, self.row) = (Some(found), Arc::new(rows), 0);
         if let Some(n) = first {
             self.go_to(n);
         }
@@ -439,6 +441,12 @@ impl Tree {
             s.renew(json, modified);
         }
         self.lay();
+    }
+
+    /// Shown again after a table or another place in it: nothing moves.
+    pub(super) fn arrive(&mut self) {
+        (self.follow, self.still, self.go) = (true, true, false);
+        (self.glide, self.fold, self.unfolded) = (None, None, None);
     }
 
     /// The line in the file the cursor is on.
@@ -461,6 +469,9 @@ impl App {
         let kept = self.tree_kept.take().filter(|t| t.preview.path == p.path && t.preview.modified == p.modified);
         let same = kept.is_some();
         let Some(mut t) = kept.or_else(|| Tree::new(p).map(Box::new)) else { return };
+        if !same {
+            self.places.clear();
+        }
         match hit {
             Some(line) => t.reveal(t.json.at_line(line)),
             None if !same => (t.row, t.top) = (offset.min(t.rows.len().saturating_sub(1)), offset),
@@ -504,6 +515,7 @@ impl App {
     pub(super) fn show_in_tree(&mut self) {
         let Mode::Table(s) = &self.mode else { return };
         let Some(node) = s.at().or(s.entry()) else { return };
+        self.mark_place();
         let Mode::Table(mut s) = std::mem::replace(&mut self.mode, Mode::Normal) else { return };
         while let Some(o) = s.outer.take() {
             s = o;
@@ -588,6 +600,7 @@ impl App {
             return true;
         };
         let (node, to) = (b.node, b.to.take());
+        self.mark_place();
         match std::mem::replace(&mut self.mode, Mode::Normal) {
             Mode::Tree(mut t) => {
                 let kept = t.kept.take_if(|s| s.node == node);
@@ -681,7 +694,7 @@ impl App {
         }
     }
 
-    fn filter_tree(&mut self) {
+    pub(super) fn filter_tree(&mut self) {
         let Mode::Tree(t) = &mut self.mode else { return };
         t.asked = sheet::next_ask();
         let words = t.words();
@@ -722,6 +735,8 @@ impl App {
         if t.working {
             t.go = true;
         } else if t.rows.get(t.row).is_some() {
+            self.mark_place();
+            let Mode::Tree(t) = &mut self.mode else { return };
             t.typing = false;
             t.last = t.found.clone();
             t.filter.set("");
@@ -852,6 +867,9 @@ impl App {
     }
 
     pub(super) fn on_tree_key(&mut self, k: KeyEvent) {
+        if self.on_place_key(k) {
+            return;
+        }
         let vim = self.cfg.vim_keys();
         let page = (self.hits.preview.height as isize - 1).max(1);
         let mac = self.mac_keys;
@@ -934,7 +952,12 @@ impl App {
                 t.filter.set("");
                 self.filter_tree();
             }
-            KeyCode::Esc => self.leave_tree(),
+            KeyCode::Esc => {
+                if t.from.is_some() {
+                    self.mark_place();
+                }
+                self.leave_tree();
+            }
             KeyCode::Char(_) if !plain && !(ctrl && matches!(code, KeyCode::Char('u' | 'w'))) => {}
             KeyCode::Char(_) | KeyCode::Backspace => {
                 let was = t.words();

@@ -11527,6 +11527,94 @@ fn e_closes_all_columns_but_the_selected_ones_and_opens_them_again() {
 }
 
 #[test]
+fn back_and_forward_through_the_tables_of_a_json_file() {
+    let item = |n: usize| format!(r#"{{"id": {n}, "parts": [{{"name": "a{n}", "size": 1}}, {{"name": "b{n}", "size": 2}}, {{"name": "c{n}", "size": 3}}]}}"#);
+    let json = format!(r#"{{"items": [{}, {}, {}], "other": 1}}"#, item(1), item(2), item(3));
+    let (d, mut app) = reading_file("x.json", &json, "commander");
+    let file = root(&d).join("x.json");
+    let alt = |app: &mut App, c| app.on_key(KeyEvent::new(c, KeyModifiers::ALT));
+    let way = |app: &App| match &app.mode {
+        Mode::Table(s) => format!("{} {} {}", s.preview.json.as_ref().unwrap().path(s.node), s.row, s.col),
+        Mode::Tree(_) => format!("tree {}", tree_at(app)),
+        _ => "out".into(),
+    };
+    app.on_key(key(KeyCode::Right));
+    alt(&mut app, KeyCode::Left);
+    assert!(way(&app).starts_with("tree") && app.message.as_ref().unwrap().0.contains("Nothing before this"));
+    // the tree, the table in it, a table in a cell of that
+    (0..3).for_each(|_| app.on_key(key(KeyCode::Down)));
+    let start = way(&app);
+    app.on_key(key(KeyCode::Enter));
+    app.on_key(key(KeyCode::Right));
+    csv_screen(&mut app);
+    let outer = way(&app);
+    assert!(outer.starts_with(".items ") && outer.ends_with(" 1"), "{outer}");
+    app.on_key(key(KeyCode::Enter));
+    // ... filtered, a column closed
+    app.on_key(key(KeyCode::Right));
+    app.on_key(KeyEvent::new(KeyCode::Left, KeyModifiers::CONTROL));
+    type_text(&mut app, "b");
+    let inner = way(&app);
+    let as_left = |app: &App| matches!(&app.mode, Mode::Table(s) if s.shapes[1] == crate::table::Shape::Closed && s.view.len() == 1 && s.filter.text() == "b");
+    assert!(as_left(&app) && inner.contains(".parts "), "{inner}");
+    // back to the start, and on again
+    alt(&mut app, KeyCode::Left);
+    assert_eq!(way(&app), outer);
+    let s = csv_screen(&mut app);
+    assert!(s.contains("history") && s.contains("esc back"), "{s}");
+    alt(&mut app, KeyCode::Left);
+    assert_eq!(way(&app), start);
+    alt(&mut app, KeyCode::Right);
+    alt(&mut app, KeyCode::Right);
+    assert!(way(&app) == inner && as_left(&app));
+    alt(&mut app, KeyCode::Right);
+    assert!(way(&app) == inner && app.message.as_ref().unwrap().0.contains("Nothing after this"));
+    // Esc out of it is a step as well: back leads into it again, with its way out
+    app.on_key(key(KeyCode::Esc));
+    app.on_key(key(KeyCode::Esc));
+    assert_eq!(way(&app), outer);
+    alt(&mut app, KeyCode::Left);
+    assert!(way(&app) == ".items[2].parts 0 1" || way(&app).contains(".parts "), "{}", way(&app));
+    app.on_key(key(KeyCode::Esc));
+    assert_eq!(way(&app), outer);
+    // a cell edited: the places before have its new value
+    app.on_key(key(KeyCode::Left));
+    edit_cell(&mut app, "77");
+    assert!(std::fs::read_to_string(&file).unwrap().contains("\"id\": 77"));
+    app.on_key(ch('T'));
+    assert!(way(&app).starts_with("tree"));
+    alt(&mut app, KeyCode::Left);
+    assert!(csv_screen(&mut app).contains("77"));
+    while app.places.there().0 {
+        alt(&mut app, KeyCode::Left);
+        assert!(way(&app).contains(".parts ") || csv_screen(&mut app).contains("77"), "{}", way(&app));
+    }
+    assert_eq!(way(&app), start);
+    // going elsewhere drops what was ahead
+    app.on_key(key(KeyCode::Enter));
+    assert_eq!(app.places.there(), (true, false));
+    // another file: none of it
+    app.on_key(KeyEvent::new(KeyCode::Char('V'), KeyModifiers::SHIFT));
+    assert!(matches!(app.mode, Mode::Normal));
+}
+
+#[test]
+fn back_leads_to_what_was_looked_for_in_a_tree() {
+    let (_d, mut app) = reading_file("x.json", r#"{"one": {"lamp": 1}, "two": {"lamp": 2}, "three": 3}"#, "vim");
+    app.on_key(key(KeyCode::Right));
+    app.on_key(ch('/'));
+    type_text(&mut app, "lamp");
+    settle(&mut app);
+    app.on_key(key(KeyCode::Down));
+    app.on_key(key(KeyCode::Enter));
+    assert!(tree_at(&app) == ".two.lamp" && matches!(&app.mode, Mode::Tree(t) if t.found.is_none()));
+    app.on_key(KeyEvent::new(KeyCode::Char('h'), KeyModifiers::ALT));
+    assert!(tree_at(&app) == ".two.lamp" && matches!(&app.mode, Mode::Tree(t) if t.found.is_some() && t.filter.text() == "lamp"));
+    app.on_key(KeyEvent::new(KeyCode::Char('l'), KeyModifiers::ALT));
+    assert!(matches!(&app.mode, Mode::Tree(t) if t.found.is_none()));
+}
+
+#[test]
 fn matches_are_gone_to_through_names_and_cells() {
     let (_d, mut app) = reading_csv("blue,price,note\nred,1,blue\ngreen,2,none\nblue,3,bluer\n", "vim");
     let at = |app: &App| if let Mode::Table(s) = &app.mode { (s.head, s.table_row(), s.col) } else { panic!() };

@@ -100,6 +100,8 @@ a file shows as text.
   there, in the middle of the screen, without going into the table. Tables stay tables then.
 - **Scrolling, opening and closing in the tree move** (user, 2027-01-02), as long as going
   into a folder (`transition_ms`; half as long again was too slow). The next key ends an opening at once.
+  `Alt+←` `→`: a history of places (`places.rs`), whole copies of the table or tree with what it was
+  opened from; cheap, as rows and values are shared. Renewed for an edited file when gone to.
   Columns of a table glide to their new width in the same time.
 - **The vim keys of a tree are those of `jless`** (a tester, 2027-01-02), so `c` `C` close and copying the
   path is on `y`. Only `Enter` on a table differs: it goes into it, `Space` opens and closes.

@@ -975,6 +975,7 @@ cargo build --profile dist   # as published: fat LTO, about 8 MB, slower to buil
 | `src/app/keys.rs` | Keys: the two schemes, each mode's keys, the keyboard guard |
 | `src/app/history.rs` | The folder history (Alt+← →) and the jump list (`` ` ``) |
 | `src/app/panels.rs` | Two panels |
+| `src/app/places.rs` | Back and forward through the tables and the tree of a JSON file |
 | `src/app/mouse.rs` | Clicks, the wheel, drags |
 | `src/app/tests.rs` | The app's tests |
 | `src/ui/mod.rs` | Rendering: the layout, the frame, shared helpers |

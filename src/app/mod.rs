@@ -22,6 +22,7 @@ mod messages;
 mod mouse;
 mod operations;
 mod panels;
+pub mod places;
 pub mod sheet;
 pub mod tree;
 
@@ -1472,6 +1473,8 @@ pub struct App {
     /// The table gone into last, as it was left.
     sheet_kept: Option<Box<sheet::Sheet>>,
     tree_kept: Option<Box<tree::Tree>>,
+    /// Where in the file the way led, to go back and forward.
+    pub places: places::Places,
     /// The table in what the cursor of a JSON file is on.
     pub below: Option<tree::Below>,
     /// What stands at the end of number columns.
@@ -1626,6 +1629,7 @@ impl App {
             read_find: None,
             sheet_kept: None,
             tree_kept: None,
+            places: Default::default(),
             below: None,
             measure: Default::default(),
             full: false,

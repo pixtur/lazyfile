@@ -134,7 +134,13 @@ scheme, where letters are looked for, `L`, `Space` and `Backspace` do this only 
 | `Space` | `Space` | open or close. So does `Enter`, except on a table, which it goes into |
 | `F3` `Shift+F3` | `n` `N` (`F3` `Shift+F3`) | after a search ended with `Enter`: the next and previous match, round at the ends |
 | `Home` `End` | `g` `G` | the first and last line of all |
+| `Alt+←` `→` | `Alt+h` `l` | back and forward: see below |
 | `PgDn` `PgUp` | `Ctrl+F` `Ctrl+B`, half: `Ctrl+D` `Ctrl+U` | a page down and up |
+
+`Alt+←` goes back the way you came through the tables and the tree, `Alt+→` forward again: into a
+table and out of it, to a match, with `T` from a table to the tree. Each is as you left it: the cursor, the
+filter, the sorting, the widths of the columns, what was open, and where `Esc` leads from there. In the
+app and terminals of macOS `Alt` is `Option`, where the terminal passes it on.
 
 `Ctrl+N` `Ctrl+P` work as `↓` `↑`, with either scheme.
 

@@ -122,6 +122,20 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
             hints.insert(1, ("enter".into(), if table { "into the table" } else { "edit" }.into()));
         }
     }
+    // inside a file, once the way led somewhere: back and forward
+    let editing = matches!(&app.mode, Mode::Table(s) if s.edit.is_some());
+    if let (true, false) | (false, true) | (true, true) = app.places.there()
+        && matches!(app.mode, Mode::Table(_) | Mode::Tree(_))
+        && !editing
+    {
+        let arrows = match app.places.there() {
+            (true, true) => "alt-←→",
+            (true, false) => "alt-←",
+            _ => "alt-→",
+        };
+        let at = hints.iter().position(|(k, _)| k == "esc").unwrap_or(hints.len());
+        hints.insert(at, (arrows.into(), "history".into()));
+    }
     // a table: on from match to match
     if let Mode::Table(s) = &app.mode
         && s.edit.is_none()
@@ -193,6 +207,16 @@ pub(super) fn draw_footer(f: &mut Frame, area: Rect, app: &mut App) {
                 break;
             }
             hints.retain(|(_, d)| d != least);
+        }
+    }
+    // inside a table or a tree likewise (the way out stays)
+    if matches!(app.mode, Mode::Table(_) | Mode::Tree(_)) {
+        let wide = |hints: &[(String, String)]| 1 + hints.iter().map(|(k, d)| arrows(k, icon_style()).width() + d.width() + 3).sum::<usize>();
+        for least in ["f4", "V", "v", "F", "f", "A", "a", "L", "e c", "shift-↑↓", "J K", "C", "c", "y"] {
+            if wide(&hints) <= room {
+                break;
+            }
+            hints.retain(|(k, _)| k != least);
         }
     }
     let mut spans = vec![Span::raw(" ")];

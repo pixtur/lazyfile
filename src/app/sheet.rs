@@ -8,6 +8,7 @@ use crate::table::{Look, Measure, Shape, Stat, Table};
 const AT_ONCE: usize = 20_000;
 const BOM: &[u8] = b"\xef\xbb\xbf";
 
+#[derive(Clone)]
 pub struct Sheet {
     /// The file's preview, which holds the table.
     pub preview: Arc<crate::preview::Preview>,
@@ -51,7 +52,7 @@ pub struct Sheet {
     /// ... or the table one of whose cells these rows are in.
     pub outer: Option<Box<Sheet>>,
     /// JSON: the value each row is.
-    entries: Vec<u32>,
+    entries: Arc<Vec<u32>>,
     /// The columns as last drawn, each with its width, and on the way to others: from which, since
     /// when.
     drawn: Vec<(usize, usize)>,
@@ -68,6 +69,7 @@ pub struct Sheet {
     pub edit: Option<CellEdit>,
 }
 
+#[derive(Clone)]
 pub struct CellEdit {
     pub input: TextInput,
     was: String,
@@ -117,13 +119,13 @@ impl Sheet {
         let crate::preview::Body::Table(t) = &preview.body else { return None };
         let order = Arc::new((0..t.len() as u32).collect::<Vec<_>>());
         let shapes = vec![Shape::Fitting; t.columns.len()];
-        let entries = preview.json.as_ref().map_or(Vec::new(), |j| j.children(0).collect());
+        let entries = preview.json.as_ref().map_or(Arc::default(), |j| Arc::new(j.children(0).collect()));
         Some(Sheet { view: order.clone(), order, shapes, preview, filter: TextInput::new(""), typing: false, sort: None, stats: None, picked: Vec::new(), picked_stats: Vec::new(), picked_at: Vec::new(), row: 0, col: 0, head: false, cols: Vec::new(), top: 0, left: 0, follow: true, working: false, asked: 0, g_pending: false, node: 0, back: None, outer: None, entries, drawn: Vec::new(), slide: None, in_cells: Vec::new(), named: Vec::new(), lifted: Vec::new(), sought_from: None, edit: None })
     }
 
     /// The entries of a value in a JSON file.
     pub(super) fn inside(preview: Arc<crate::preview::Preview>, node: u32) -> Option<Sheet> {
-        let entries = preview.json.as_ref()?.children(node).collect();
+        let entries = Arc::new(preview.json.as_ref()?.children(node).collect());
         Some(Sheet { node, entries, ..Sheet::new(preview)? })
     }
 
@@ -218,7 +220,7 @@ impl Sheet {
     pub(super) fn renew(&mut self, json: &Arc<crate::json::Json>, modified: Option<std::time::SystemTime>) {
         let mut p = self.preview.with_table(json.table(self.node));
         (p.json, p.modified) = (Some(json.clone()), modified);
-        self.entries = json.children(self.node).collect();
+        self.entries = Arc::new(json.children(self.node).collect());
         self.show_again(p);
         if let Some(t) = &mut self.back {
             t.renew(json, modified);
@@ -454,6 +456,11 @@ impl Sheet {
         }
     }
 
+    /// Shown again after another table or the tree: nothing moves.
+    pub(super) fn arrive(&mut self) {
+        (self.follow, self.slide, self.g_pending) = (true, None, false);
+    }
+
     fn filtered(&self) -> bool {
         !self.words().is_empty()
     }
@@ -574,6 +581,9 @@ impl App {
         let kept = self.sheet_kept.take().filter(|s| s.preview.path == p.path && s.preview.modified == p.modified);
         let same = kept.is_some();
         let Some(mut s) = kept.or_else(|| Sheet::new(p).map(Box::new)) else { return };
+        if !same {
+            self.places.clear();
+        }
         if !same || found.is_some() {
             let row = found.or(hit).unwrap_or(offset);
             if !s.go_to_row(row) {
@@ -660,7 +670,7 @@ impl App {
     }
 
     /// The rows sorted (`sort`: anew) and filtered.
-    fn sheet_rows(&mut self, sort: bool) {
+    pub(super) fn sheet_rows(&mut self, sort: bool) {
         let by_key = sort && !matches!(&self.mode, Mode::Table(s) if s.working);
         self.ask_rows(sort, !by_key, !by_key);
     }
@@ -833,6 +843,9 @@ impl App {
     }
 
     pub(super) fn on_sheet_key(&mut self, k: KeyEvent) {
+        if self.on_place_key(k) {
+            return;
+        }
         if self.editing_cell() {
             return self.on_cell_key(k);
         }
@@ -949,7 +962,13 @@ impl App {
                 s.picked_again();
                 self.info("Nothing selected");
             }
-            KeyCode::Esc => self.leave_sheet(),
+            KeyCode::Esc => {
+                // (out to another table or the tree, not to the file)
+                if s.back.is_some() || s.outer.is_some() {
+                    self.mark_place();
+                }
+                self.leave_sheet();
+            }
             KeyCode::Char(' ') | KeyCode::Insert if plain && !typing && s.head => s.pick_column(),
             KeyCode::Char(' ') | KeyCode::Insert if plain && !typing => s.pick(),
             KeyCode::Char(_) if !plain && !(ctrl && matches!(code, KeyCode::Char('u' | 'w'))) => {}

@@ -14,6 +14,7 @@
 - `↑` from the first row goes onto the names of the columns: `Space` selects columns there, `C` copies them as CSV,
   `Enter` closes one to a `›` or opens it and goes on to the next (or a click on the `‹` after a name), `Ctrl+←` the selected ones,
   `E` all others or all.
+- `Alt+←` `→` go back and forward through the tables and the tree of a JSON file, each as it was left.
 - Typing in a table finds names of columns, too, and brings a column out of view on screen, closed ones open meanwhile;
   `Tab` (vim: also `n`) goes on to the next.
 - A click on `+12 ›`, which says how many columns don't fit, goes on to them.
