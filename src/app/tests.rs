@@ -11743,6 +11743,36 @@ fn a_table_of_one_row_has_no_line_after_it() {
 }
 
 #[test]
+fn a_widened_column_gets_its_usual_width_back_first() {
+    use crate::table::Shape;
+    for on_names in [false, true] {
+        let (_d, mut app) = reading_csv("item,price\nlamp,120\nbox,12\n", "commander");
+        app.on_key(key(KeyCode::Right));
+        if on_names {
+            app.on_key(key(KeyCode::Up));
+        }
+        let mut press = |c: KeyCode| {
+            app.on_key(KeyEvent::new(c, KeyModifiers::CONTROL));
+            let Mode::Table(s) = &app.mode else { panic!() };
+            s.shapes[0]
+        };
+        let shapes = [KeyCode::Right, KeyCode::Left, KeyCode::Left, KeyCode::Right].map(&mut press);
+        assert_eq!(shapes, [Shape::Full, Shape::Fitting, Shape::Closed, Shape::Fitting], "on the names: {on_names}");
+    }
+    // several selected: a widened one first, then all of them
+    let (_d, mut app) = reading_csv("item,price\nlamp,120\nbox,12\n", "commander");
+    app.on_key(key(KeyCode::Right));
+    app.on_key(key(KeyCode::Up));
+    app.on_key(KeyEvent::new(KeyCode::Right, KeyModifiers::CONTROL));
+    app.on_key(ch(' '));
+    app.on_key(ch(' '));
+    for shape in [Shape::Fitting, Shape::Closed] {
+        app.on_key(KeyEvent::new(KeyCode::Left, KeyModifiers::CONTROL));
+        assert!(matches!(&app.mode, Mode::Table(s) if s.shapes == [shape; 2]), "{shape:?}");
+    }
+}
+
+#[test]
 fn backspace_goes_back_as_esc_does() {
     let json = r#"{"rows": [{"a": 1, "b": 2}, {"a": 3, "b": 4}]}"#;
     for keys in ["commander", "vim"] {

@@ -324,13 +324,15 @@ impl Sheet {
         self.slide = Some((self.drawn.clone(), Instant::now()));
         // (from now on as it is made here)
         self.lifted.retain(|c| !cols.contains(c));
+        // (the usual width lies between closed and full; several get there together first)
+        let (from, to) = if wider { (Shape::Closed, Shape::Full) } else { (Shape::Full, Shape::Closed) };
+        let some = cols.iter().any(|&c| self.shapes[c] == from);
         for c in cols {
-            self.shapes[c] = match (self.shapes[c], wider) {
-                (Shape::Closed, true) => Shape::Fitting,
-                (_, true) => Shape::Full,
-                (Shape::Full, false) if !self.head => Shape::Fitting,
-                (_, false) => Shape::Closed,
-            };
+            if !some {
+                self.shapes[c] = to;
+            } else if self.shapes[c] == from {
+                self.shapes[c] = Shape::Fitting;
+            }
         }
     }
 

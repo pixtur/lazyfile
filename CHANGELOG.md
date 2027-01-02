@@ -14,6 +14,7 @@
 - `↑` from the first row goes onto the names of the columns: `Space` selects columns there, `C` copies them as CSV,
   `Enter` closes one to a `›` or opens it and goes on to the next (or a click on the `‹` after a name), `Ctrl+←` the selected ones,
   `E` all others or all.
+- `Ctrl+←` on the name of a widened column gives it its usual width again, as on its cells, and closes it after that.
 - JSON files whose keys have no quotes (`{Name: "Light"}`), as some programs write them, show as a tree, too.
 - A table with a single row has no line with averages and types after it; columns with lists say `list`, not `text`.
 - `Backspace` goes back out of a table or JSON tree, as `Esc` does; while something is typed, it deletes from that.
