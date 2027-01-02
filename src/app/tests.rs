@@ -11720,6 +11720,29 @@ fn back_leads_to_what_was_looked_for_in_a_tree() {
 }
 
 #[test]
+fn a_table_of_one_row_has_no_line_after_it() {
+    let json = r#"{"one": [{"rate": 160, "filters": [], "name": "a"}], "more": [{"rate": 1, "filters": [], "name": "a", "on": {}}, {"rate": 2, "filters": [1, 2], "name": "b", "on": {}}]}"#;
+    let (_d, mut app) = reading_file("x.json", json, "commander");
+    app.on_key(key(KeyCode::Right));
+    app.on_key(key(KeyCode::Enter));
+    let s = csv_screen(&mut app);
+    assert!(s.contains("160") && !s.contains("Ø") && !s.contains("text"), "{s}");
+    assert!(!app.hits.areas.iter().any(|a| a.1 == OnClick::Measure));
+    app.on_key(key(KeyCode::Esc));
+    while tree_at(&app) != ".more" {
+        app.on_key(key(KeyCode::Down));
+    }
+    app.on_key(key(KeyCode::Enter));
+    let s = csv_screen(&mut app);
+    let foot = s.lines().find(|l| l.contains("Ø 1.5")).unwrap_or_else(|| panic!("{s}"));
+    let at = |w: &str| foot.find(w).unwrap_or_else(|| panic!("{w}: {foot}"));
+    assert!(at("list") < at("text") && at("text") < at("object"), "{foot}");
+    // one left by the filter: still one of several
+    type_text(&mut app, "name:b");
+    assert!(csv_screen(&mut app).contains("Ø 2"));
+}
+
+#[test]
 fn backspace_goes_back_as_esc_does() {
     let json = r#"{"rows": [{"a": 1, "b": 2}, {"a": 3, "b": 4}]}"#;
     for keys in ["commander", "vim"] {

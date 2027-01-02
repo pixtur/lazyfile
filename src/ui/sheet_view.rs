@@ -311,7 +311,7 @@ fn draw(f: &mut Frame, area: Rect, panel: Rect, app: &mut App, below: Option<&cr
     // (a line without a row: a click there goes to the nearest one)
     let near = |k: usize| rows.get(k).copied().flatten().or_else(|| if k == 0 { rows.get(1).copied().flatten() } else { None });
     let lines = if rest > 0 && stuck.lines_below == 0 { rows.len() - rest } else { rows.len() };
-    preview_view::table_clicks(&mut app.hits.areas, &layout, &shapes, Rect { height: lines as u16, ..body }, foot, |k| near(k).map(|r| r as usize));
+    preview_view::table_clicks(&mut app.hits.areas, &layout, &shapes, Rect { height: lines as u16, ..body }, t.summed().then_some(foot), |k| near(k).map(|r| r as usize));
     app.hits.areas.extend(folds.into_iter().map(|(r, c)| (r, crate::app::OnClick::Fold(c))));
     app.hits.areas.extend(preview_view::more_click(t, None, &layout, whole, &crate::table::Look { shapes: &shapes, ..s.look(app.measure) }));
     app.hits.preview = Rect { height: h as u16, ..body };

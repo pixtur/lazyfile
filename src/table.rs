@@ -52,6 +52,10 @@ pub enum Type {
     Number,
     Date,
     Text,
+    /// JSON: a list or a table in every cell with something in it.
+    List,
+    /// ... or an object.
+    Object,
     /// Nothing in any row.
     Empty,
 }
@@ -62,6 +66,8 @@ impl Type {
             Type::Number => "number",
             Type::Date => "date",
             Type::Text => "text",
+            Type::List => "list",
+            Type::Object => "object",
             Type::Empty => "empty",
         }
     }
@@ -263,6 +269,8 @@ impl Table {
         // (number, date: still possible; any cell filled)
         let mut seen: Vec<(bool, bool, usize)> = Vec::new();
         let mut widths: Vec<usize> = Vec::new();
+        // (JSON: what all cells hold so far; Text: not the same, or a plain value)
+        let mut inside: Vec<Option<Type>> = Vec::new();
         // (a decimal comma: the first number that tells; any comma)
         let mut commas: Vec<(Option<bool>, bool)> = Vec::new();
         let (mut uneven, mut uneven_at) = (0, 0);
@@ -275,6 +283,7 @@ impl Table {
                 if c >= seen.len() {
                     seen.push((true, true, 0));
                     widths.push(0);
+                    inside.push(None);
                     commas.push((None, false));
                 }
                 let s = cell.trim();
@@ -282,6 +291,10 @@ impl Table {
                     continue;
                 }
                 seen[c].2 += 1;
+                if made && inside[c] != Some(Type::Text) && s != "null" {
+                    let holds = holds_what(s);
+                    inside[c] = Some(if inside[c].is_none_or(|i| i == holds) { holds } else { Type::Text });
+                }
                 if (seen[c].0 || seen[c].1) && !is_missing(s) {
                     let date = is_date(s);
                     seen[c].0 &= !date && is_number(s);
@@ -312,9 +325,9 @@ impl Table {
                     (0, ..) => Type::Empty,
                     (_, true, false) => Type::Number,
                     (_, false, true) => Type::Date,
-                    _ => Type::Text,
+                    _ => inside[c].unwrap_or(Type::Text),
                 };
-                let width = widths.get(c).copied().unwrap_or(0).max(name.width()).max(if self.bare { 0 } else { kind.name().len() });
+                let width = widths.get(c).copied().unwrap_or(0).max(name.width()).max(if self.bare || !self.summed() { 0 } else { kind.name().len() });
                 // (can't be told: as the separator says, `;` where the comma is taken)
                 let comma = commas.get(c).is_some_and(|(told, any)| told.unwrap_or(*any && self.sep == b';'));
                 Column { width, full: width, name, kind, comma, places: 0, rounded: false }
@@ -361,7 +374,7 @@ impl Table {
                 self.columns[c].rounded |= cell.contains(['e', 'E']) && short != cell;
             }
             let below = self.measured(c, &self.stats[c], Measure::Average, false).width().max(self.measured(c, &self.stats[c], Measure::Sum, true).width());
-            let below = if self.bare { 0 } else { below };
+            let below = if self.bare || !self.summed() { 0 } else { below };
             let col = &mut self.columns[c];
             col.width = cells.max(col.name.width()).max(below);
             col.full = col.full.max(col.width);
@@ -392,6 +405,11 @@ impl Table {
             None => (0..self.len()).for_each(add),
         }
         stats
+    }
+
+    /// A line after the rows says what they come to: not of a single one, which says it itself.
+    pub fn summed(&self) -> bool {
+        self.len() != 1
     }
 
     /// Column `c`'s sum, average and range, whole.
@@ -722,7 +740,7 @@ impl Table {
         if let Some((at, _, col)) = self.more(layout, width, look.shapes) {
             names.push(Span::styled(format!("{}{}", " ".repeat(at - x), more_label(self.columns.len() - col)), faint));
         }
-        [Line::from(names), Line::from(kinds)]
+        [Line::from(names), if self.summed() { Line::from(kinds) } else { Line::default() }]
     }
 
     /// Where the names' line says how many columns don't fit: from where, how wide, and the first
@@ -841,6 +859,16 @@ impl Table {
             _ if self.sep == Table::UNIT && list_parts(s).is_some() => LIST,
             _ => theme::GREEN,
         }
+    }
+}
+
+/// What a cell of a JSON table holds: `[1, 2]`, `▸ 4× [id, name]`, `▸ {a, b}`, or a plain value.
+fn holds_what(s: &str) -> Type {
+    let inside = s.strip_prefix("▸ ").map(|s| s.trim_start_matches(|c: char| c.is_ascii_digit() || c == '×' || c.is_whitespace()));
+    match inside.unwrap_or(s).chars().next() {
+        Some('[') => Type::List,
+        Some('{') => Type::Object,
+        _ => Type::Text,
     }
 }
 
@@ -1290,7 +1318,7 @@ mod tests {
     fn what_doesnt_fit_is_cut_the_widest_first() {
         let t = table("id,note\n1,a long note about nothing in particular\n");
         let r = rows(&t, 20);
-        assert_eq!(r[2], "  1  a long note ab…");
+        assert_eq!(r[2], " 1  a long note abo…");
         assert!(r.iter().all(|l| l.width() <= 20));
         // too many columns: how many are left out
         let many = table(&format!("{}\n{}\n", ["column-name"; 9].join(","), ["some-long-text"; 9].join(",")));

@@ -429,7 +429,7 @@ pub(super) fn draw_preview(f: &mut Frame, area: Rect, app: &mut App) {
             f.render_widget(Paragraph::new(shown), body);
             if let Some((_, layout)) = table.as_ref().filter(|_| can_go) {
                 let at = first_row.0;
-                table_clicks(&mut app.hits.areas, layout, &[], body, table_foot, |k| (at + k < total).then_some(at + k));
+                table_clicks(&mut app.hits.areas, layout, &[], body, (total != 1).then_some(table_foot), |k| (at + k < total).then_some(at + k));
                 if let (Some((t, _)), true) = (&table, body.y > area.y + head) {
                     app.hits.areas.extend(more_click(t, None, layout, Rect { y: body.y - 1, ..body }, &look));
                 }
@@ -536,13 +536,13 @@ pub(super) fn draw_table_ends(f: &mut Frame, [names, sums]: [Line<'static>; 2], 
     (between, foot)
 }
 
-/// A table whose rows are in `area`, the names above it and the sums in line `foot`: a click on a
+/// A table whose rows are in `area`, the names above it and the sums, if any, in line `foot`: a click on a
 /// name sorts by it, one on a cell goes there. `row`: the row of the table on a line.
-pub(super) fn table_clicks(areas: &mut Vec<(Rect, crate::app::OnClick)>, layout: &[(usize, usize)], shapes: &[crate::table::Shape], area: Rect, foot: u16, row: impl Fn(usize) -> Option<usize>) {
+pub(super) fn table_clicks(areas: &mut Vec<(Rect, crate::app::OnClick)>, layout: &[(usize, usize)], shapes: &[crate::table::Shape], area: Rect, foot: Option<u16>, row: impl Fn(usize) -> Option<usize>) {
     for (c, x, w) in table_places(layout, shapes, area.x) {
         let w = w.min(area.right().saturating_sub(x));
         areas.push((Rect { x, y: area.y.saturating_sub(1), width: w, height: 1 }, crate::app::OnClick::Cell(None, c)));
-        areas.push((Rect { x, y: foot, width: w, height: 1 }, crate::app::OnClick::Measure));
+        areas.extend(foot.map(|y| (Rect { x, y, width: w, height: 1 }, crate::app::OnClick::Measure)));
         for k in 0..area.height {
             let Some(r) = row(k as usize) else { break };
             areas.push((Rect { x, y: area.y + k, width: w, height: 1 }, crate::app::OnClick::Cell(Some(r), c)));

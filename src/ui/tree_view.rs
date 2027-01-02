@@ -169,7 +169,7 @@ pub(super) fn draw_table_below(f: &mut Frame, body: Rect, panel: Rect, below: Op
     let shown = (rows.height as usize).min(t.len());
     f.render_widget(Paragraph::new((0..shown).map(|n| t.line(n, &layout, &[]).spans.into_iter().flat_map(crate::table::in_colors).collect::<Line>()).collect::<Vec<_>>()), rows);
     let mut clicks = Vec::new();
-    preview_view::table_clicks(&mut clicks, &layout, &[], rows, foot, |k| (k < shown).then_some(k));
+    preview_view::table_clicks(&mut clicks, &layout, &[], rows, t.summed().then_some(foot), |k| (k < shown).then_some(k));
     areas.extend(clicks.into_iter().map(|(r, c)| (r, if let OnClick::Cell(row, col) = c { OnClick::Below(row, col) } else { c })));
     areas.extend(preview_view::more_click(t, Some(b.node), &layout, area, &look));
     above

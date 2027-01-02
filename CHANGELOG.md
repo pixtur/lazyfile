@@ -14,6 +14,7 @@
 - `↑` from the first row goes onto the names of the columns: `Space` selects columns there, `C` copies them as CSV,
   `Enter` closes one to a `›` or opens it and goes on to the next (or a click on the `‹` after a name), `Ctrl+←` the selected ones,
   `E` all others or all.
+- A table with a single row has no line with averages and types after it; columns with lists say `list`, not `text`.
 - `Backspace` goes back out of a table or JSON tree, as `Esc` does; while something is typed, it deletes from that.
 - `Enter` on a row of a JSON tree with a table open in it goes into that table, not the one around it.
 - A JSON file that is a list with tables in its rows shows them in place, as such a list inside a file does.
