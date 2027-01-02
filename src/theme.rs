@@ -22,6 +22,8 @@ pub const PEACH: Color = Color::Rgb(0xfa, 0xb3, 0x87);
 pub const RED: Color = Color::Rgb(0xf3, 0x8b, 0xa8);
 pub const MAUVE: Color = Color::Rgb(0xcb, 0xa6, 0xf7);
 pub const PINK: Color = Color::Rgb(0xf5, 0xc2, 0xe7);
+/// Numbers in tables and JSON (peach is for what was looked for).
+pub const NUMBER: Color = Color::Rgb(0xf2, 0xcd, 0xcd);
 
 /// `a` mixed into `b` by `k` (1.0 = all `a`).
 pub fn blend(a: Color, b: Color, k: f32) -> Color {

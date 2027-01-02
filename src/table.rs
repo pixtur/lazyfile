@@ -803,7 +803,7 @@ impl Table {
     pub fn color(&self, c: usize, s: &str) -> ratatui::style::Color {
         match self.columns[c].kind {
             Type::Number | Type::Date if self.sep == Table::UNIT && list_parts(s).is_some() => LIST,
-            Type::Number => theme::PEACH,
+            Type::Number => theme::NUMBER,
             Type::Date => theme::SAPPHIRE,
             _ if matches!(s, "true" | "false" | "null") => theme::MAUVE,
             // (JSON: what is in a list or a table of its own)
@@ -856,7 +856,7 @@ fn list_parts(s: &str) -> Option<Vec<(&str, ratatui::style::Color)>> {
         out.push((part, match part {
             _ if sign(c) => LIST,
             _ if ["true", "false", "null"].iter().any(|w| *w == part || cut && w.starts_with(part)) => theme::MAUVE,
-            _ if part.parse::<f64>().is_ok() && !c.is_alphabetic() || cut && (c == '-' || c.is_ascii_digit()) => theme::PEACH,
+            _ if part.parse::<f64>().is_ok() && !c.is_alphabetic() || cut && (c == '-' || c.is_ascii_digit()) => theme::NUMBER,
             _ => return None,
         }));
         rest = after;
@@ -1292,12 +1292,12 @@ mod tests {
     fn only_the_values_of_a_list_have_a_color() {
         let parts = |s: &str| list_parts(s).map(|p| p.into_iter().filter(|x| x.1 != LIST).map(|x| (x.0.to_string(), x.1)).collect::<Vec<_>>());
         let of = |l: &[(&str, ratatui::style::Color)]| Some(l.iter().map(|x| (x.0.to_string(), x.1)).collect::<Vec<_>>());
-        assert_eq!(parts(r#"["copy:aac", 1.5, null]  "#), of(&[("copy:aac", theme::GREEN), ("1.5", theme::PEACH), ("null", theme::MAUVE)]));
+        assert_eq!(parts(r#"["copy:aac", 1.5, null]  "#), of(&[("copy:aac", theme::GREEN), ("1.5", theme::NUMBER), ("null", theme::MAUVE)]));
         assert_eq!(parts(r#"[{"a": "say \"hi\""}]"#), of(&[("a", theme::BLUE), (r#"say \"hi\""#, theme::GREEN)]));
         assert_eq!(parts("[]"), of(&[]));
         // cut anywhere
         assert_eq!(parts(r#"["copy:a…"#), of(&[("copy:a…", theme::GREEN)]));
-        assert_eq!(parts("[12, tr…"), of(&[("12", theme::PEACH), ("tr", theme::MAUVE)]));
+        assert_eq!(parts("[12, tr…"), of(&[("12", theme::NUMBER), ("tr", theme::MAUVE)]));
         // texts that only begin like one
         assert!(list_parts("[draft] a name").is_none() && list_parts("name").is_none());
         // nothing is lost

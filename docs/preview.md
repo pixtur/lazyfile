@@ -25,7 +25,7 @@ the hits of a search, doesn't flash: the next three files the way you go are pre
 
 A `.csv` or `.tsv` file shows as a table. The names of the columns stay above the rows; the line
 after them (at the bottom when they fill the panel) says what the numbers of each come to (`Ø` the average, see `A` below) or its type (date or text) and,
-where there is room, how many cells are empty. Numbers stand right, in the colors of the JSON tree, as texts and dates. Columns
+where there is room, how many cells are empty. Numbers stand right, in the colors of the JSON tree (pale pink), as texts and dates; peach is what you look for. Columns
 are as wide as they need to be; when that is too much, the widest are cut with `…`, and when there
 are too many, `+12 ›` says how many are left out (`→` widens the preview, a click goes on to them).
 A list in a JSON table has its values in their colors, its brackets and quotes are faint.

@@ -349,7 +349,7 @@ impl Json {
     pub fn color(&self, n: u32) -> Color {
         match self.kind(n) {
             Kind::Text => theme::GREEN,
-            Kind::Number => theme::PEACH,
+            Kind::Number => theme::NUMBER,
             Kind::Word => theme::MAUVE,
             _ => theme::OVERLAY0,
         }
@@ -936,7 +936,7 @@ impl Json {
                 spans.extend(what.into_iter().map(|(text, kind)| {
                     let style = match kind {
                         Some(Kind::Text) => shade(theme::GREEN, closed),
-                        Some(Kind::Number) => shade(theme::PEACH, closed),
+                        Some(Kind::Number) => shade(theme::NUMBER, closed),
                         Some(Kind::Word) => shade(theme::MAUVE, closed),
                         _ => faint,
                     };
@@ -947,7 +947,7 @@ impl Json {
         }
         let color = match self.kind(n) {
             Kind::Text => theme::GREEN,
-            Kind::Number => theme::PEACH,
+            Kind::Number => theme::NUMBER,
             Kind::Word => theme::MAUVE,
             // (an empty one, as the others that could hold something)
             k => {
